@@ -464,8 +464,12 @@ body{font-family:var(--font)!important}
         </ol>
       </div>
       
+      <!-- V12.87 — the whole-class editor and preview. The ordinary list below is unchanged. -->
+      <div id="dom-panel"></div>
+
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">
         <button class="btn btn-primary" onclick="CRUD.openForm('affective_traits')" data-staff-only>+ Add new</button>
+        <button class="btn btn-outline" onclick="CRUD.bulkFillTraits('affective')" data-staff-only>⭐ Bulk fill (class)</button>
         <button class="btn btn-outline" onclick="CRUD.renderList('affective_traits')">↻ Refresh</button>
         <button class="btn btn-outline" onclick="CRUD.exportCSV('affective_traits')" data-staff-only>⬇ Export CSV</button>
         <button class="btn btn-outline" onclick="CRUD.exportPDF('affective_traits')" data-staff-only>📄 Export PDF</button>
@@ -582,14 +586,16 @@ body{font-family:var(--font)!important}
 <script src="assets/js/theme-manager.js"></script>
 <script src="assets/js/legibility.js"></script>
 <script src="assets/js/crud.js"></script>
+<script src="assets/js/domains.js"></script>
 <script src="assets/js/app.js"></script>
 <script>
   const __scSb = window.sb || null;
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { Notifications.init(__scSb, reg); Voting.init(__scSb); });
-  else { Notifications.init(__scSb); Voting.init(__scSb); }
-  PWAInstall.init();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { if (window.Notifications && Notifications.init) if (window.Notifications && Notifications.init) if (window.Notifications && Notifications.init) Notifications.init(__scSb, reg); if (window.Voting && Voting.init) if (window.Voting && Voting.init) if (window.Voting && Voting.init) Voting.init(__scSb); }).catch(() => { if (window.Notifications && Notifications.init) if (window.Notifications && Notifications.init) if (window.Notifications && Notifications.init) Notifications.init(__scSb); });
+  else { if (window.Notifications && Notifications.init) if (window.Notifications && Notifications.init) if (window.Notifications && Notifications.init) Notifications.init(__scSb); if (window.Voting && Voting.init) if (window.Voting && Voting.init) if (window.Voting && Voting.init) Voting.init(__scSb); }
+  if (window.PWAInstall && PWAInstall.init) if (window.PWAInstall && PWAInstall.init) if (window.PWAInstall && PWAInstall.init) PWAInstall.init();
   if (window.Super) Super.init(window.sb || null, window.SCHOOL);
   if (window.Enterprise) Enterprise.init(window.sb || null);
   if (window.CRUD) CRUD.init(window.sb || null);
+  if (window.Domains) Domains.mount('affective');
 </script>
 </body></html>

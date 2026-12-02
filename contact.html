@@ -134,9 +134,9 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script>
 if (window.Notifications) {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => Notifications.init(sb, reg));
-  else Notifications.init(sb);
+  else if (window.Notifications && Notifications.init) Notifications.init(sb);
 }
-if (window.PWAInstall) PWAInstall.init();
+if (window.PWAInstall) if (window.PWAInstall && PWAInstall.init) PWAInstall.init();
 if (window.Super) Super.init(sb, window.SCHOOL);
 if (window.Enterprise) Enterprise.init(sb);
 if (window.CRUD) CRUD.init(sb);

@@ -533,7 +533,13 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 CBT / online exams from any device
 Fees, attendance & parent updates
 Installable app + instant notifications</textarea></div>
-        <button class="btn btn-primary" onclick="FLUI.print()">🖨 Print / Save as PDF</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+          <button class="btn btn-primary" onclick="FLUI.print()">🖨 Print / Save as PDF</button>
+          <button class="btn btn-outline" onclick="FLUI.saveDesign()">💾 Save this design</button>
+          <button class="btn btn-outline" onclick="FLUI.listDesigns()">📂 Saved designs</button>
+          <button class="btn btn-outline" onclick="FLUI.reset()">↺ Reset</button>
+        </div>
+        <div id="fl-saved" style="margin-top:12px"></div>
       </div>
       <div id="fl-preview" style="display:flex;justify-content:center;overflow:auto"></div>
     </div>
@@ -562,27 +568,109 @@ Installable app + instant notifications</textarea></div>
 <script src="assets/js/analytics.js"></script>
 <script src="assets/js/app.js"></script>
 <script>
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { Notifications.init(sb, reg); Voting.init(sb); });
-  else { Notifications.init(sb); Voting.init(sb); }
-  PWAInstall.init();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { if (window.Notifications && Notifications.init) Notifications.init(sb, reg); if (window.Voting && Voting.init) Voting.init(sb); });
+  else { if (window.Notifications && Notifications.init) Notifications.init(sb); if (window.Voting && Voting.init) Voting.init(sb); }
+  try { if (typeof PWAInstall !== 'undefined' && PWAInstall.init) if (window.PWAInstall && PWAInstall.init) PWAInstall.init(); } catch (e) { console.warn('PWAInstall.init skipped', e && e.message); }
   if (window.Super) Super.init(sb, window.SCHOOL);
   if (window.Enterprise) Enterprise.init(sb);
   if (window.CRUD) CRUD.init(sb);
 </script>
 <script>
 const FLUI={
+  /* V12.87 — this page could go blank without saying why: FLUI.render() called
+     Super.flyer.html() unconditionally, and applyPalette reached into
+     Super.flyer.PALETTES without checking that either exists. It also forgot
+     everything on reload — a design the school spent ten minutes on was gone.
+     All three are fixed here; the design now survives a refresh and can be
+     stored in the school's own records. */
+  KEY:'sc-flyer-design',
   v(id){ var e=document.getElementById(id); return e?e.value:''; },
   c(id){ var e=document.getElementById(id); return e?e.checked:false; },
-  applyPalette(name){ if(!name||!window.Super)return; var p=Super.flyer.PALETTES[name]; if(!p)return;
-    document.getElementById('fl-pc').value=p.pc; document.getElementById('fl-ac').value=p.ac; document.getElementById('fl-text').value=p.text; this.render(); },
+  ready(){ return !!(window.Super && Super.flyer && typeof Super.flyer.html==='function'); },
+  notice(html){ var p=document.getElementById('fl-preview'); if(p) p.innerHTML='<div class="notice notice-warning" style="max-width:560px">'+html+'</div>'; },
+  applyPalette(name){
+    if(!name) return;
+    var P=(window.Super&&Super.flyer&&Super.flyer.PALETTES)||null;
+    if(!P||!P[name]){ if(typeof toast==='function') toast('That palette is not available in this build — pick the colours by hand.', 'warning', 5000); return; }
+    var p=P[name];
+    var pc=document.getElementById('fl-pc'), ac=document.getElementById('fl-ac'), tx=document.getElementById('fl-text');
+    if(pc) pc.value=p.pc; if(ac) ac.value=p.ac; if(tx) tx.value=p.text;
+    this.render();
+  },
   opts(){ return { layout:this.v('fl-layout'), size:this.v('fl-size'), font:this.v('fl-font'), pc:this.v('fl-pc'), ac:this.v('fl-ac'), text:this.v('fl-text'),
     title:this.v('fl-title'), tagline:this.v('fl-tag'), headline:this.v('fl-head'), cta:this.v('fl-cta'),
     year:this.v('fl-year'), badge:this.v('fl-badge'), ribbon:this.c('fl-ribbon'), pattern:this.c('fl-pattern'), contactBar:this.c('fl-contact'),
     bullets:this.v('fl-bullets').split('\n').map(function(x){return x.trim();}).filter(Boolean) }; },
-  render(){ var p=document.getElementById('fl-preview'); if(p&&window.Super) p.innerHTML=Super.flyer.html(this.opts()); },
-  print(){ if(window.Super) Super.flyer.print(this.opts()); }
+  apply(o){
+    if(!o) return;
+    var map={layout:'fl-layout',size:'fl-size',font:'fl-font',pc:'fl-pc',ac:'fl-ac',text:'fl-text',title:'fl-title',tagline:'fl-tag',headline:'fl-head',cta:'fl-cta',year:'fl-year',badge:'fl-badge'};
+    Object.keys(map).forEach(function(k){ var e=document.getElementById(map[k]); if(e&&o[k]!=null){
+      if(e.tagName==='SELECT' && !Array.prototype.some.call(e.options, function(op){return op.value===o[k];})) return;
+      e.value=o[k]; } });
+    [['ribbon','fl-ribbon'],['pattern','fl-pattern'],['contactBar','fl-contact']].forEach(function(pair){
+      var e=document.getElementById(pair[1]); if(e && typeof o[pair[0]]==='boolean') e.checked=o[pair[0]]; });
+    var b=document.getElementById('fl-bullets'); if(b && Array.isArray(o.bullets)) b.value=o.bullets.join('\n');
+  },
+  render(){
+    if(!this.ready()){ this.notice('The flyer designer is still loading, or this build is missing <code>assets/js/super.js</code>. The controls above keep your choices; reload the page to try again.'); return; }
+    var p=document.getElementById('fl-preview'); if(!p) return;
+    try{ p.innerHTML=Super.flyer.html(this.opts()); }
+    catch(e){ this.notice('The preview could not be drawn ('+(e&&e.message?e.message:'unknown')+'). Your text is not lost — it is kept on this device.'); }
+    this.persist();
+  },
+  persist(){ try{ localStorage.setItem(this.KEY, JSON.stringify(this.opts())); }catch(_){ } },
+  restore(){
+    try{ var o=JSON.parse(localStorage.getItem(this.KEY)||'null'); if(!o) return false; this.apply(o); return true; }catch(_){ return false; }
+  },
+  reset(){
+    try{ localStorage.removeItem(this.KEY); }catch(_){ }
+    location.reload();
+  },
+  print(){
+    if(!this.ready()){ this.notice('Printing needs the flyer designer to be loaded first.'); return; }
+    try{ Super.flyer.print(this.opts()); }
+    catch(e){ if(typeof toast==='function') toast('Could not open the print window: '+(e&&e.message?e.message:'unknown')+'. Allow pop-ups and try again.','warning',7000); }
+  },
+  async saveDesign(){
+    var o=this.opts();
+    if(!window.sb){ if(typeof toast==='function') toast('Save needs the database; the design is still kept on this device.', 'warning', 6000); return; }
+    var title=[o.title,o.headline,o.year].filter(Boolean).join(' — ').slice(0,180) || 'Flyer design';
+    var row={ module:'flyer', title:title, body:o.bullets.join('\n'), audience:'staff', status:'draft', data:o };
+    if(window.SC_PROFILE&&SC_PROFILE.id) row.created_by=SC_PROFILE.id;
+    var r=await sb.from('module_records').insert(row).select().single();
+    if(r.error){ if(typeof toast==='function') toast('Could not save the design: '+r.error.message, 'danger', 8000); return; }
+    if(typeof toast==='function') toast('✅ Design saved to Marketing flyer records — open “Saved designs” to reload or print it.', 'success', 7000);
+    this.listDesigns();
+  },
+  async listDesigns(){
+    var host=document.getElementById('fl-saved'); if(!host) return;
+    if(!window.sb){ host.innerHTML='<div class="notice notice-info" style="font-size:.85rem">Saved designs need the database. This device still remembers your last design.</div>'; return; }
+    host.innerHTML='<p class="pulse">Reading saved designs…</p>';
+    var r=await sb.from('module_records').select('id,title,data,created_at').eq('module','flyer').order('created_at',{ascending:false}).limit(20);
+    if(r.error){ host.innerHTML='<div class="notice notice-error" style="font-size:.85rem">Could not read saved designs: '+String(r.error.message||'').replace(/[<>&]/g,'')+'</div>'; return; }
+    var rows=r.data||[];
+    if(!rows.length){ host.innerHTML='<div class="notice notice-info" style="font-size:.85rem">No design has been saved yet. Build one above, then press <b>Save this design</b>.</div>'; return; }
+    host.innerHTML='<div class="notice notice-success" style="font-size:.86rem"><b>'+rows.length+' saved design(s)</b></div>'
+      + '<div class="table-wrap"><table style="font-size:.85rem"><thead><tr><th>Design</th><th>Saved</th><th></th></tr></thead><tbody>'
+      + rows.map(function(x){
+          var when=String(x.created_at||'').slice(0,16).replace('T',' ');
+          return '<tr><td>'+String(x.title||'Untitled').replace(/[<>&]/g,' ')+'</td><td>'+when+'</td>'
+            + '<td><button class="btn btn-sm btn-outline" onclick="FLUI.loadDesign(\''+x.id+'\')">Load</button></td></tr>';
+        }).join('')
+      + '</tbody></table></div>';
+  },
+  async loadDesign(id){
+    if(!window.sb) return;
+    var r=await sb.from('module_records').select('data').eq('id',id).maybeSingle();
+    if(r.error||!r.data){ if(typeof toast==='function') toast('That design could not be read.', 'warning'); return; }
+    this.apply(r.data.data||{});
+    this.render();
+    if(typeof toast==='function') toast('Design loaded — you can keep editing it.', 'success', 4000);
+  }
 };
-document.addEventListener('DOMContentLoaded',()=>FLUI.render()); FLUI.render();
+document.addEventListener('DOMContentLoaded',function(){ FLUI.restore(); FLUI.render(); });
+if(document.readyState!=='loading'){ FLUI.restore(); FLUI.render(); }
+document.addEventListener('input',function(e){ if(e.target && /^fl-/.test(e.target.id||'')) FLUI.persist(); });
 
 /* V12.62: inline handlers resolve through window — expose the controller. */
 window.FLUI = FLUI;

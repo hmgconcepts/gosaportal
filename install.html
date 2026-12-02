@@ -238,7 +238,7 @@
     setTimeout(() => { t.style.animation = 'slideOut 0.3s ease forwards'; setTimeout(() => t.remove(), 300); }, ms);
   }
 
-  if (typeof PWAInstall !== 'undefined') PWAInstall.init();
+  if (typeof PWAInstall !== 'undefined') if (window.PWAInstall && PWAInstall.init) PWAInstall.init();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 <script src="assets/js/theme-manager.js"></script>
