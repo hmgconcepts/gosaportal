@@ -147,7 +147,7 @@
 <script src="assets/js/notifications.js"></script>
 <script src="assets/js/pwa-install.js"></script>
 <script>
-  if (typeof PWAInstall !== 'undefined') PWAInstall.init();
+  if (window.PWAInstall && PWAInstall.init) if (window.PWAInstall && PWAInstall.init) PWAInstall.init();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
   function toast(msg, type='info', ms=3500) {
     const c = document.getElementById('toast-container');

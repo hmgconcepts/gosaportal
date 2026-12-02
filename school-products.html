@@ -587,9 +587,9 @@ body{font-family:var(--font)!important}
 <script src="assets/js/app.js"></script>
 <script>
   const __scSb = window.sb || null;
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { Notifications.init(__scSb, reg); Voting.init(__scSb); });
-  else { Notifications.init(__scSb); Voting.init(__scSb); }
-  PWAInstall.init();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { if (window.Notifications && Notifications.init) Notifications.init(__scSb, reg); if (window.Voting && Voting.init) Voting.init(__scSb); });
+  else { if (window.Notifications && Notifications.init) Notifications.init(__scSb); if (window.Voting && Voting.init) Voting.init(__scSb); }
+  try { if (typeof PWAInstall !== 'undefined' && PWAInstall.init) if (window.PWAInstall && PWAInstall.init) PWAInstall.init(); } catch (e) { console.warn('PWAInstall.init skipped', e && e.message); }
   if (window.Super) Super.init(window.sb || null, window.SCHOOL);
   if (window.Enterprise) Enterprise.init(window.sb || null);
   if (window.CRUD) CRUD.init(window.sb || null);

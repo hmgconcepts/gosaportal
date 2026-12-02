@@ -490,11 +490,11 @@ body{font-family:var(--font)!important}
         </p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:10px">
           <div class="form-group" style="margin:0;min-width:180px"><label>Class</label>
-            <select class="form-select" id="ftype-class"><option value="">— select a class —</option></select></div>
+            <select class="form-select" id="ftype-class" onchange="FeeTypes.load()"><option value="">— select a class —</option></select></div>
           <div class="form-group" style="margin:0;min-width:150px"><label>Term</label>
-            <select class="form-select" id="ftype-term"></select></div>
+            <select class="form-select" id="ftype-term" onchange="FeeTypes.load()"></select></div>
           <div class="form-group" style="margin:0;min-width:150px"><label>Session</label>
-            <select class="form-select" id="ftype-session"></select></div>
+            <select class="form-select" id="ftype-session" onchange="FeeTypes.load()"></select></div>
           <button class="btn btn-primary" style="background:#0d9488;border-color:#0f766e" onclick="FeeTypes.load()">Show this class</button>
         </div>
         <div id="ftype-out"><p style="color:var(--gray-500);font-size:.88rem">Pick a class, term and session to see both price lists and the learners in each group.</p></div>
@@ -622,14 +622,14 @@ body{font-family:var(--font)!important}
 <script src="assets/js/app.js"></script>
 <script>
   const __scSb = window.sb || null;
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { Notifications.init(__scSb, reg); Voting.init(__scSb); });
-  else { Notifications.init(__scSb); Voting.init(__scSb); }
-  PWAInstall.init();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { if (window.Notifications && Notifications.init) Notifications.init(__scSb, reg); if (window.Voting && Voting.init) Voting.init(__scSb); });
+  else { if (window.Notifications && Notifications.init) Notifications.init(__scSb); if (window.Voting && Voting.init) Voting.init(__scSb); }
+  try { if (typeof PWAInstall !== 'undefined' && PWAInstall.init) if (window.PWAInstall && PWAInstall.init) PWAInstall.init(); } catch (e) { console.warn('PWAInstall.init skipped', e && e.message); }
   if (window.Super) Super.init(window.sb || null, window.SCHOOL);
   if (window.Enterprise) Enterprise.init(window.sb || null);
   if (window.CRUD) CRUD.init(window.sb || null);
 </script>
-t>
+<script>
 /* V12.86 — FeeTypes: build and inspect the two price lists (new / returning)
    for one class, term and session, plus the extra fees only new learners pay.
    Everything here writes to ordinary tables (class_fee_structure.student_type
@@ -638,52 +638,138 @@ const FeeTypes = {
   esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); },
   money(n){ return ((window.SCHOOL && SCHOOL.currency) || '₦') + Number(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); },
   val(id){ return ((document.getElementById(id)||{}).value||'').trim(); },
-  async init(){
-    if (!window.sb) return;
-    try {
-      const { data: cls } = await sb.from('classes').select('name').order('name');
-      const sel = document.getElementById('ftype-class');
-      if (sel) (cls||[]).forEach(c => { const o=document.createElement('option'); o.value=c.name; o.textContent=c.name; sel.appendChild(o); });
-    } catch (_) {}
-    try {
-      const { data: ap } = await sb.from('academic_periods').select('term,session,is_current').order('session',{ascending:false}).limit(200);
-      const rows = ap || [];
-      const terms = [...new Set(rows.map(x=>x.term).filter(Boolean))];
-      const sess  = [...new Set(rows.map(x=>x.session).filter(Boolean))];
-      const cur = rows.find(x=>x.is_current) || {};
-      const fill = (id, list, current) => {
-        const el = document.getElementById(id); if (!el) return;
-        el.innerHTML = '';
-        (list.length ? list : ['First Term','Second Term','Third Term']).forEach(v => {
-          const o=document.createElement('option'); o.value=v; o.textContent=v; if (v===current) o.selected=true; el.appendChild(o);
-        });
-      };
-      fill('ftype-term', terms, cur.term);
-      fill('ftype-session', sess, cur.session);
-    } catch (_) {}
+  /* ------------------------------------------------------------------
+     V12.87 — WHY THE THREE DROPDOWNS WERE EMPTY
+     ------------------------------------------------------------------
+     The panel's script block lost its opening <script> tag in the V12.86
+     edit (the file literally said "t>" where "<script>" belonged), so the
+     browser rendered the whole FeeTypes engine as TEXT: no class, no term,
+     no session, and the "Show this class" button threw
+     "FeeTypes is not defined". That tag is restored above.
+
+     Restoring the tag fixed the crash but left the loaders fragile, so they
+     are rebuilt here to be unfailable:
+       · every source is tried in turn — academic_periods, then lookups,
+         then the school's current period, then the standards — and one
+         failing source can no longer empty a list;
+       · the panel never silently shows nothing: if there are no classes or
+         no database it says exactly what to do instead;
+       · the period the admin is most likely to want (the current one) is
+         pre-selected, and changing a dropdown reloads immediately;
+       · class names are read from classes, then from the learners' own
+         records, so a school that has never filled the Classes table can
+         still bill its learners.
+     ------------------------------------------------------------------ */
+  _notice(host, kind, html){
+    const el = document.getElementById(host);
+    if (el) el.innerHTML = '<div class="notice notice-' + kind + '">' + html + '</div>';
+  },
+  _fill(id, list, current){
+    const el = document.getElementById(id); if (!el) return;
+    const vals = [...new Set((list||[]).map(v=>String(v==null?'':v).trim()).filter(Boolean))];
+    const keep = el.value;
+    el.innerHTML = '';
+    vals.forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=v; el.appendChild(o); });
+    const want = (current && vals.includes(String(current))) ? String(current)
+               : (keep && vals.includes(keep)) ? keep : (vals[0] || '');
+    if (want) el.value = want;
+    el.disabled = !vals.length;
+  },
+  async _classes(){
+    const out = [];
+    try { const { data } = await sb.from('classes').select('name').order('name'); (data||[]).forEach(r => r && r.name && out.push(r.name)); } catch (_) {}
+    if (!out.length) {
+      try { const { data } = await sb.from('students').select('class').limit(5000); (data||[]).forEach(r => r && r.class && out.push(r.class)); } catch (_) {}
+    }
+    if (!out.length) { try { (await CRUD.classLadder() || []).forEach(c => c && out.push(c)); } catch (_) {} }
+    return [...new Set(out.map(v=>String(v).trim()).filter(Boolean))].sort();
+  },
+  async _periods(){
+    let rows = [];
+    try { const { data } = await sb.from('academic_periods').select('term,session,is_current').order('session',{ascending:false}).limit(200); rows = data || []; } catch (_) {}
+    let terms  = [...new Set(rows.map(x=>x.term).filter(Boolean))];
+    let sess   = [...new Set(rows.map(x=>x.session).filter(Boolean))];
+    let cur    = rows.find(x=>x.is_current) || {};
+    if (!terms.length || !sess.length) {
+      try {
+        const { data } = await sb.from('lookups').select('kind,value').in('kind',['term','session']).order('position');
+        (data||[]).forEach(r => { if (r.kind==='term' && r.value) terms.push(r.value); if (r.kind==='session' && r.value) sess.push(r.value); });
+      } catch (_) {}
+    }
+    if (!terms.length || !sess.length) {
+      try { const cp = await CRUD.currentPeriod(); if (cp) { if (cp.term) terms.push(cp.term); if (cp.session) sess.push(cp.session); if (!cur.term && cp.term) cur = { term: cp.term, session: cp.session }; } } catch (_) {}
+    }
+    /* the standards are the last resort — a dropdown with the usual three
+       terms is still usable; an empty dropdown is not. */
+    if (!terms.length) terms = ['First Term','Second Term','Third Term'];
+    return { terms, sessions: sess.filter(Boolean), current: cur };
+  },
+  async init(retry){
+    const clsSel = document.getElementById('ftype-class');
+    if (!clsSel) return;
+    if (!window.sb) {
+      /* no database: still give the admin working dropdowns and a plain
+         explanation, instead of three dead boxes. */
+      this._fill('ftype-class', [], '');
+      const p = await this._periods();
+      this._fill('ftype-term', p.terms, p.current.term);
+      this._fill('ftype-session', p.sessions, p.current.session);
+      this._notice('ftype-out','warning','This browser has no database connection yet (assets/js/config.js is empty), so the two price lists cannot be read. The dropdowns work as soon as a database is connected — or open <b>Admin Data → load the demo pack</b> to explore the page with sample data.');
+      return;
+    }
+    const classes = await this._classes();
+    this._fill('ftype-class', classes, clsSel.value);
+    const p = await this._periods();
+    this._fill('ftype-term', p.terms, p.current.term);
+    this._fill('ftype-session', p.sessions, p.current.session);
+    if (!classes.length) {
+      this._notice('ftype-out','warning','There are no classes on this database yet. Add them in <b>Academic Setup → Classes</b> (or import your learners in <b>Students</b>) and this panel fills itself. Until then the price lists have nothing to attach to.');
+    } else if (!clsSel.value) {
+      clsSel.value = classes[0];
+    }
+    /* keep trying quietly for a few seconds: on a cold load the session and
+       the classes table can arrive after DOMContentLoaded. */
+    if ((!classes.length || !p.sessions.length) && (retry || 0) < 4) {
+      setTimeout(() => this.init((retry||0)+1), 1500);
+    }
+    if (clsSel.value && !document.getElementById('ftype-out').dataset.loaded) {
+      document.getElementById('ftype-out').dataset.loaded = '1';
+      this.load();
+    }
+  },
+  /* V12.87 — the same period rule everywhere. A row saved as "first term"
+     (lower case) must show up when "First Term" is chosen; the old code
+     compared two of the three fields case-sensitively and one loosely, so the
+     lists disagreed with the dropdowns and with each other. */
+  same(a, b){ return String(a==null?'':a).trim().toLowerCase() === String(b==null?'':b).trim().toLowerCase(); },
+  rowMatches(x, term, session){
+    const tOk = !term  || !x.term   || this.same(x.term, term)   || /current term/i.test(String(x.term));
+    const sOk = !session || !x.session || this.same(x.session, session);
+    return tOk && sOk;
   },
   async load(){
-    const box = document.getElementById('ftype-out'); if (!box || !window.sb) return;
+    const box = document.getElementById('ftype-out'); if (!box) return;
     const cls = this.val('ftype-class'), term = this.val('ftype-term'), session = this.val('ftype-session');
-    if (!cls) { box.innerHTML = '<div class="notice notice-warning">Choose a class first.</div>'; return; }
-    box.innerHTML = '<span class="pulse">Reading the price lists…</span>';
-    let structs = [], extras = [], studs = [];
+    if (!cls) { box.innerHTML = '<div class="notice notice-warning">Choose a class first — the list above fills from <b>Academic Setup → Classes</b>.</div>'; return; }
+    if (!window.sb) { this._notice('ftype-out','warning','No database connection in this browser, so there is nothing to read. Connect <code>assets/js/config.js</code> and reload.'); return; }
+    box.innerHTML = '<span class="pulse">Reading the price lists for ' + this.esc(cls) + '…</span>';
+
+    let structs = [], extras = [], studs = [], extrasMissing = false;
     try {
-      const r = await sb.from('class_fee_structure').select('id,class,arm,department,term,session,student_type,total,active,updated_at')
-        .ilike('class', cls).limit(500);
-      structs = (r.data||[]).filter(x =>
-        (!term || !x.term || String(x.term).toLowerCase() === term.toLowerCase() || /current term/i.test(x.term)) &&
-        (!session || !x.session || String(x.session) === session));
-    } catch (_) {}
-    try {
-      const r = await sb.from('class_fee_extra').select('id,class,arm,term,session,name,amount,applies_to,active').ilike('class', cls).limit(500);
-      extras = (r.data||[]).filter(x => (!term || !x.term || String(x.term) === term) && (!session || !x.session || String(x.session) === session));
+      const r = await sb.from('class_fee_structure').select('id,class,arm,department,term,session,student_type,total,active,updated_at').ilike('class', cls).limit(500);
+      if (r.error) throw r.error;
+      structs = (r.data||[]).filter(x => this.rowMatches(x, term, session));
     } catch (e) {
-      box.innerHTML = '<div class="notice notice-error">The new-learner extras table is not on this database yet — run <code>database/complete-schema.sql</code> (V12.86), then reload.</div>';
+      box.innerHTML = '<div class="notice notice-error">The class fee structure could not be read: ' + this.esc(e.message||e) + '</div>';
       return;
     }
     try {
-      const r = await sb.from('students').select('id,full_name,student_type,first_session').ilike('class', cls).limit(5000);
+      const r = await sb.from('class_fee_extra').select('id,class,arm,term,session,name,amount,applies_to,active').ilike('class', cls).limit(500);
+      if (r.error) throw r.error;
+      extras = (r.data||[]).filter(x => this.rowMatches(x, term, session));
+    } catch (e) { extrasMissing = true; }
+    try {
+      const r = await sb.from('students').select('id,full_name,class,student_type,first_session').ilike('class', cls).limit(5000);
       studs = r.data || [];
     } catch (_) {}
 
@@ -718,21 +804,25 @@ const FeeTypes = {
     h += '</tbody></table></div>';
 
     h += '<h3 style="font-size:1rem;margin:16px 0 6px">2 · Fees only a NEW learner pays</h3>'
-      + '<p style="font-size:.84rem;color:var(--gray-600);margin:0 0 8px">These are added on top of the class bill above. They are itemised on the bill and on the receipt, so a parent can see exactly what they are paying for. Leave the class bill for new learners empty if a new learner pays exactly the same class bill as a returning learner — the extras are still added.</p>'
-      + '<div class="table-wrap"><table style="font-size:.85rem"><thead><tr><th>Item</th><th>Applies to</th><th>Amount</th><th></th></tr></thead><tbody>';
-    if (!extras.length) h += '<tr><td colspan="4" style="color:var(--gray-500)">No extra fees recorded for this class and term.</td></tr>';
-    extras.forEach(x => {
-      h += '<tr><td><b>' + this.esc(x.name) + '</b></td><td>' + this.esc(x.applies_to||'new') + '</td>'
-        + '<td>' + this.money(x.amount) + '</td>'
-        + '<td><button class="btn btn-sm btn-outline" style="color:#b91c1c" onclick="FeeTypes.remove(\'' + this.esc(x.id) + '\')">Remove</button></td></tr>';
-    });
-    h += '</tbody></table></div>'
-      + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px">'
-      + '<div class="form-group" style="margin:0;min-width:200px"><label>Extra item</label><input class="form-input" id="fx-name" placeholder="Admission fee, uniform, books…"></div>'
-      + '<div class="form-group" style="margin:0;min-width:130px"><label>Amount</label><input class="form-input" id="fx-amount" type="number" step="0.01" min="0" placeholder="0.00"></div>'
-      + '<div class="form-group" style="margin:0;min-width:160px"><label>Who pays it</label><select class="form-select" id="fx-applies"><option value="new">New learners only</option><option value="returning">Returning learners only</option><option value="all">Every learner</option></select></div>'
-      + '<button class="btn btn-primary" onclick="FeeTypes.add()">➕ Add this fee</button></div>'
-      + '<p style="font-size:.8rem;color:var(--gray-500);margin-top:6px">These rows are also the answer to the Fee Doctor’s “paid beyond the bill” finding: when new learners were billed without them, every one of them looked like an overpayment.</p>';
+      + '<p style="font-size:.84rem;color:var(--gray-600);margin:0 0 8px">These are added on top of the class bill above. They are itemised on the bill and on the receipt, so a parent can see exactly what they are paying for. Leave the class bill for new learners empty if a new learner pays exactly the same class bill as a returning learner — the extras are still added.</p>';
+    if (extrasMissing) {
+      h += '<div class="notice notice-error" style="font-size:.85rem">The new-learner extras table is not on this database yet — run <code>database/complete-schema.sql</code> (V12.86 or later), then reload this page. Everything else on this panel still works.</div>';
+    } else {
+      h += '<div class="table-wrap"><table style="font-size:.85rem"><thead><tr><th>Item</th><th>Applies to</th><th>Amount</th><th></th></tr></thead><tbody>';
+      if (!extras.length) h += '<tr><td colspan="4" style="color:var(--gray-500)">No extra fees recorded for this class and term.</td></tr>';
+      extras.forEach(x => {
+        h += '<tr><td><b>' + this.esc(x.name) + '</b></td><td>' + this.esc(x.applies_to||'new') + '</td>'
+          + '<td>' + this.money(x.amount) + '</td>'
+          + '<td><button class="btn btn-sm btn-outline" style="color:#b91c1c" onclick="FeeTypes.remove(\'' + this.esc(x.id) + '\')">Remove</button></td></tr>';
+      });
+      h += '</tbody></table></div>'
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px">'
+        + '<div class="form-group" style="margin:0;min-width:200px"><label>Extra item</label><input class="form-input" id="fx-name" placeholder="Admission fee, uniform, books…"></div>'
+        + '<div class="form-group" style="margin:0;min-width:130px"><label>Amount</label><input class="form-input" id="fx-amount" type="number" step="0.01" min="0" placeholder="0.00"></div>'
+        + '<div class="form-group" style="margin:0;min-width:160px"><label>Who pays it</label><select class="form-select" id="fx-applies"><option value="new">New learners only</option><option value="returning">Returning learners only</option><option value="all">Every learner</option></select></div>'
+        + '<button class="btn btn-primary" onclick="FeeTypes.add()">➕ Add this fee</button></div>'
+        + '<p style="font-size:.8rem;color:var(--gray-500);margin-top:6px">These rows are also the answer to the Fee Doctor’s “paid beyond the bill” finding: when new learners were billed without them, every one of them looked like an overpayment.</p>';
+    }
 
     h += '<h3 style="font-size:1rem;margin:16px 0 6px">3 · Who is in this class</h3>'
       + '<p style="font-size:.85rem">' + studs.length + ' learner(s): <b style="color:#0d9488">' + counted.new + ' new</b>, '
@@ -740,18 +830,45 @@ const FeeTypes = {
       + (counted.unknown ? ', <span style="color:var(--gray-600)">' + counted.unknown + ' decided automatically from their first billed session</span>' : '')
       + '. Only learners who are marked here by hand show in the first two counts; the rest are worked out when their bill is built.</p>';
 
+    /* V12.87 — the two price lists were readable but the LEARNERS were not:
+       an admin had to guess who would get which bill. This is the preview. */
+    if (studs.length) {
+      h += '<div class="table-wrap" style="max-height:320px;overflow:auto"><table style="font-size:.82rem"><thead><tr><th>Learner</th><th>Group</th><th>Bill</th></tr></thead><tbody>';
+      studs.slice().sort((a,b)=>String(a.full_name||'').localeCompare(String(b.full_name||''))).forEach(s => {
+        const t = String(s.student_type||'').toLowerCase();
+        const grp = t==='new' ? 'new' : t==='returning' ? 'returning' : 'auto';
+        const bill = grp==='new' ? newBill : returningBill;
+        const colour = grp==='new' ? '#0d9488' : grp==='returning' ? '#2563eb' : '#6b7280';
+        h += '<tr><td>' + this.esc(s.full_name) + '</td><td><span style="color:'+colour+';font-weight:700">' + grp + '</span></td><td>' + this.money(bill) + '</td></tr>';
+      });
+      h += '</tbody></table></div>'
+        + '<p style="font-size:.8rem;color:var(--gray-500)">“auto” means the database decides from the learner’s first billed session when the invoice is raised (see “New or returning learner” on the learner’s record to fix one by hand).</p>';
+    }
+
     box.innerHTML = h;
   },
   async add(){
     const cls = this.val('ftype-class'), term = this.val('ftype-term'), session = this.val('ftype-session');
     const name = this.val('fx-name'), amount = Number(this.val('fx-amount')||0), applies = this.val('fx-applies') || 'new';
     if (!cls) { alert('Choose a class first.'); return; }
+    /* V12.87 — a fee with no term or no session is a fee that never shows up
+       again: the panel filters by both. Refuse it here and say why. */
+    if (!term) { alert('Choose the term this fee belongs to first — an extra with no term is invisible on every other screen.'); return; }
+    if (!session) { alert('Choose the session this fee belongs to first — an extra with no session is invisible on every other screen.'); return; }
     if (!name) { alert('Give the fee a name — e.g. “Admission fee”.'); return; }
     if (!(amount > 0)) { alert('Enter an amount above zero.'); return; }
-    const row = { class: cls, arm: '', term, session, name, amount, applies_to: applies, active: true };
+    const row = { class: cls, arm: '', term, session, name: name.trim(), amount, applies_to: applies, active: true };
     const { error } = await sb.from('class_fee_extra').insert(row);
-    if (error) { alert(/duplicate|unique/i.test(error.message) ? 'That fee already exists for this class and term — edit the existing row instead.' : error.message); return; }
+    if (error) {
+      const msg = String(error.message||'');
+      if (/duplicate|unique/i.test(msg)) alert('“' + name.trim() + '” already exists for ' + cls + ' · ' + term + ' ' + session + ' (' + applies + '). Remove the old row or change its amount instead of adding a second one — two rows for one item bill the learner twice.');
+      else if (/relation|does not exist/i.test(msg)) alert('The new-learner extras table is not on this database yet. Run database/complete-schema.sql (V12.86 or later), then reload.');
+      else if (/policy|permission|denied/i.test(msg)) alert('The database refused the save (permission). Only an admin or bursar can add class fees on this portal.');
+      else alert(msg);
+      return;
+    }
     if (window.App && App.logActivity) App.logActivity('fee-extra-add','class_fee_extra', name + ' ' + amount);
+    if (typeof toast === 'function') toast('✅ Added “' + name.trim() + '” to the new-learner extras.', 'success', 5000);
     this.load();
   },
   async remove(id){
