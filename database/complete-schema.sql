@@ -15467,5 +15467,5 @@ using (coalesce(public.is_staff(auth.uid()),false) or coalesce(public.is_admin(a
 with check (coalesce(public.is_staff(auth.uid()),false) or coalesce(public.is_admin(auth.uid()),false));
 
 -- V12.86: the reload signal must stay LAST.
-select 'V12.86 ok' as status;
+select 'V12.87 ok' as status;
 select pg_notify('pgrst', 'reload schema');
