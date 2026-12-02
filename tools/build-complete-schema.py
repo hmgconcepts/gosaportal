@@ -891,7 +891,7 @@ def build(raw: str) -> tuple[str, dict]:
                      '', out, flags=re.I | re.M)
         out = re.sub(r'\n{3,}', '\n\n', out).rstrip() + '\n'
         out += ("\n-- V12.86: the reload signal must stay LAST.\n"
-                "select 'V12.86 ok' as status;\n"
+                "select 'V12.87 ok' as status;\n"
                 "select pg_notify('pgrst', 'reload schema');\n")
         stats['notify-moved-last'] += 1
     return out, stats, drop, st

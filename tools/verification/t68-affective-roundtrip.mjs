@@ -62,9 +62,16 @@ function makeSink() {
   const from = (table) => {
     const chain = {
       select: () => chain, ilike: (col, val) => { chain._term = col === 'term' ? val : chain._term; chain._session = col === 'session' ? val : chain._session; return chain; },
+      /* V12.87 — the grid now reads the domain rows by LEARNER (`.in('student_id', ids)`)
+         so a row saved before its period was resolved is still found. The stub
+         has to understand that call too. */
+      in: (col, vals) => { chain._ids = (vals || []).map(String); return chain; },
       order: () => chain, limit: () => chain,
-      then: (res) => res({ data: table === 'students' ? STUDENTS
-        : Object.entries(SAVED).map(([k, v]) => ({ student_id: k, ratings: v })), error: null })
+      then: (res) => {
+        if (table === 'students') return res({ data: STUDENTS, error: null });
+        const rows = Object.entries(SAVED).map(([k, v]) => ({ student_id: k, ratings: v, term: 'First Term', session: '2026/2027' }));
+        return res({ data: chain._ids ? rows.filter(r => chain._ids.includes(String(r.student_id))) : rows, error: null });
+      }
     };
     if (table === 'students') { chain.order = () => chain; }
     return chain;
