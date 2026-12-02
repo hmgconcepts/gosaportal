@@ -703,16 +703,46 @@ const ReportEngine = {
     // v5: Try to load affective/psychomotor from v9 tables or fall back to a sensible default
     // Never invent ratings. Empty domains print “Not rated” until a teacher
     // explicitly saves traits for this learner/term/session.
+    /* V12.87 — the domains were read with .eq('term', …).eq('session', …) and
+       the raw object was printed straight out, so
+         · a row saved as "first term" never matched a report asking for
+           "First Term" (the exact "I saved it and the report says Not rated"
+           complaint), and
+         · a row stored in the older `data` shape printed "punctuality",
+           "verbal_fluency" instead of the school's trait names.
+       Both are fixed by reading by LEARNER, matching the period the way the
+       rest of the product does, and normalising through Domains. */
+    const sameTxt = (a,b) => String(a==null?'':a).trim().toLowerCase() === String(b==null?'':b).trim().toLowerCase();
+    const pickRow = (rows) => {
+      const list = rows || [];
+      if (!list.length) return null;
+      let hit = list.find(r => sameTxt(r.term, first.term||'') && sameTxt(r.session, first.session||''));
+      if (!hit) hit = list.find(r => sameTxt(r.term, first.term||''));
+      if (!hit) hit = list.slice().sort((a,b)=>String((b.updated_at||b.created_at)||'').localeCompare(String((a.updated_at||a.created_at)||'')))[0];
+      return hit;
+    };
+    const normalise = (row) => {
+      if (!row) return {};
+      if (window.Domains && Domains.normalize) return Domains.normalize(row);
+      const out = {};
+      const pools = [row.data||{}, row.ratings||{}];
+      pools.forEach(p => Object.keys(p).forEach(k => {
+        const n = parseInt(p[k]); if (!isNaN(n) && n>=1 && n<=5) out[k] = n;
+      }));
+      return out;
+    };
     let affective = {};
     let psychomotor = {};
-    try{
-      const {data: aff} = await this.sb.from('affective_traits').select('*').eq('student_id', first.student_id).eq('term', first.term||'').eq('session', first.session||'').maybeSingle();
-      if(aff) affective=Object.assign({},aff.ratings||{},aff.data||{});
-    }catch(_){}
-    try{
-      const {data: ps} = await this.sb.from('psychomotor_traits').select('*').eq('student_id', first.student_id).eq('term', first.term||'').eq('session', first.session||'').maybeSingle();
-      if(ps) psychomotor=Object.assign({},ps.ratings||{},ps.data||{});
-    }catch(_){}
+    if (first && first.student_id) {
+      try{
+        const {data: affRows} = await this.sb.from('affective_traits').select('*').eq('student_id', first.student_id).limit(50);
+        affective = normalise(pickRow(affRows));
+      }catch(_){}
+      try{
+        const {data: psRows} = await this.sb.from('psychomotor_traits').select('*').eq('student_id', first.student_id).limit(50);
+        psychomotor = normalise(pickRow(psRows));
+      }catch(_){}
+    }
 
     const ratingLabel = (v) => {
       const val = parseInt(v);
@@ -725,8 +755,20 @@ const ReportEngine = {
       const grade = isNaN(val) ? 'B' : (val >= 5 ? 'A' : val >= 4 ? 'B' : val >= 3 ? 'C' : val >= 2 ? 'D' : 'F');
       return `<span class="re-rating re-rating-${grade.toLowerCase()}">${this.esc(val || v)}</span> <small style="font-size:0.7rem;color:#64748b">${this.esc(label)}</small>`;
     };
-    const affectiveRows = Object.keys(affective).length?Object.entries(affective).map(([k,v]) => `<tr><td class="left">${this.esc(k)}</td><td>${ratingCell(v)}</td></tr>`).join(''):'<tr><td colspan="2" style="color:#64748b">Not rated</td></tr>';
-    const psychomotorRows = Object.keys(psychomotor).length?Object.entries(psychomotor).map(([k,v]) => `<tr><td class="left">${this.esc(k)}</td><td>${ratingCell(v)}</td></tr>`).join(''):'<tr><td colspan="2" style="color:#64748b">Not rated</td></tr>';
+    /* V12.87 — the twelve traits always print in the school's order, each with
+       its proper name, and any rating the school added itself follows. */
+    const AFFECTIVE_ORDER = [['Punctuality','Punctuality'],['Neatness','Neatness'],['Politeness','Politeness'],['Honesty','Honesty'],['Leadership','Leadership'],['Cooperation','Cooperation'],['Attentiveness','Attentiveness']];
+    const PSYCHOMOTOR_ORDER = [['Handwriting','Handwriting'],['Verbal Fluency','Verbal Fluency'],['Sports','Games & Sports'],['Crafts','Crafts / Handiwork'],['Drawing','Drawing / Painting'],['Music','Music / Singing']];
+    const domainRows = (obj, order) => {
+      const known = new Set(order.map(x=>x[0]));
+      const extra = Object.keys(obj).filter(k=>!known.has(k) && obj[k]!=null);
+      const rows = order.map(([k,label]) => `<tr><td class="left">${this.esc(label)}</td><td>${obj[k]==null?'<span style="color:#94a3b8">—</span>':ratingCell(obj[k])}</td></tr>`);
+      extra.forEach(k => rows.push(`<tr><td class="left">${this.esc(k)}</td><td>${ratingCell(obj[k])}</td></tr>`));
+      const any = Object.keys(obj).length;
+      return any ? rows.join('') : '<tr><td colspan="2" style="color:#64748b">Not rated</td></tr>';
+    };
+    const affectiveRows = domainRows(affective, AFFECTIVE_ORDER);
+    const psychomotorRows = domainRows(psychomotor, PSYCHOMOTOR_ORDER);
 
     // Attendance stores dates (not term/session columns). Resolve the academic
     // period first; the former query referenced non-existent columns and always

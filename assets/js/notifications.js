@@ -41,14 +41,26 @@ const Notifications = {
       if(!this._uid){ const r=await this.sb.auth.getUser(); this._uid=(r.data&&r.data.user&&r.data.user.id)||''; }
     }catch(_){ this._uid=this._uid||''; }
     await this.startRealtimeListener();
-    await this.refreshUnreadCount();
+    /* V12.87 — the badge counts notifications AND announcements, otherwise a
+       learner with three unread school notices saw no badge at all. */
+    try{ await this.unreadTotal(); }catch(_){ await this.refreshUnreadCount(); }
     /* V12.82 — ONE scheduler, ONE small query, every two minutes, and none of
        it while the tab is hidden or the exam page is telling us to be quiet.
        (This was a 50-row select plus a /user round trip every 30 seconds for
        every signed-in learner — the largest single consumer of the free tier's
        disk-IO budget during an evening of home prep exams.) */
-    if(window.SCNet&&SCNet.poll){ SCNet.poll('bell', ()=>this.refreshUnreadCount().catch(()=>{}), 120000); }
-    else if(!this._pollTimer) this._pollTimer=setInterval(()=>this.refreshUnreadCount().catch(()=>{}),120000);
+    /* The 2-minute tick stays on the one-call bundle for the notification
+       count (that is the cheap path on a free-tier project); the announcements
+       count joins it only while the tab is actually visible, and never on the
+       exam page. */
+    const tick=()=>{ if(document.visibilityState==='hidden') return;
+      /* never poll while a paper is being sat: cbt-exam.html raises SCNet's
+         exam mode, and the 60-second marker keeps it quiet across a reload. */
+      try{ if(window.SCNet&&SCNet.isExamMode&&SCNet.isExamMode()) return; }catch(_){}
+      try{ const t=Number(localStorage.getItem('sc-exam-mode')||0); if(t&&Date.now()-t<3600000) return; }catch(_){}
+      this.unreadTotal().catch(()=>{}); };
+    if(window.SCNet&&SCNet.poll){ SCNet.poll('bell', tick, 120000); }
+    else if(!this._pollTimer) this._pollTimer=setInterval(tick,120000);
     if(this.permission==='granted'){ try{ await this.subscribeToPush(); }catch(_){} }
     try{ this.loadDropdownItems(); }catch(_){}
     try{ await this.renderPageList(); }catch(_){}
@@ -170,6 +182,7 @@ const Notifications = {
 
   async clearOne(id){
     if(!this.sb||!id) return;
+    if(String(id).startsWith('ann:')){ this._markLocalRead(String(id)); this.loadDropdownItems().catch(()=>{}); this.unreadTotal().catch(()=>{}); return; }
     try{
       const {data,error}=await this.sb.rpc('notif_clear',{p_ids:[id]});
       if(error) throw error;
@@ -210,11 +223,23 @@ const Notifications = {
         list.innerHTML='<div class="toast-msg" style="padding:24px;text-align:center;color:var(--gray-500)">Connect to database to see notifications.<br><small>Add Supabase keys in config.js</small></div>';
         return;
       }
-      const items=await this.fetchRecent(10);
+      /* V12.87 — the dropdown now shows the merged feed (notifications +
+         announcements) and never lies about an error being an empty inbox. */
+      const items=await this.fetchFeed(12);
       if(!items.length){
-        list.innerHTML='<div class="toast-msg" style="padding:24px;text-align:center">No notifications yet.</div>';
+        list.innerHTML=this._lastError
+          ? '<div class="toast-msg" style="padding:20px;text-align:center;color:#b91c1c">Could not load notifications.<br><small>'+this._esc(this._lastError)+'</small><br><small style="color:var(--gray-500)">Messages and announcements will appear here as soon as the connection is back.</small></div>'
+          : '<div class="toast-msg" style="padding:22px;text-align:center;color:var(--gray-600)">'
+            + '<div style="font-size:1.6rem;line-height:1">🔔</div>'
+            + '<b style="display:block;margin:6px 0 2px">Nothing new right now</b>'
+            + '<small>School announcements, messages from your tutors, results and fee notices all appear here. Nothing has been posted to you yet.</small>'
+            + '<div style="margin-top:10px"><a class="btn btn-sm btn-outline" href="announcements.html">📢 Read school announcements</a></div>'
+            + '</div>';
+        try{ this._paintBadge(0); }catch(_){}
         return;
       }
+      /* keep the badge honest the moment the bell is opened */
+      try{ this._paintBadge(items.filter(n=>!(n.read_by||[]).includes(this._uid||'')).length); }catch(_){}
       const uid=(window.SC_PROFILE&&SC_PROFILE.id)||'';
       list.innerHTML=items.map(n=>{
         const target=this.linkFor(n);
@@ -222,7 +247,7 @@ const Notifications = {
         return `
         <div class="notif-item${unread?' notif-unread':''}" data-id="${this._esc(n.id)}" data-url="${this._esc(target)}" tabindex="0" role="button" title="${target?'Open':'Notification centre'}" style="position:relative;padding-right:30px">
           <button type="button" data-clear="${this._esc(n.id)}" title="Clear this notification" aria-label="Clear this notification" style="position:absolute;right:6px;top:6px;border:0;background:transparent;color:#94a3b8;font-size:14px;line-height:1;cursor:pointer;padding:4px;border-radius:6px">✕</button>
-          <div class="notif-item-title">${unread?'<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#dc2626;margin-right:6px;vertical-align:1px"></span>':''}${(typeof esc==='function'?esc:this._esc)(n.title)}</div>
+          <div class="notif-item-title">${unread?'<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#dc2626;margin-right:6px;vertical-align:1px"></span>':''}${n.source==='announcement'?'<span class="badge" style="background:#0d9488;color:#fff;font-size:.62rem;margin-right:5px">'+(n.pinned?'📌 pinned':'📢 announcement')+'</span>':''}${(typeof esc==='function'?esc:this._esc)(n.title)}</div>
           <div class="notif-item-msg">${(typeof esc==='function'?esc:this._esc)(n.body||'')}</div>
           <div class="notif-item-time">${timeAgo(n.created_at)}${target?' · tap to open '+this.linkIcon(target):''}</div>
         </div>`;
@@ -249,6 +274,17 @@ const Notifications = {
   },
 
   async openItem(id,url){
+    /* V12.87 — an announcement is not a notifications row: marking it read
+       must not call notif_mark_read with a foreign id. It is remembered on
+       this device instead (no extra table, no extra write). */
+    if(String(id||'').startsWith('ann:')){
+      this._markLocalRead(String(id));
+      this.closeDropdown();
+      this.unreadTotal().catch(()=>{});
+      const t=String(url||'').trim()||'announcements.html';
+      location.href=t;
+      return;
+    }
     try{
       if(this.sb&&id){
         const {data:{user}}=await this.sb.auth.getUser();
@@ -300,20 +336,101 @@ const Notifications = {
     if(!this.sb) return [];
     try{
       const {data,error}=await this.sb.from('notifications').select('*').order('created_at',{ascending:false}).limit(limit);
-      if(error) return [];
+      if(error){ this._lastError = error.message||String(error); return []; }
+      this._lastError = '';
       const uid=this._uid||(window.SC_PROFILE&&SC_PROFILE.id)||'';
       // V10.6: audience filter BEFORE limit (badge == dropdown) — keep for audit parity
       const scan = (data||[]).filter(n => Notifications.allowedForMe(n)).slice(0, limit);
       // V12.22: also filter cleared_by for clear feature
       return scan.filter(n=>!uid||!Array.isArray(n.cleared_by)||!n.cleared_by.includes(uid));
-    }catch(e){ return []; }
+    }catch(e){ this._lastError = e && e.message ? e.message : String(e); return []; }
+  },
+
+  /* ==================================================================
+     V12.87 — “The bell says No notifications yet for a learner.”
+     ------------------------------------------------------------------
+     It was true, and it was the wrong answer. A learner's bell only ever
+     showed the `notifications` table, and NOTHING in the product writes
+     there for a learner except a direct message from a member of staff:
+     announcements, broadcasts and calendar notices go to their own
+     tables and were never mirrored. So a school that posts three
+     announcements a week still shows its learners an empty bell.
+
+     The feed below merges, for the signed-in learner:
+       · notifications  (messages, personal notices, results, votes)
+       · announcements  (school notices, honouring `audience`)
+     Audience rules are the same ones the database uses, so a learner
+     still never sees a staff-only notice. Announcements are marked read
+     on this device only (no extra table, no extra write, free tier).
+
+     Nothing here changes what a teacher sees, and if the announcements
+     table cannot be read the bell behaves exactly as before.
+     ================================================================== */
+  _localReadKey(){ return 'sc_notif_local_read_'+(this._uid||(window.SC_PROFILE&&SC_PROFILE.id)||'anon'); },
+  _localRead(){
+    try{ const a=JSON.parse(localStorage.getItem(this._localReadKey())||'[]'); return Array.isArray(a)?a:[]; }catch(_){ return []; }
+  },
+  _markLocalRead(id){
+    try{
+      const key=this._localReadKey(); const a=this._localRead();
+      if(!a.includes(String(id))){ a.push(String(id)); localStorage.setItem(key, JSON.stringify(a.slice(-400))); }
+    }catch(_){}
+  },
+  async fetchAnnouncements(limit=20){
+    if(!this.sb) return [];
+    try{
+      const {data,error}=await this.sb.from('announcements').select('*').order('created_at',{ascending:false}).limit(limit);
+      if(error){ return []; }
+      const read=this._localRead();
+      return (data||[])
+        .filter(a => this.allowedForMe({audience:a.audience, title:a.title, body:a.body}))
+        .filter(a => !read.includes('ann:'+a.id))
+        .map(a => ({
+          id:'ann:'+a.id, source:'announcement', title:a.title||'School announcement', body:a.body||'',
+          url:'announcements.html', audience:a.audience||'all', priority:a.priority||'normal',
+          pinned:!!a.pinned, created_at:a.created_at, read_by:[]
+        }));
+    }catch(_){ return []; }
+  },
+  /* one list, newest first, pinned announcements on top */
+  async fetchFeed(limit=15){
+    const [notifs, announcements] = await Promise.all([this.fetchRecent(limit), this.fetchAnnouncements(limit)]);
+    const merged = (notifs||[]).concat(announcements||[]);
+    merged.sort((a,b)=>{
+      const pa = a.pinned?1:0, pb = b.pinned?1:0;
+      if(pa!==pb) return pb-pa;
+      return String(b.created_at||'').localeCompare(String(a.created_at||''));
+    });
+    return merged.slice(0, limit);
+  },
+  /* the number under the bell: unread notifications + unread announcements */
+  async unreadTotal(){
+    let n = null;
+    const base = await this.refreshUnreadCount();
+    if(typeof base === 'number') n = base;
+    try{
+      const anns = await this.fetchAnnouncements(50);
+      const unreadAnns = anns.filter(a => !(a.read_by||[]).includes(this._uid||'')).length;
+      const total = (n==null?0:n) + unreadAnns;
+      this._paintBadge(total);
+      return total;
+    }catch(_){ return n==null?0:n; }
+  },
+  _paintBadge(n){
+    const badge=document.getElementById('notif-badge');
+    if(!badge) return;
+    if(n>0){ badge.textContent=n>99?'99+':String(n); badge.style.display='flex'; }
+    else badge.style.display='none';
   },
 
   allowedForMe(n){
     try{
       if(!n) return false;
       const uid=(window.SC_PROFILE&&SC_PROFILE.id)||'';
-      const role=String((window.SC_PROFILE&&SC_PROFILE.role)||(window.App&&App.currentRole)||'').toLowerCase();
+      /* V12.87 — the role can arrive from the profile, from App, or from the
+         poll bundle. On a cold load the profile is often still empty, and an
+         empty role used to make every audience-filtered row invisible. */
+      const role=String((window.SC_PROFILE&&SC_PROFILE.role)||(window.App&&App.currentRole)||this._role||'').toLowerCase();
       const aud=String(n.audience==null?'all':n.audience).toLowerCase().trim();
       const isAdmin=window.App&&App.isAdminRole&&App.isAdminRole(role);
       if(isAdmin) return true;
@@ -366,7 +483,7 @@ const Notifications = {
     try{
       const {data,error}=await this.sb.rpc('sc_poll_bundle');
       if(error) throw error;
-      if(data&&data.ok){ n=Number(data.notif)||0; msgs=Number(data.msgs)||0; }
+      if(data&&data.ok){ n=Number(data.notif)||0; msgs=Number(data.msgs)||0; if(data.role) this._role=String(data.role).toLowerCase(); }
     }catch(_){}
     if(n===null){
       /* the bundle is not installed yet on an older database: fall back, but
@@ -412,11 +529,14 @@ const Notifications = {
       list.innerHTML='<div class="card"><h3 style="margin-top:0">Notifications</h3><p>Connect this portal to Supabase in <code>assets/js/config.js</code> to load live notifications here.</p></div>';
       return;
     }
-    let items=Array.isArray(prefetchedItems)?prefetchedItems:await this.fetchRecent(50);
+    let items=Array.isArray(prefetchedItems)?prefetchedItems:await this.fetchFeed(50);
     let uid=currentUserId;
     if(!uid){ try{ const {data:{user}}=await this.sb.auth.getUser(); uid=user?.id||''; }catch(_){} }
     if(!items.length){
-      list.innerHTML='<div class="card"><h3 style="margin-top:0">No notifications yet</h3><p>When staff send announcements, broadcasts, polls or result updates, they will appear here.</p></div>';
+      list.innerHTML='<div class="card"><h3 style="margin-top:0">Nothing new right now</h3>'
+        + '<p>School announcements, messages from your tutors, results and fee notices all appear here.</p>'
+        + '<p style="color:var(--gray-500);font-size:.88rem">If you expect to see something, check that you are signed in as the learner or parent this notice was sent to — each notice carries an audience, and the bell only shows the ones addressed to you.</p>'
+        + '<a class="btn btn-sm btn-outline" href="announcements.html">📢 Read school announcements</a></div>';
       return;
     }
     list.innerHTML=

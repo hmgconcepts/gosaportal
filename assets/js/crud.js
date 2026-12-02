@@ -43,6 +43,28 @@ const CRUD = {
        read/write — enforced here AND by the fee RLS policies. */
     fees:[], fee_payments:[]
   },
+  /* V12.87 — TABLES THAT REALLY HAVE A jsonb `data` COLUMN.
+     The form builder lets a definition address a nested value as `data.<key>`.
+     Until this release _saveInner only forwarded those values for *generic*
+     modules (which write to module_records), so any ordinary module that used
+     the same notation — admissions (22 fields), the affective domain (7), the
+     psychomotor domain (6) — collected the values on screen and threw them
+     away. That is the bug behind "I filled every field, saved, and it was
+     gone". The set is read from database/complete-schema.sql; a table that is
+     not here must not use data.* fields. */
+  DATA_TABLES: new Set(['admissions','affective_traits','psychomotor_traits','academic_print_records','module_records']),
+  /* V12.87 — the trait domains, in the one shape every reader uses. */
+  TRAIT_MODULES: {
+    affective_traits: ['Punctuality','Neatness','Politeness','Honesty','Leadership','Cooperation','Attentiveness'],
+    psychomotor_traits: ['Handwriting','Verbal Fluency','Sports','Crafts','Drawing','Music']
+  },
+  traitKey(k){ return String(k==null?'':k).toLowerCase().replace(/[^a-z0-9]/g,''); },
+  traitValue(v){
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return (v>=1&&v<=5)?Math.round(v):null;
+    const head = String(v).trim().match(/^([1-5])(?![0-9])/);
+    return head ? Number(head[1]) : null;
+  },
   init(supabaseClient) { this.sb = supabaseClient || (typeof sb !== 'undefined' ? sb : null); },
 
   /* Field schema per module. Only columns a human edits are listed; the DB
@@ -1167,6 +1189,8 @@ if(['class','student_class','candidate_class','last_class'].includes(k))Object.a
             (moduleId === 'fees' ? '<button class="btn btn-sm btn-primary" onclick="CRUD.printReceipt(\'' + row.id + '\')">Print E-Receipt</button> ' : '') +
             (moduleId === 'admissions' ? '<button class="btn btn-sm btn-primary" onclick="CRUD.previewAdmission(\'' + row.id + '\')">Preview</button> ' : '') +
             (moduleId === 'document_builder' ? '<button class="btn btn-sm btn-primary" onclick="CRUD.printDocument(\'' + row.id + '\')">🖨 Print</button> ' : '') +
+            (moduleId === 'transcripts' ? '<button class="btn btn-sm btn-primary" onclick="CRUD.printTranscript(\'' + row.id + '\')">🎓 Print transcript</button> ' : '') +
+            (moduleId === 'rubrics' ? '<button class="btn btn-sm btn-primary" onclick="CRUD.printRubric(\'' + row.id + '\')">📐 Print marking sheet</button> ' : '') +
             (CRUD.rowLockedForMe(moduleId, row, currentRole, currentUserId)
               ? '<span class="badge" title="Entered by another teacher — only that teacher or an admin can change it">🔒 another teacher\'s record</span>'
               : '<button class="btn btn-sm btn-outline" onclick="CRUD.openForm(\'' + moduleId + '\',\'' + row.id + '\')">Edit</button> ' +
@@ -1664,7 +1688,24 @@ if(['class','student_class','candidate_class','last_class'].includes(k))Object.a
       return;
     }
     // Pre-load any ref/lookup/select option sources
-    const getVal = (k) => k.indexOf('data.') === 0 ? ((row.data || {})[k.slice(5)]) : row[k];
+    const getVal = (k) => {
+      if (k.indexOf('data.') !== 0) return row[k];
+      const leaf = k.slice(5);
+      const fromData = (row.data || {})[leaf];
+      if (fromData != null && fromData !== '') return fromData;
+      /* V12.87 — a row saved by the whole-class editor (or by any reader that
+         writes the canonical shape) lives in `ratings`, not in `data`. Without
+         this fallback the edit form showed blanks for rows that DID exist. */
+      const ratings = row.ratings || {};
+      const canon = ['Punctuality','Neatness','Politeness','Honesty','Leadership','Cooperation','Attentiveness',
+                     'Handwriting','Verbal Fluency','Sports','Crafts','Drawing','Music']
+                    .find(t => CRUD.traitKey(t) === CRUD.traitKey(leaf));
+      const n = canon ? CRUD.traitValue(Object.keys(ratings).find(rk => CRUD.traitKey(rk) === CRUD.traitKey(canon)) !== undefined
+              ? ratings[Object.keys(ratings).find(rk => CRUD.traitKey(rk) === CRUD.traitKey(canon))] : null) : null;
+      if (n == null) return fromData;
+      const label = ['5 - Excellent','4 - Very Good','3 - Good','2 - Fair','1 - Poor'][5 - n] || String(n);
+      return label;
+    };
     const fields = [];
     for (const c of d.cols) {
       // V12.9: auto-managed fields (is_cbt, source, cbt_exam_id) should NOT appear in Add new form — they are auto-filled via CBT page trigger
@@ -2178,7 +2219,52 @@ if(['class','student_class','candidate_class','last_class'].includes(k))Object.a
       if (c.key.indexOf('data.') === 0) dataObj[c.key.slice(5)] = v; else payload[c.key] = v;
     });
     if (missing) { toast(missing + ' is required.', 'warning'); return; }
+    /* V12.87 — a module that uses data.<key> fields but is NOT generic used to
+       lose every one of them. They are now written to the real data column,
+       merged with anything already stored so an edit never wipes a key the
+       form does not show. */
+    if (!d.generic && Object.keys(dataObj).length && this.DATA_TABLES.has(d.table)) {
+      let prior = {};
+      if (id) {
+        try { const { data: cur } = await this.sb.from(d.table).select('data').eq('id', id).maybeSingle(); prior = (cur && cur.data && typeof cur.data === 'object') ? cur.data : {}; } catch (_) {}
+      }
+      payload.data = Object.assign({}, prior, dataObj);
+    }
+    /* V12.87 — the trait domains are stored TWICE on purpose: `data` keeps the
+       human label ("5 - Excellent", what the form and the old report cards
+       read) and `ratings` keeps the canonical number every current reader
+       uses. Writing both is what makes a save survive a change of screen. */
+    const traitKeys = this.TRAIT_MODULES[d.table];
+    if (traitKeys) {
+      const ratings = {};
+      let got = 0;
+      Object.keys(dataObj || {}).forEach(k => {
+        const canon = traitKeys.find(t => this.traitKey(t) === this.traitKey(k));
+        const n = this.traitValue(dataObj[k]);
+        if (canon && n != null) { ratings[canon] = n; got++; }
+      });
+      if (got) payload.ratings = ratings;
+    }
     if (d.generic) { payload.module = d.module; payload.data = dataObj; if (!payload.title && dataObj.title) payload.title = dataObj.title; if (!id && window.SC_PROFILE && SC_PROFILE.id) payload.created_by = SC_PROFILE.id;
+      /* V12.87 — AN ISSUED TRANSCRIPT MUST REACH THE LEARNER.
+         A generic record defaults to audience 'private', which RLS reads as
+         "the author and the staff, nobody else". A transcript is the opposite:
+         it exists to be handed to the learner and their parent. When the record
+         names a learner who has a portal account, the row is addressed to that
+         account (recipient_id); the staff keep seeing it, and no other learner
+         can. If the learner has no account yet, the row stays with the staff
+         and the toast says so. */
+      if (d.module === 'transcripts' && dataObj.student) {
+        try {
+          const nm = String(dataObj.student || '').trim();
+          if (nm) {
+            const { data: stu } = await this.sb.from('students').select('id,full_name,user_id').ilike('full_name', nm).limit(1);
+            const rec = (stu || [])[0];
+            if (rec && rec.user_id) { payload.recipient_id = rec.user_id; this._transcriptShared = true; }
+            else { this._transcriptShared = false; }
+          }
+        } catch (_) { this._transcriptShared = false; }
+      }
       /* V10.6 (#3) ROOT CAUSE of "Lost & Found never appears for students/
          parents": module_records defaults audience='private', and the RLS
          select policy hides private rows from non-staff. Community modules
@@ -2518,6 +2604,118 @@ if(['class','student_class','candidate_class','last_class'].includes(k))Object.a
     w.document.open();
     w.document.write('<!DOCTYPE html><html><head><title>' + esc(doc.title || 'Document') + '</title><base href="'+document.baseURI.replace(/[^/]*$/,'')+'"></head><body style="padding:34px">' + html + '<script>window.onload=function(){setTimeout(function(){window.print()},250)};<\/script></body></html>');
     w.document.close(); w.focus();
+  },
+
+  /* ==================================================================
+     V12.87 — PRINT A TRANSCRIPT AND PRINT A MARKING SHEET
+     ------------------------------------------------------------------
+     Both registers could be created and edited but never produced a
+     document: a transcript that cannot be printed is not a transcript,
+     and a rubric that cannot be handed to a class is not a rubric. Both
+     now print on the school's letterhead, with the same header block the
+     document builder already uses, and both include the learner/class
+     details that make the sheet usable offline.
+     ================================================================== */
+  _letterhead(subtitle) {
+    const sc = window.SCHOOL || {};
+    return '<div style="display:flex;align-items:center;gap:14px;border-bottom:3px double ' + (sc.primary || '#1e2a5e') + ';padding-bottom:12px;margin-bottom:14px">'
+      + '<img src="assets/img/logo.' + (sc.logoExt || 'svg') + '" style="width:66px;height:66px;object-fit:contain" onerror="this.style.display=\'none\'">'
+      + '<div><h1 style="margin:0;color:' + (sc.primary || '#1e2a5e') + ';font-size:1.35rem">' + esc(sc.name || 'School') + '</h1>'
+      + '<div style="font-size:.8rem;color:#334155">' + esc(sc.address || '') + (sc.phone ? ' · Tel: ' + esc(sc.phone) : '') + (sc.email ? ' · ' + esc(sc.email) : '') + '</div>'
+      + (subtitle ? '<div style="font-size:.78rem;font-weight:700;letter-spacing:1px;color:#7c2d12">' + esc(subtitle) + '</div>' : '')
+      + '</div></div>';
+  },
+  _printWindow(title, innerHtml) {
+    const w = window.open('', '_blank');
+    if (!w) { toast('Popup blocked — allow pop-ups for this site, then press Print again.', 'warning', 7000); return false; }
+    w.document.open();
+    w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(title) + '</title>'
+      + '<base href="' + document.baseURI.replace(/[^/]*$/, '') + '">'
+      + '<style>body{font-family:Georgia,serif;color:#111;padding:30px;max-width:820px;margin:0 auto}table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{border:1px solid #94a3b8;padding:7px 9px;text-align:left}th{background:#f1f5f9}@media print{body{padding:0}}</style>'
+      + '</head><body>' + innerHtml + '<script>window.onload=function(){setTimeout(function(){window.print()},300)};<\/script></body></html>');
+    w.document.close(); w.focus();
+    return true;
+  },
+
+  async printTranscript(id) {
+    if (!this.sb) { toast('Database not configured.', 'warning'); return; }
+    const { data: rec, error } = await this.sb.from('module_records').select('*').eq('id', id).maybeSingle();
+    if (error || !rec) { toast('Transcript not found (or not visible to your role).', 'danger', 7000); return; }
+    const d = rec.data || {};
+    let learner = String(d.student || rec.title || '').trim();
+    let klass = '', adm = '';
+    if (learner) {
+      try {
+        const { data: stu } = await this.sb.from('students').select('full_name,class,admission_no').ilike('full_name', learner).limit(1);
+        const s0 = (stu || [])[0];
+        if (s0) { learner = s0.full_name || learner; klass = s0.class || ''; adm = s0.admission_no || ''; }
+      } catch (_) {}
+    }
+    /* the subject summary can be typed lines ("Maths — A") or a table; both
+       print. Nothing is invented: if the register has no summary the sheet
+       says so in words the recipient understands. */
+    const bodyLines = String(rec.body || '').split('\n').map(x => x.trim()).filter(Boolean);
+    const rows = bodyLines.map(line => {
+      const m = line.match(/^(.*?)\s*[-–—:|]\s*(.+)$/);
+      return m ? [m[1].trim(), m[2].trim()] : [line, ''];
+    });
+    const html = this._letterhead('OFFICIAL ACADEMIC TRANSCRIPT')
+      + '<table style="margin-bottom:12px"><tbody>'
+      + '<tr><th style="width:190px">Learner</th><td><b>' + esc(learner || '—') + '</b></td></tr>'
+      + (adm ? '<tr><th>Admission number</th><td>' + esc(adm) + '</td></tr>' : '')
+      + (klass ? '<tr><th>Class</th><td>' + esc(klass) + '</td></tr>' : '')
+      + '<tr><th>Session</th><td>' + esc(rec.title || '—') + '</td></tr>'
+      + '<tr><th>Term</th><td>' + esc(d.term || 'All terms') + '</td></tr>'
+      + (d.gpa ? '<tr><th>Cumulative average / GPA</th><td><b>' + esc(d.gpa) + '</b></td></tr>' : '')
+      + '</tbody></table>'
+      + '<h3 style="font-size:.95rem;margin:16px 0 6px">Subjects and grades</h3>'
+      + (rows.length
+          ? '<table><thead><tr><th>Subject</th><th>Grade / result</th></tr></thead><tbody>'
+            + rows.map(r => '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td></tr>').join('')
+            + '</tbody></table>'
+          : '<p style="color:#64748b">No subject summary is recorded in this transcript entry. The approved record is held by the school office.</p>')
+      + (d.remark ? '<p style="margin-top:14px"><b>Remark:</b> ' + esc(d.remark) + '</p>' : '')
+      + '<div style="margin-top:36px;display:flex;justify-content:space-between;gap:24px">'
+      + '<div><div style="border-top:1px solid #111;width:220px;margin-top:26px"></div><small>Registrar / Exam Officer</small></div>'
+      + '<div><div style="border-top:1px solid #111;width:220px;margin-top:26px"></div><small>Principal</small></div>'
+      + '</div>'
+      + '<p style="margin-top:22px;font-size:.72rem;color:#64748b">Issued ' + esc(this.formatDate(new Date().toISOString()))
+      + ' · Reference ' + esc(String(rec.id || '').slice(0, 8).toUpperCase())
+      + ' · Verify with the school office. Generated by ' + esc((window.SCHOOL || {}).name || 'School Connect') + '.</p>';
+    if (this._printWindow('Transcript — ' + (learner || 'learners'), html)) {
+      if (window.App && App.logActivity) App.logActivity('transcript-print', 'module_records', learner || id);
+    }
+  },
+
+  async printRubric(id) {
+    if (!this.sb) { toast('Database not configured.', 'warning'); return; }
+    const { data: rec, error } = await this.sb.from('module_records').select('*').eq('id', id).maybeSingle();
+    if (error || !rec) { toast('Rubric not found (or not visible to your role).', 'danger', 7000); return; }
+    const d = rec.data || {};
+    const criteria = String(d.criteria || '').split('\n').map(x => x.trim()).filter(Boolean);
+    const scaleText = String(d.scale || '1-4 (Beginning–Exceeding)');
+    const levels = /^1-4/.test(scaleText) ? ['1 Beginning', '2 Developing', '3 Proficient', '4 Exceeding']
+      : /^A-F/i.test(scaleText) ? ['A', 'B', 'C', 'D', 'E', 'F']
+      : /^1-10$/.test(scaleText) ? ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
+      : ['Pass', 'Merit', 'Distinction'];
+    const html = this._letterhead('MARKING RUBRIC / STANDARDS SHEET')
+      + '<table style="margin-bottom:12px"><tbody>'
+      + '<tr><th style="width:190px">Skill / standard</th><td><b>' + esc(rec.title || '—') + '</b></td></tr>'
+      + (d.subject ? '<tr><th>Subject</th><td>' + esc(d.subject) + '</td></tr>' : '')
+      + (d.class ? '<tr><th>Class</th><td>' + esc(d.class) + '</td></tr>' : '')
+      + '<tr><th>Scale</th><td>' + esc(scaleText) + '</td></tr>'
+      + '</tbody></table>'
+      + (criteria.length
+          ? '<table><thead><tr><th style="width:34%">Criterion</th>' + levels.map(l => '<th style="text-align:center">' + esc(l) + '</th>').join('') + '</tr></thead><tbody>'
+            + criteria.map(c => '<tr><td>' + esc(c) + '</td>' + levels.map(() => '<td style="height:26px"></td>').join('') + '</tr>').join('')
+            + '</tbody></table>'
+          : '<p style="color:#64748b">This rubric has no criteria yet — add one criterion per line in the rubric record.</p>')
+      + (rec.body ? '<p style="margin-top:12px;font-size:.9rem"><b>Descriptor:</b> ' + esc(rec.body) + '</p>' : '')
+      + '<p style="margin-top:26px;font-size:.78rem;color:#64748b">Learner: ______________________________ &nbsp;&nbsp; Marker: ____________________ &nbsp;&nbsp; Date: ____________</p>'
+      + '<p style="margin-top:10px;font-size:.72rem;color:#64748b">Give every learner this sheet before the task, mark each criterion on the scale, then enter the final score in the matching report column.</p>';
+    if (this._printWindow('Rubric — ' + (rec.title || ''), html)) {
+      if (window.App && App.logActivity) App.logActivity('rubric-print', 'module_records', rec.title || id);
+    }
   },
 
   /* ENTERPRISE V8 (issue 9): letterheaded PDF export of one admission form. */
@@ -3336,15 +3534,30 @@ if(['class','student_class','candidate_class','last_class'].includes(k))Object.a
     let saved = {};
     let lastSaved = '';
     if (term && session) {
+      /* V12.87 — read by LEARNER, not by term string. The old query asked the
+         database for term = "First Term" and session = "2026/2027", so a row
+         saved before the period was resolved (term blank, or "first term")
+         never came back and the grid looked empty however well the save
+         worked. The period is matched here, with the same rule the rest of the
+         product uses, and `data` is read as well as `ratings`. */
       try {
-        const { data: rows } = await this.sb.from(table)
-          .select('student_id,ratings,term,session,created_at')
-          .ilike('term', term).ilike('session', session).limit(5000);
+        const ids = studs.map(x => x.id).filter(Boolean);
+        let rows = [];
+        if (ids.length) {
+          const r = await this.sb.from(table).select('student_id,ratings,data,term,session,created_at,updated_at').in('student_id', ids).limit(5000);
+          rows = r.data || [];
+          if (r.error) { const r2 = await this.sb.from(table).select('*').in('student_id', ids).limit(5000); rows = r2.data || []; }
+        }
+        const norm = (row) => (window.Domains && Domains.normalize) ? Domains.normalize(row) : Object.assign({}, row.ratings || {});
+        const sameTxt = (a, b) => String(a==null?'':a).trim().toLowerCase() === String(b==null?'':b).trim().toLowerCase();
         (rows || []).forEach(r => {
+          if (term && r.term && !sameTxt(r.term, term)) return;
+          if (session && r.session && !sameTxt(r.session, session)) return;
           const k = String(r.student_id || '').toLowerCase();
           if (!k) return;
-          saved[k] = Object.assign({}, saved[k] || {}, r.ratings || {});
-          if (r.created_at && r.created_at > lastSaved) lastSaved = r.created_at;
+          saved[k] = Object.assign({}, saved[k] || {}, norm(r));
+          const at = r.updated_at || r.created_at || '';
+          if (at && at > lastSaved) lastSaved = at;
         });
       } catch (_) { /* a database without the V12.86 pack still loads the grid */ }
     }
@@ -3397,7 +3610,12 @@ if(['class','student_class','candidate_class','last_class'].includes(k))Object.a
       const student_id = tr.dataset.studentId;
       const ratings = {};
       tr.querySelectorAll('.bf-val').forEach(sel => { ratings[sel.dataset.trait] = Number(sel.value); });
-      rows.push({ student_id, term, session, ratings, teacher_id: (window.SC_PROFILE || {}).id || null });
+      const row = { student_id, term, session, ratings, teacher_id: (window.SC_PROFILE || {}).id || null };
+      /* V12.87 — the same value in both shapes: `ratings` (number, what every
+         current reader uses) and `data` ("5 - Excellent", what older report
+         cards and the ordinary edit form read). One save, no ambiguity. */
+      if (window.Domains && Domains.toRow) Object.assign(row, Domains.toRow(kind, ratings, { term, session }));
+      rows.push(row);
     });
     if (!rows.length) { toast('Pick a class to load the learners first.', 'warning'); return; }
     const { error } = await this.sb.from(table).upsert(rows, { onConflict: 'student_id,term,session' });

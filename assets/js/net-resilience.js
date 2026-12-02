@@ -253,6 +253,17 @@ window.SCNet = (function () {
 
   function stopPoll(name) { if (state.polls[name]) delete state.polls[name]; }
 
+  /* V12.87 — a reader for exam mode. The bell and the message badge ask this
+     before they poll, so a learner sitting a paper is never interrupted by a
+     background request (and the free tier's disk-IO budget is not spent on
+     200 learners refreshing a badge mid-exam). */
+  function isExamMode() {
+    if (state.exam) return true;
+    try { var t = Number(localStorage.getItem('sc-exam-mode') || 0);
+      if (t && Date.now() - t < 3600000) return true; } catch (_) {}
+    return false;
+  }
+
   /* Exam mode: the sitting tells the shell it is running, so the shell can
      stop asking the database about bells and badges. */
   function examMode(on) {
@@ -614,6 +625,7 @@ window.SCNet = (function () {
     pollNow: pollNow,
     stopPoll: stopPoll,
     examMode: examMode,
+    isExamMode: isExamMode,
     enqueue: enqueue,
     pending: pending,
     size: size,
