@@ -780,6 +780,47 @@ def build(raw: str) -> tuple[str, dict]:
         stats['outer-comment-bytes'] += dropped
         return '\n'.join(res)
     out = _strip_outer_comments(out)
+    # ---- 9b-bis. COMMENT LINES INSIDE DOLLAR-QUOTED BODIES ---------------
+    # V12.88 — the file must stay under Supabase's 1,000,000-byte paste limit,
+    # and this round needed room for real logic (a rehearsal can no longer enter
+    # a report card, a subject's own column is found before a duplicate is made,
+    # attendance can no longer write a period-less row). Ten kilobytes of the
+    # built file were `--` comment lines INSIDE plpgsql bodies: useful in the raw
+    # source, invisible to Postgres, and paid for twice (raw + pasted file).
+    #
+    # Safety: a line is dropped only when, inside a body, its first non-space
+    # characters are `--` AND no single-quoted literal is open at that point. The
+    # verifier then proves the rebuilt schema is object-identical to the raw one,
+    # so a comment carrying a newline inside a string literal cannot slip past.
+    def _strip_body_comments(text):
+        out_lines, dropped = [], 0
+        in_body = False
+        in_quote = False
+        for ln in text.split('\n'):
+            if not in_body:
+                out_lines.append(ln)
+                if ln.count('$$') % 2 == 1:
+                    in_body = True
+                continue
+            if in_quote:
+                out_lines.append(ln)
+                if re.search(r"(?<!')'(?!')", ln.replace("''", '')):
+                    in_quote = False
+                continue
+            if ln.count('$$') % 2 == 1:
+                in_body = False
+                out_lines.append(ln)
+                continue
+            if ln.lstrip().startswith('--'):
+                dropped += len(ln) + 1
+                continue
+            out_lines.append(ln)
+            # count quotes to know whether a literal is still open
+            if len(re.findall(r"(?<!')'(?!')", ln.replace("''", ''))) % 2 == 1:
+                in_quote = True
+        stats['body-comment-bytes'] += dropped
+        return '\n'.join(out_lines)
+    out = _strip_body_comments(out)
     # ---- 9c. blank-line squeeze (outside bodies only) --------------------
     # Runs of blank lines carry no meaning to Postgres and none to a reader.
     out = re.sub(r'\n{3,}', '\n\n', out)
