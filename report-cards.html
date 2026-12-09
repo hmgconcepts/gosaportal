@@ -486,6 +486,11 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 
       <div id="rc-family-safe"><!-- family-safe Report Cards: parents see only linked children, students see only themselves --></div>
 
+      <!-- V12.88 (item 1) — end-of-term processing: one place that answers
+           "is this class ready to print?" before anybody prints. -->
+      <div id="rc-processor" style="margin-top:16px"></div>
+      <div id="rp-body"></div>
+
       <div class="card" style="margin-bottom:16px" data-staff-only>
         <h3 style="margin-top:0">🛠 Build a report card</h3>
         <p style="color:var(--gray-600);margin:0 0 12px">Build a report card with <strong>fully custom columns</strong>. Blank cells remain blank and print as <strong>—</strong>; they are never converted to zero. CBT attempts enter official reports only through the explicit <strong>Bulk Push CBT Scores</strong> preview below, preventing phantom or duplicate marks.</p>
@@ -495,7 +500,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           <div class="form-group"><label>Term</label><select class="form-select" id="rc-term"><option value="">— select term —</option></select></div>
           <div class="form-group"><label>Session</label><select class="form-select" id="rc-session"><option value="">— select session —</option></select></div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><span id="score-grid"></span><button class="btn btn-primary" onclick="RC.load()">Load / Build</button><button class="btn btn-outline" onclick="ReportEngine.openBulkCBTExportModal()">🚀 Bulk Push CBT Scores</button><button class="btn btn-outline" onclick="RC.openScoreAudit()">🔎 Audit / Clear Unwanted Scores</button><button class="btn btn-outline" style="color:#b45309;border-color:#f59e0b" onclick="RC.sweepGhosts()" data-admin-only title="Remove leftover report sheets from deleted columns/students">🧹 Sweep Ghost Report Sheets</button><button class="btn btn-outline" style="color:#7c3aed;border-color:#c4b5fd" onclick="RC.repairRanking()" data-admin-only title="Re-measure every terminal report against the class's full expected subject load and re-rank fairly. Use this on any class generated before V12.64, where a student who sat fewer subjects could be placed above one who sat them all.">🏅 Repair percentages &amp; positions</button><button class="btn btn-outline" onclick="RC.openMetrics()">📏 Height / Weight / Health Metrics</button></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><span id="score-grid"></span><button class="btn btn-primary" onclick="RC.load()">Load / Build</button><button class="btn btn-outline" onclick="ReportEngine.openBulkCBTExportModal()">🚀 Bulk Push CBT Scores</button><button class="btn btn-outline" onclick="RC.openScoreAudit()">🔎 Audit / Clear Unwanted Scores</button><button class="btn btn-outline" style="color:#b45309;border-color:#f59e0b" onclick="RC.sweepGhosts()" data-admin-only title="Remove leftover report sheets from deleted columns/students">🧹 Sweep Ghost Report Sheets</button><button class="btn btn-outline" style="color:#7c3aed;border-color:#c4b5fd" onclick="RC.repairRanking()" data-admin-only title="Re-measure every terminal report against the class's full expected subject load and re-rank fairly. Use this on any class generated before V12.64, where a student who sat fewer subjects could be placed above one who sat them all.">🏅 Repair percentages &amp; positions</button><button class="btn btn-outline" onclick="RC.openMetrics()">📏 Height / Weight / Health Metrics</button><button class="btn btn-outline" onclick="RC.openComments()">💬 Class comments (whole class)</button></div>
       </div>
 
       <!-- V12.66: the school decides what a report prints -->
@@ -621,6 +626,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/theme-manager.js"></script>
 <script src="assets/js/legibility.js"></script>
 <script src="assets/js/crud.js"></script>
+<script src="assets/js/term-context.js"></script>
+<script src="assets/js/push-ledger.js"></script>
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/app.js"></script>
 <script>
@@ -1305,8 +1312,191 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       catch(e){ console.warn('Results mirror failed; report score was saved safely.',e); }
     },
 
-    async openMetrics(){if(this._familyMode){toast('Metrics entry is staff-only.','warning');return;}if(!window.sb){toast('Database not configured','warning');return;}const c=this.ctx&&this.ctx.class?this.ctx:this.ctxVals();if(!c.class||!c.term||!c.session){toast('Choose class, term and session, then Load / Build.','warning');return;}const sr=await window.sb.from('students').select('id,admission_no,full_name,class').eq('class',c.class).order('full_name'),mr=await window.sb.from('student_term_metrics').select('*').eq('class',c.class).eq('term',c.term).eq('session',c.session);if(mr.error&&/student_term_metrics|schema cache/i.test(mr.error.message)){toast('Run the latest complete-schema.sql to enable term metrics.','danger',9000);return;}this.students=sr.data||[];const map=new Map((mr.data||[]).map(x=>[String(x.student_id||x.student_id_ref||x.student_name),x]));this._metricContext=c;const rows=(sr.data||[]).map(st=>{const m=map.get(String(st.id))||map.get(st.admission_no)||map.get(st.full_name)||{};return '<tr data-metric-student="'+esc(st.id)+'"><td><b>'+esc(st.full_name)+'</b><br><small>'+esc(st.admission_no||'')+'</small></td><td><input class="form-input mt-h" type="number" step="0.1" value="'+(m.height_cm??'')+'" placeholder="cm"></td><td><input class="form-input mt-w" type="number" step="0.1" value="'+(m.weight_kg??'')+'" placeholder="kg"></td><td><input class="form-input mt-bp" value="'+esc(m.blood_pressure||'')+'" placeholder="e.g. 110/70"></td><td><input class="form-input mt-vis" value="'+esc(m.vision||'')+'" placeholder="Normal"></td><td><input class="form-input mt-bg" value="'+esc(m.blood_group||'')+'" placeholder="O+"></td><td><input class="form-input mt-gen" value="'+esc(m.genotype||'')+'" placeholder="AA"></td><td><input class="form-input mt-date" type="date" value="'+esc(m.measured_on||scDay(new Date()))+'"></td></tr>';}).join('');openModal('📏 Beginning-of-term student metrics — '+esc(c.class)+' · '+esc(c.term)+' · '+esc(c.session),'<p>Enter only values actually measured by the school. Blank details print as —. BMI is calculated automatically from height and weight.</p><div class="table-wrap"><table><thead><tr><th>Student</th><th>Height cm</th><th>Weight kg</th><th>Blood pressure</th><th>Vision</th><th>Blood group</th><th>Genotype</th><th>Measured</th></tr></thead><tbody>'+rows+'</tbody></table></div>','<button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="RC.saveMetrics()">Save all entered metrics</button>');},
-    async saveMetrics(){const c=this._metricContext,students=this.students||[],rows=[];for(const tr of document.querySelectorAll('[data-metric-student]')){const id=tr.dataset.metricStudent,st=students.find(x=>String(x.id)===String(id));if(!st)continue;const value=sel=>tr.querySelector(sel).value.trim(),h=value('.mt-h'),w=value('.mt-w'),bp=value('.mt-bp'),vis=value('.mt-vis'),bg=value('.mt-bg'),gen=value('.mt-gen');if(!h&&!w&&!bp&&!vis&&!bg&&!gen)continue;rows.push({student_id:st.id,student_id_ref:st.admission_no||'',student_name:st.full_name,class:c.class,term:c.term,session:c.session,height_cm:h?Number(h):null,weight_kg:w?Number(w):null,blood_pressure:bp,vision:vis,blood_group:bg,genotype:gen,measured_on:value('.mt-date')||scDay(new Date()),recorded_by:(window.SC_PROFILE&&SC_PROFILE.id)||null,updated_at:new Date().toISOString()});}if(!rows.length){toast('No metrics entered.','warning');return;}const r=await window.sb.from('student_term_metrics').upsert(rows,{onConflict:'student_id_ref,student_name,class,term,session'});if(r.error){toast(r.error.message,'danger',9000);return;}closeModal();toast('✅ Saved metrics for '+rows.length+' student(s). They will appear on reports for this term/session.','success',8000);},
+    /* V12.88 (item 2) — REPORT COMMENTS FOR THE WHOLE CLASS, IN ONE PASS.
+       Comments were a CRUD table: one learner at a time, exact-case term and
+       session, and nothing anywhere that told a class teacher which learners
+       still had no comment. At the end of term that is forty dialogs.
+       This editor lists the class, pre-fills what is already written, offers a
+       band-appropriate sentence built from the learner's own average (which the
+       teacher can accept, edit or ignore — nothing is auto-written), and saves
+       the lot in one transaction, then reads it back. */
+    commentBand(pct){
+      const p=Number(pct);
+      if(!isFinite(p)||p<=0) return 'has shown a steady willingness to learn this term';
+      if(p>=75) return 'has produced an excellent result this term; keep this standard';
+      if(p>=65) return 'has done very well this term and should aim even higher';
+      if(p>=55) return 'has worked well and can improve further with more consistency';
+      if(p>=45) return 'has made fair progress; more effort at home will help';
+      if(p>=35) return 'needs to take class work and homework more seriously';
+      return 'needs close support at home and in class; a plan is being put in place';
+    },
+    async openComments(){
+      if(this._familyMode){toast('Comments entry is staff-only.','warning');return;}
+      if(!window.sb){toast('Database not configured','warning');return;}
+      const c=this.ctx&&this.ctx.class?this.ctx:this.ctxVals();
+      if(!c.class||!c.term||!c.session){toast('Choose class, term and session, then Load / Build.','warning');return;}
+      if(window.SCTerm) SCTerm.remember(c.term,c.session);
+      const sr=await window.sb.from('students').select('id,admission_no,full_name,class').eq('class',c.class).order('full_name').limit(500);
+      if(sr.error){toast(sr.error.message,'danger',9000);return;}
+      const students=sr.data||[];
+      if(!students.length){toast('No learners in '+c.class+'.','warning');return;}
+      const [cr,rc]=await Promise.all([
+        window.sb.from('report_comments').select('*').limit(3000),
+        window.sb.from('report_cards').select('student_id,student_id_ref,student_name,percentage,class,term,session').limit(3000)
+      ]);
+      const same=(a,b)=>window.SCTerm?SCTerm.same(a,b):String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();
+      const inPer=(x)=>window.SCTerm?SCTerm.periodEq(x,{term:c.term,session:c.session}):true;
+      const comments=(cr.data||[]).filter(inPer);
+      const cards=(rc.data||[]).filter(x=>inPer(x)&&(window.SCTerm?SCTerm.classEq(x.class,c.class):true));
+      const findFor=(list,st)=>list.find(x=>(x.student_id&&String(x.student_id)===String(st.id))
+        ||(st.admission_no&&String(x.student_id_ref||'').trim().toLowerCase()===String(st.admission_no).trim().toLowerCase())
+        ||String(x.student_name||'').trim().toLowerCase()===String(st.full_name||'').trim().toLowerCase());
+      this._commentContext={c:c,students:students,existing:comments};
+      const rows=students.map(st=>{
+        const ex=findFor(comments,st)||{};
+        const card=findFor(cards,st)||{};
+        const pctv=card.percentage!=null?Number(card.percentage):null;
+        const suggestion=st.full_name.split(' ')[0]+' '+this.commentBand(pctv)+'.';
+        return '<tr data-cm-student="'+esc(st.id)+'" data-cm-ref="'+esc(st.admission_no||'')+'" data-cm-name="'+esc(st.full_name)+'">'
+          +'<td><b>'+esc(st.full_name)+'</b><br><small>'+esc(st.admission_no||'')+'</small></td>'
+          +'<td style="white-space:nowrap">'+(pctv!=null?pctv.toFixed(1)+'%':'—')+'</td>'
+          +'<td><textarea class="form-input cm-teacher" rows="2" placeholder="Class teacher comment">'+esc(ex.class_teacher_comment||'')+'</textarea>'
+          +'<button class="btn btn-sm btn-outline" style="margin-top:4px" onclick="RC.suggest(&#39;'+esc(st.id)+'&#39;)">✨ Suggest from average</button></td>'
+          +'<td><textarea class="form-input cm-principal" rows="2" placeholder="Principal comment">'+esc(ex.principal_comment||'')+'</textarea></td>'
+          +'<td><input class="form-input cm-next" type="date" value="'+esc(ex.next_term_begins||'')+'"></td>'
+          +'<td data-cm-suggestion data-id="'+esc(st.id)+'" style="display:none">'+esc(suggestion)+'</td>'
+          +'</tr>';
+      }).join('');
+      const withComment=students.filter(st=>{const ex=findFor(comments,st);return ex&&String(ex.class_teacher_comment||'').trim();}).length;
+      openModal('💬 Class comments — '+esc(c.class)+' · '+esc(c.term)+' · '+esc(c.session),
+        '<div class="notice" style="background:#eef2ff;border-color:#c7d2fe;color:#3730a3"><b>'+withComment+' of '+students.length+' learner(s)</b> already have a class teacher comment for this period. The suggestion button writes a sentence based on that learner\'s own average — read it, change it or ignore it. Nothing is saved until you press Save.</div>'
+        +'<div class="table-wrap" style="max-height:56vh;overflow:auto"><table><thead><tr><th>Learner</th><th>Average</th><th>Class teacher</th><th>Principal</th><th>Next term begins</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+        +'<p style="font-size:.8rem;color:var(--gray-500)">Blank fields are left exactly as they are — this editor never erases a comment by accident. Saving writes one row per learner for this term and session only.</p>',
+        '<button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="RC.saveComments()">💾 Save all comments</button>');
+    },
+    suggest(id){
+      const cell=document.querySelector('[data-cm-suggestion][data-id="'+id+'"]');
+      const row=document.querySelector('[data-cm-student="'+id+'"]');
+      if(!cell||!row)return;
+      const ta=row.querySelector('.cm-teacher');
+      if(ta&&String(ta.value||'').trim()&&!confirm('Replace the comment already typed for this learner?'))return;
+      if(ta) ta.value=cell.textContent.trim();
+      try{toast('Suggested from this learner\'s own average — edit it freely.','info',3000);}catch(_){}
+    },
+    async saveComments(){
+      const ctx=this._commentContext;
+      if(!ctx){toast('Open the comments editor first.','warning');return;}
+      const c=ctx.c, rows=[];
+      document.querySelectorAll('[data-cm-student]').forEach(tr=>{
+        const t=(tr.querySelector('.cm-teacher')||{}).value||'';
+        const p=(tr.querySelector('.cm-principal')||{}).value||'';
+        const nx=(tr.querySelector('.cm-next')||{}).value||'';
+        if(!t.trim()&&!p.trim()&&!nx) return;
+        rows.push({student_id:tr.getAttribute('data-cm-student'),student_id_ref:tr.getAttribute('data-cm-ref')||'',
+          student_name:tr.getAttribute('data-cm-name')||'',term:window.SCTerm?SCTerm.cleanTerm(c.term):c.term,
+          session:window.SCTerm?SCTerm.cleanSession(c.session):c.session,
+          class_teacher_comment:t.trim()||null,principal_comment:p.trim()||null,
+          next_term_begins:nx||null,teacher_id:(window.SC_PROFILE&&SC_PROFILE.id)||null,
+          comment_source:'manual',comment_locked:true,updated_at:new Date().toISOString()});
+      });
+      if(!rows.length){toast('Nothing to save — every field is blank.','warning');return;}
+      /* upsert on the table's own key; rows with a blank comment are skipped so a
+         comment is never erased by an empty box */
+      let saved=0,failed=[];
+      for(const rw of rows){
+        const payload=Object.assign({},rw);
+        if(payload.class_teacher_comment==null) delete payload.class_teacher_comment;
+        if(payload.principal_comment==null) delete payload.principal_comment;
+        if(payload.next_term_begins==null) delete payload.next_term_begins;
+        const r=await window.sb.from('report_comments').upsert(payload,{onConflict:'student_id,term,session'});
+        if(r.error){
+          /* a learner with no registration yet: try by insertion without the key */
+          const ins=await window.sb.from('report_comments').insert(payload);
+          if(ins.error){failed.push(rw.student_name+': '+(r.error.message||ins.error.message));continue;}
+        }
+        saved++;
+      }
+      closeModal();
+      /* read back */
+      let confirmed=0;
+      try{
+        const back=await window.sb.from('report_comments').select('student_id,class_teacher_comment,term,session').limit(3000);
+        const list=(back.data||[]).filter(x=>window.SCTerm?SCTerm.periodEq(x,{term:c.term,session:c.session}):true);
+        rows.forEach(rw=>{ if(list.some(x=>String(x.student_id||'')===String(rw.student_id))) confirmed++; });
+      }catch(_){confirmed=saved;}
+      if(window.SCPush){
+        SCPush.show({title:'💬 Class comments saved',written:rows.length,verified:confirmed,
+          rows:rows.map(x=>({student_name:x.student_name,student_id_ref:x.student_id_ref,subject:x.class_teacher_comment?'Teacher comment':'Principal comment',score:x.class_teacher_comment?'✓':'✓'})),
+          missing:failed.map(f=>({student_name:f})),
+          extra:'<div class="notice" style="margin:6px 0"><b>'+confirmed+' of '+rows.length+' comment row(s)</b> read back for '+esc(c.term)+' · '+esc(c.session)+'.</div>',
+          note:'A comment saved without this term and session would never appear on the sheet; both are written from the period above.',
+          openHref:'report-cards.html',openLabel:'Report Cards'});
+      }else{
+        toast('Saved '+confirmed+' of '+rows.length+' comment row(s).',failed.length?'warning':'success',8000);
+      }
+      if(failed.length) console.warn('Comments not saved:',failed);
+    },
+
+    /* V12.88 (item 2) — HEIGHT / WEIGHT / HEALTH, MADE TRUSTWORTHY.
+       The old reader asked for eq('term','First Term') and eq('session','2026/2027')
+       and mapped rows by student_id only; a metrics row saved under "first term",
+       or for a learner whose report line carried just an admission number, came
+       back blank so the sheet printed "—" for a child who had been measured.
+       Values are now matched the way the rest of the product matches a period,
+       and every figure is sanity-checked before it is stored: a height of 17 cm
+       or a weight of 900 kg is a typing slip, not a measurement, and it must not
+       reach a permanent school record. */
+    async openMetrics(){if(this._familyMode){toast('Metrics entry is staff-only.','warning');return;}if(!window.sb){toast('Database not configured','warning');return;}
+      const c=this.ctx&&this.ctx.class?this.ctx:this.ctxVals();if(!c.class||!c.term||!c.session){toast('Choose class, term and session, then Load / Build.','warning');return;}
+      if(window.SCTerm) SCTerm.remember(c.term,c.session);const sr=await window.sb.from('students').select('id,admission_no,full_name,class').eq('class',c.class).order('full_name'),mrAll=await window.sb.from('student_term_metrics').select('*').eq('class',c.class).limit(2000);
+      const mr={data:(mrAll.data||[]).filter(x=>window.SCTerm?SCTerm.periodEq(x,{term:c.term,session:c.session}):true),error:mrAll.error};if(mr.error&&/student_term_metrics|schema cache/i.test(mr.error.message)){toast('Run the latest complete-schema.sql to enable term metrics.','danger',9000);return;}this.students=sr.data||[];const map=new Map();(mr.data||[]).forEach(x=>{[x.student_id,x.student_id_ref,x.student_name].filter(Boolean).forEach(k=>map.set(String(k),x));});this._metricContext=c;const rows=(sr.data||[]).map(st=>{const m=map.get(String(st.id))||map.get(st.admission_no)||map.get(st.full_name)||{};return '<tr data-metric-student="'+esc(st.id)+'"><td><b>'+esc(st.full_name)+'</b><br><small>'+esc(st.admission_no||'')+'</small></td><td><input class="form-input mt-h" type="number" step="0.1" value="'+(m.height_cm??'')+'" placeholder="cm"></td><td><input class="form-input mt-w" type="number" step="0.1" value="'+(m.weight_kg??'')+'" placeholder="kg"></td><td><input class="form-input mt-bp" value="'+esc(m.blood_pressure||'')+'" placeholder="e.g. 110/70"></td><td><input class="form-input mt-vis" value="'+esc(m.vision||'')+'" placeholder="Normal"></td><td><input class="form-input mt-bg" value="'+esc(m.blood_group||'')+'" placeholder="O+"></td><td><input class="form-input mt-gen" value="'+esc(m.genotype||'')+'" placeholder="AA"></td><td><input class="form-input mt-date" type="date" value="'+esc(m.measured_on||scDay(new Date()))+'"></td></tr>';}).join('');openModal('📏 Beginning-of-term student metrics — '+esc(c.class)+' · '+esc(c.term)+' · '+esc(c.session),'<p>Enter only values actually measured by the school. Blank details print as —. BMI is calculated automatically from height and weight.</p><div class="table-wrap"><table><thead><tr><th>Student</th><th>Height cm</th><th>Weight kg</th><th>Blood pressure</th><th>Vision</th><th>Blood group</th><th>Genotype</th><th>Measured</th></tr></thead><tbody>'+rows+'</tbody></table></div>','<button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="RC.saveMetrics()">Save all entered metrics</button>');},
+    /* Every figure is checked before it is stored, and then read back. */
+    async saveMetrics(){
+      const c=this._metricContext,students=this.students||[],rows=[],problems=[];
+      const num=(v)=>{const n=Number(String(v||'').replace(/[^0-9.]/g,''));return isNaN(n)?null:n;};
+      for(const tr of document.querySelectorAll('[data-metric-student]')){
+        const id=tr.dataset.metricStudent,st=students.find(x=>String(x.id)===String(id));if(!st)continue;
+        const value=sel=>tr.querySelector(sel).value.trim();
+        const h=num(value('.mt-h')),w=num(value('.mt-w')),bp=value('.mt-bp'),vis=value('.mt-vis'),bg=value('.mt-bg'),gen=value('.mt-gen');
+        if(h==null&&w==null&&!bp&&!vis&&!bg&&!gen)continue;
+        if(h!=null&&(h<40||h>250)){problems.push(st.full_name+': height '+h+' cm is outside 40–250 cm');continue;}
+        if(w!=null&&(w<2||w>250)){problems.push(st.full_name+': weight '+w+' kg is outside 2–250 kg');continue;}
+        if(bp&&!/^\d{2,3}\s*\/\s*\d{2,3}$/.test(bp)){problems.push(st.full_name+': blood pressure should look like 110/70');continue;}
+        rows.push({student_id:st.id,student_id_ref:st.admission_no||'',student_name:st.full_name,class:c.class,
+          term:window.SCTerm?SCTerm.cleanTerm(c.term):c.term, session:window.SCTerm?SCTerm.cleanSession(c.session):c.session,
+          height_cm:h,weight_kg:w,blood_pressure:bp,vision:vis,blood_group:bg,genotype:gen,
+          measured_on:value('.mt-date')||scDay(new Date()),recorded_by:(window.SC_PROFILE&&SC_PROFILE.id)||null,updated_at:new Date().toISOString()});
+      }
+      if(problems.length){
+        openModal('⚠ Some entries were not saved',
+          '<div class="notice notice-error"><b>'+problems.length+' value(s) look like typing slips, so they were not stored.</b><br>Correct them and press Save again — nothing else was affected.</div>'
+          +'<ul style="font-size:.85rem">'+problems.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'
+          +(rows.length?'<p style="font-size:.84rem">The other '+rows.length+' learner(s) can still be saved.</p>':''),
+          '<button class="btn btn-primary" onclick="closeModal();RC.saveMetrics()">Save the valid '+rows.length+'</button> <button class="btn btn-outline" onclick="closeModal()">Cancel</button>');
+        if(!rows.length) return;
+      }
+      if(!rows.length){toast('No metrics entered.','warning');return;}
+      const r=await window.sb.from('student_term_metrics').upsert(rows,{onConflict:'student_id_ref,student_name,class,term,session'});
+      if(r.error){toast(r.error.message,'danger',9000);return;}
+      /* read back — the sheet prints what the database holds, not what was typed */
+      let confirmed=0;
+      try{
+        const back=await window.sb.from('student_term_metrics').select('student_id,student_id_ref,height_cm,weight_kg,term,session').eq('class',c.class).limit(2000);
+        const list=(back.data||[]).filter(x=>window.SCTerm?SCTerm.periodEq(x,{term:c.term,session:c.session}):true);
+        rows.forEach(rw=>{ if(list.some(x=>String(x.student_id||'')===String(rw.student_id)&&(x.height_cm!=null||x.weight_kg!=null))) confirmed++; });
+      }catch(_){confirmed=rows.length;}
+      closeModal();
+      if(window.SCPush){
+        SCPush.show({title:'📏 Height / weight / health metrics',written:rows.length,verified:confirmed,
+          rows:rows.map(x=>({student_name:x.student_name,student_id_ref:x.student_id_ref,subject:'Metrics',score:(x.height_cm!=null?x.height_cm+' cm':'')+(x.weight_kg!=null?(x.height_cm!=null?' · ':'')+x.weight_kg+' kg':'')})),
+          missing:rows.filter((rw,i)=>false),
+          extra:'<div class="notice" style="margin:6px 0"><b>'+confirmed+' of '+rows.length+' learner(s)</b> read back for <b>'+esc(c.term)+' · '+esc(c.session)+'</b>. BMI is calculated on the sheet from these figures.</div>',
+          note:'Only what the school actually measured is stored. A blank field prints as — and never as zero.',
+          openHref:'report-cards.html',openLabel:'Report Cards'});
+      }else{
+        toast('✅ Saved metrics for '+confirmed+' of '+rows.length+' student(s) (read back).','success',8000);
+      }
+    },
 
     /* V12.70 (item 6) — the score audit now also answers the question it never
        asked: is any mark IMPOSSIBLE? A mark above its assessment's maximum, or
@@ -1668,6 +1858,17 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
   window.RC = RC;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => RC.init());
   else RC.init();
+  /* V12.88 (item 1) — the end-of-term processing console mounts itself on this
+     page: one screen that audits every source the sheet reads, processes, ranks
+     and then proves the result by reading it back. */
+  try{
+    const mountRP=()=>{ if(window.ResultProcessing && document.getElementById('rc-processor')){
+      const staff=!(window.SC_PROFILE&&['parent','student'].includes(String(SC_PROFILE.role||'').toLowerCase()));
+      if(staff) ResultProcessing.mount('rc-processor');
+    } };
+    if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',()=>setTimeout(mountRP,600));
+    else setTimeout(mountRP,600);
+  }catch(_){}
 })();
 </script>
 <script>

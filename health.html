@@ -514,6 +514,29 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       
       <div class="table-wrap"><table id="health-table"><thead><tr><th>Loading…</th></tr></thead><tbody><tr><td><span class="pulse">Loading…</span></td></tr></tbody></table></div>
       <script>document.addEventListener('DOMContentLoaded',function(){ if(window.CRUD) CRUD.renderList('health'); });</script>
+
+      <!-- V12.88 (item 2) — height / weight / health had no editing surface of
+           their own: they existed only inside a modal on the report-card page.
+           The report card prints these figures, so they now have the same
+           footing as the affective and psychomotor domains: a list, a form, an
+           export, and a read-back — on the table the report card reads. -->
+      <div class="card" style="margin-top:18px;border:2px solid #0ea5e9;background:#f0f9ff" id="health-metrics-card">
+        <h3 style="margin-top:0">📏 Height / weight / health — what the report card prints</h3>
+        <p style="font-size:.88rem;color:#0f172a;margin-top:0">
+          One row per learner <b>per term</b>. These are the figures printed in the
+          “Physical / Health” block of the report card; a blank field prints as a dash, never as a zero.
+          Height is entered in centimetres (40–250) and weight in kilograms (2–250). Saving the same
+          learner, term and session again <b>updates</b> the row instead of making a second one.
+        </p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+          <button class="btn btn-primary" onclick="CRUD.openForm('student_term_metrics')" data-staff-only>+ Record a measurement</button>
+          <button class="btn btn-outline" onclick="CRUD.renderList('student_term_metrics')">↻ Refresh</button>
+          <button class="btn btn-outline" onclick="CRUD.exportCSV('student_term_metrics')" data-staff-only>⬇ Export CSV</button>
+          <a class="btn btn-outline" href="report-cards.html" data-staff-only>🖨️ Open the report cards</a>
+        </div>
+        <div class="table-wrap"><table id="student_term_metrics-table"><thead><tr><th>Loading…</th></tr></thead><tbody><tr><td><span class="pulse">Loading…</span></td></tr></tbody></table></div>
+        <script>document.addEventListener('DOMContentLoaded',function(){ if(window.CRUD) CRUD.renderList('student_term_metrics'); });</script>
+      </div>
     </div>
     <footer style="padding:20px 28px;border-top:1px solid var(--gray-200);font-size:0.82rem;color:var(--gray-500);text-align:center">
       © 2026 God of Seed Academy · Licensed by <a href="https://hmgtechnologies.pages.dev" target="_blank" rel="noopener">HMG Technologies</a> · <a href="https://whatsapp.com/channel/0029Vb7kGoN2ER6feTzs8q2f" target="_blank" rel="noopener" title="Product news, tips and updates">📢 HMG Channel</a>
@@ -536,6 +559,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/theme-manager.js"></script>
 <script src="assets/js/legibility.js"></script>
 <script src="assets/js/crud.js"></script>
+<script src="assets/js/term-context.js"></script>
+<script src="assets/js/push-ledger.js"></script>
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/analytics.js"></script>
 <script src="assets/js/app.js"></script>
