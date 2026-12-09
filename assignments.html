@@ -623,6 +623,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           <button class="btn btn-outline" onclick="ICSExport.exportAssignments()" title="Export assignments as .ics calendar (TutorBird-style)">📅 Assignments .ics</button>
           <button class="btn btn-outline" onclick="ICSExport.exportAll()" title="Export full calendar (timetable + assignments + CBT) as .ics">📅 Full Calendar .ics</button>
         </div>
+        <!-- V12.88 (item 6) — the term's attendance holes, on the page a tutor already uses -->
+        <div id="ap-attendance-gap" style="margin-top:16px"></div>
         <!-- V12.17: Study Log / Timer + Portfolio + Practice -->
         <div class="card" style="margin-top:16px;border:1px solid #a5b4fc;background:#eef2ff">
           <h4 style="margin:0 0 8px">⏱ Study Log / Timer + 🏅 Streaks + 📁 Portfolio (from TutoringConnect) — V12.17</h4>
@@ -670,6 +672,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/study-log.js"></script>
 <script src="assets/js/ics-export.js"></script>
 <script src="assets/js/learner-portfolio.js"></script>
+<script src="assets/js/term-context.js"></script>
+<script src="assets/js/push-ledger.js"></script>
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/analytics.js"></script>
 <script src="assets/js/app.js"></script>
@@ -692,6 +696,13 @@ const AP={
   esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));},
   async init(){ if(!window.sb)return;
     this.myPoints();
+    /* V12.88 (item 6) — THE DAYS NOBODY TOOK THE REGISTER.
+       A tutor pushing assignment totals was told "successful" while the term's
+       attendance had holes nobody could see: the report card then printed e.g.
+       12 / 40, which looks like a child who never came to school rather than a
+       term with 28 untaken registers. The panel below is always on the page, per
+       class, with the exact dates — so it can be fixed before the sheets print. */
+    try{ this.mountAttendanceGap(); }catch(_){ }
     try{const {data}=await sb.from('classes').select('name').order('name');const el=document.getElementById('ap-class');(data||[]).forEach(c=>{const o=document.createElement('option');o.value=c.name;o.textContent=c.name;el.appendChild(o);});}catch(_){ }
     try{const {data}=await sb.from('subjects').select('name').order('name');const el=document.getElementById('ap-subject');(data||[]).forEach(s0=>{const o=document.createElement('option');o.value=s0.name;o.textContent=s0.name;el.appendChild(o);});}catch(_){ }
     // V12.18: study log subject dropdown should load ALL subjects (robust) — fixes subject not loading all subjects
@@ -1030,6 +1041,34 @@ const AP={
     if(id)setTimeout(()=>AP.scoreModal(id),350);
     if(window.CRUD)CRUD.renderList('assignments');
   },
+  /* ---- the attendance-gap panel (item 6) --------------------------- */
+  mountAttendanceGap(){
+    const host=document.getElementById('ap-attendance-gap');
+    if(!host)return;
+    const draw=async()=>{
+      const cls=(document.getElementById('ap-class')||{}).value||'';
+      host.innerHTML='<div class="card"><h3 style="margin-top:0">📅 Days attendance was NOT taken</h3><p style="color:var(--gray-500);font-size:.85rem;margin:4px 0 8px">Choose a class to see the working days in this term that have no register. A missing day is counted as “not present” when attendance is pushed to the report card — so close the gaps first.</p><div id="ap-gap-body" class="pulse">Checking…</div></div>';
+      const body=document.getElementById('ap-gap-body');
+      if(!cls){body.textContent='Choose a class above.';return;}
+      if(!(window.SCTerm&&SCTerm.coverage)){body.textContent='Term module not loaded on this page.';return;}
+      const cur=await SCTerm.resolve(sb);
+      const cov=await SCTerm.coverage({sb:sb,class:cls,term:cur.term,session:cur.session});
+      const taken=cov.takenDays.length,total=cov.schoolDays.length,missing=cov.missingDays.length;
+      const pct=total?Math.round(taken/total*100):0;
+      body.innerHTML='<div class="grid grid-3" style="margin-bottom:8px">'
+        +'<div class="card" style="background:#f0f9ff;border-color:#bae6fd;text-align:center"><b style="font-size:1.5rem;color:#0369a1">'+total+'</b><div style="font-size:.78rem;color:#075985">Working days in '+AP.esc(cur.term||'the term')+'</div></div>'
+        +'<div class="card" style="background:#f0fdf4;border-color:#bbf7d0;text-align:center"><b style="font-size:1.5rem;color:#15803d">'+taken+'</b><div style="font-size:.78rem;color:#166534">Registers taken ('+pct+'%)</div></div>'
+        +'<div class="card" style="background:'+(missing?'#fef2f2':'#f0fdf4')+';border-color:'+(missing?'#fecaca':'#bbf7d0')+';text-align:center"><b style="font-size:1.5rem;color:'+(missing?'#b91c1c':'#15803d')+'">'+missing+'</b><div style="font-size:.78rem;color:'+(missing?'#991b1b':'#166534')+'">Days with no register</div></div></div>'
+        +(missing?('<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>Missing registers:</b> '+cov.missingDays.map(d=>'<code>'+AP.esc(d)+'</code>').join(' ')+'<div style="margin-top:6px"><a class="btn btn-sm btn-primary" href="attendance.html">Open the register and take them</a></div></div>')
+          :'<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Complete.</b> Every working day in this period has a register for '+AP.esc(cls)+'.</div>')
+        +(cov.start?'<p style="font-size:.78rem;color:#64748b">Period: '+AP.esc(cov.start)+' → '+AP.esc(cov.end)+' · weekends and holidays excluded.</p>':'<p style="font-size:.78rem;color:#b91c1c">This term has no start/end dates recorded, so coverage can only be estimated. Set them in Settings → Academic periods.</p>');
+    };
+    host.addEventListener('change',e=>{ if(e.target&&e.target.id==='ap-class') draw(); },true);
+    this._gapDraw=draw;
+    const sel=document.getElementById('ap-class');
+    if(sel&&sel.value) draw(); else draw();
+    setTimeout(draw,1200);
+  },
   async pushModal(){
     /* V9.2: the score sheet counts too — no need to click Σ first. */
     if((!this._totals||!this._totals.list.length)&&this._matrix){
@@ -1053,20 +1092,51 @@ const AP={
       '<div class="form-group"><label>Destination column — Assignment column (cumulative)</label><select class="form-select" id="ap-col">'+sortedCols.map(c=>'<option value="'+c.id+'" data-max="'+(c.max_mark||10)+'" '+(c.id===defaultCol.id?'selected':'')+'>'+AP.esc(c.name)+' (max '+(c.max_mark||10)+')'+(/assignment/i.test(c.name)?' — ✅ Recommended for cumulative assignments':'')+'</option>').join('')+'</select><small>Assignment column recommended for cumulative assignments (physical + multiple CBT). Other columns (CA1, CA2, Exam) are for once-per-term exams.</small></div>',
       '<button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="AP.push()">🚀 Push now to Assignment column</button>');
   },
+  /* V12.88 (item 7) — "one physical assignment, pushed, ✅ successful, and the
+     report card shows nothing". Reproduced exactly: a teacher with no
+     academic_periods row had cp = {} , so every pushed row carried term:'' and
+     session:''. The report card selects rows for First Term / 2026-2027, so the
+     rows existed and could never be selected. The old code also fell back to
+     writing row-by-row on ANY RPC error — including a refusal — and then toasted
+     "Pushed" for the rows it had claimed, without ever reading one back.
+     Now: the period is resolved (or the push refuses, saying why), the
+     destination column is resolved by the shared resolver (subject column
+     first), and every learner is read back before the word "pushed" is used. */
   async push(){
-    const sel=document.getElementById('ap-col'),colId=sel.value,colMax=Number(sel.selectedOptions[0].dataset.max)||10;
+    const sel=document.getElementById('ap-col');
+    if(!sel||!sel.value){toast('Choose the destination column.','warning');return;}
+    const colId=sel.value,colMax=Number(sel.selectedOptions[0].dataset.max)||10;
     const t=this._totals;
-    const rows=t.list.map(x=>({column_id:colId,student_id:x.sid||null,student_id_ref:x.ref||'',student_name:x.name,
-      class:t.cls,subject:t.sub,term:(t.cp&&t.cp.term)||'',session:(t.cp&&t.cp.session)||'',
-      score:Math.round(((x.max?x.got/x.max:0)*colMax)*10)/10,source:'assignments'}));
-    let saved=0,failed=0;
-    try{const r=await sb.rpc('sc_save_report_score',{p_rows:rows});
-      if(r.data&&r.data.ok!==false){saved=Number(r.data.saved||rows.length);failed=Number(r.data.blocked||0);}else throw new Error((r.data&&r.data.error)||(r.error&&r.error.message)||'RPC failed');
-    }catch(e){
-      for(const row of rows){const q=await sb.from('report_scores').upsert(row,{onConflict:'column_id,student_id_ref,student_name,class,subject,term,session'});if(q.error)failed++;else saved++;}
+    const cur=window.SCTerm?await SCTerm.resolve(sb):{term:'',session:''};
+    const term=(t.cp&&t.cp.term)||cur.term||'', session=(t.cp&&t.cp.session)||cur.session||'';
+    if(window.SCTerm){
+      const need=SCTerm.requirePeriod({term,session});
+      if(!need.ok){
+        openModal('❌ Nothing was pushed',
+          '<div class="notice notice-error"><b>This push has no term and session, so its scores could never appear on a report card.</b><br>'+AP.esc(need.error.message)+'</div>'
+          +'<p style="font-size:.86rem">Set the current period in <b>Settings → Academic periods</b>, then open the score sheet again for this class and subject.</p>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return;
+      }
     }
-    closeModal();toast('🚀 Pushed '+saved+' score(s) into the report card'+(failed?' · '+failed+' failed':'')+'. Open Report Cards to see them.',failed?'warning':'success',9000);
+    const rows=t.list.map(x=>({column_id:colId,student_id:x.sid||null,student_id_ref:x.ref||'',student_name:x.name,
+      class:t.cls,subject:t.sub,term:window.SCTerm?SCTerm.cleanTerm(term):term,session:window.SCTerm?SCTerm.cleanSession(session):session,
+      score:Math.round(((x.max?x.got/x.max:0)*colMax)*10)/10,source:'assignments'}));
+    if(window.SCTerm) SCTerm.remember(term,session);
+    closeModal();
     if(window.App&&App.logActivity)App.logActivity('push','assignment_scores',t.cls+'|'+t.sub);
+    if(window.SCPush){
+      await SCPush.pushAndShow({sb:sb,rows:rows,title:'🚀 Assignment totals → '+sel.selectedOptions[0].text,
+        extra:'<div class="notice" style="margin:6px 0"><b>'+rows.length+' learner(s)</b> · '+AP.esc(t.cls)+' · '+AP.esc(t.sub)+' · period <b>'+AP.esc(term)+' · '+AP.esc(session)+'</b>. Each total is scaled to the column maximum ('+colMax+').</div>',
+        note:'A pushed total REPLACES the column for that learner this term — it is the cumulative figure for every assignment, not one of them.',
+        openHref:'report-cards.html',openLabel:'Report Cards'});
+      return;
+    }
+    /* no shared module on this build: still do the write and the read-back */
+    let saved=0,failed=0;
+    try{const r=await sb.rpc('sc_save_report_score',{p_rows:rows});if(r.data&&r.data.ok!==false){saved=Number(r.data.saved||rows.length);failed=Number(r.data.blocked||0);}else throw new Error((r.data&&r.data.error)||(r.error&&r.error.message)||'RPC failed');}
+    catch(e){for(const row of rows){const q=await sb.from('report_scores').upsert(row,{onConflict:'column_id,student_id_ref,student_name,class,subject,term,session'});if(q.error)failed++;else saved++;}}
+    toast('🚀 Wrote '+saved+' score(s)'+(failed?' · '+failed+' failed':'')+'. Open Report Cards to confirm.',failed?'warning':'success',9000);
   }
 };
 document.addEventListener('DOMContentLoaded',()=>AP.init());

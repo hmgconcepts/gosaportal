@@ -509,6 +509,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/theme-manager.js"></script>
 <script src="assets/js/legibility.js"></script>
 <script src="assets/js/crud.js"></script>
+<script src="assets/js/term-context.js"></script>
+<script src="assets/js/push-ledger.js"></script>
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/analytics.js"></script>
 <script src="assets/js/app.js"></script>
@@ -567,29 +569,74 @@ const AT={
   },
   printRegister(){return AT_printRegister();},
   /* V10.1 (#4): push per-student attendance counts into report_cards */
+  /* V12.88 (item 6) — "it says successful but the report card is unchanged".
+     Three faults, all silent:
+       · the period came from a modal with no validation: if academic_periods had
+         no current row, term and session were EMPTY and the function wrote
+         report_cards rows with term='' — which no report card ever selects;
+       · students with no admission number all collapsed onto the SAME primary
+         key ('', class, term, session), so each one overwrote the one before;
+       · nothing was read back, so a row that a trigger or a policy dropped was
+         still reported as pushed.
+     The push now resolves the period the way the rest of the product does,
+     REFUSES to write without one, and reads every learner back before it says
+     a word about success. */
   async pushToReports(){
     const cls=document.getElementById('at-class').value;
     if(!cls){toast('Choose a class first.','warning');return;}
-    let cp={};try{const r=await sb.from('academic_periods').select('term,session,starts_on,ends_on').eq('is_current',true).maybeSingle();cp=r.data||{};}catch(_){}
+    const cur=window.SCTerm?await SCTerm.resolve(sb):{term:'',session:'',notices:[]};
+    const cov=this._coverage;
     openModal('🚀 Push attendance → report sheets · '+cls,
-      '<p style="font-size:.85rem;color:var(--gray-600)">Counts each student\'s PRESENT/LATE days between the two dates and writes <b>present / total school days</b> onto their report sheet for the chosen term. Re-pushing updates the same rows — never duplicates.</p>'+
+      '<p style="font-size:.85rem;color:var(--gray-600)">Counts each learner\'s <b>present + late</b> days between the two dates and writes <b>present / school days</b> onto their report sheet for this term. Re-pushing updates the same rows — never duplicates.</p>'+
+      (cur.complete?'':'<div class="notice notice-error" style="margin-bottom:10px"><b>No term/session is recorded as current.</b> Type them below — a score written without a period can never appear on a report card.</div>')+
+      (cov&&cov.missingDays&&cov.missingDays.length?'<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f;margin-bottom:10px"><b>'+cov.missingDays.length+' school day(s) in this term have no register saved.</b> Those days will count as “not present” for every learner. Take them first if the class met: <a href="attendance.html" style="font-weight:800">open the register</a>.</div>':'')+
       '<div class="grid grid-2">'+
-      '<div class="form-group"><label>Term</label><input class="form-input" id="atp-term" value="'+(cp.term||'')+'" readonly style="background:var(--gray-100)"></div>'+
-      '<div class="form-group"><label>Session</label><input class="form-input" id="atp-session" value="'+(cp.session||'')+'" readonly style="background:var(--gray-100)"></div>'+
-      '<div class="form-group"><label>Term start date</label><input class="form-input" id="atp-start" type="date" value="'+(cp.starts_on||'')+'"></div>'+
-      '<div class="form-group"><label>Term end date (or today)</label><input class="form-input" id="atp-end" type="date" value="'+scDay(new Date())+'"></div></div>',
+      '<div class="form-group"><label>Term</label><input class="form-input" id="atp-term" value="'+(cur.term||'')+'" '+(cur.complete?'':'')+'></div>'+
+      '<div class="form-group"><label>Session</label><input class="form-input" id="atp-session" value="'+(cur.session||'')+'"></div>'+
+      '<div class="form-group"><label>Term start date</label><input class="form-input" id="atp-start" type="date" value="'+(cur.start||'')+'"></div>'+
+      '<div class="form-group"><label>Term end date (or today)</label><input class="form-input" id="atp-end" type="date" value="'+(cur.end||scDay(new Date()))+'"></div></div>'+
+      (cur.source?'<p style="font-size:.78rem;color:#64748b">Period read from: '+esc(cur.source)+'</p>':''),
       '<button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="AT.pushRun(\''+cls.replace(/'/g,"\\'")+'\')">🚀 Push now</button>');
   },
   async pushRun(cls){
-    const term=document.getElementById('atp-term').value,session=document.getElementById('atp-session').value;
+    const term=document.getElementById('atp-term').value.trim(),session=document.getElementById('atp-session').value.trim();
     const start=document.getElementById('atp-start').value,end=document.getElementById('atp-end').value;
     if(!start||!end){toast('Enter the term start and end dates.','warning');return;}
+    if(window.SCTerm){
+      const need=SCTerm.requirePeriod({term,session});
+      if(!need.ok){toast(need.error.message,'danger',10000);return;}
+    }
+    if(end<start){toast('The end date is before the start date.','danger');return;}
     const r=await sb.rpc('sc_push_attendance_to_reports',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end});
     if(r.error){toast(/could not find|does not exist|schema cache/i.test(r.error.message||'')?'Run database/complete-schema.sql once, then push again.':r.error.message,'danger',9000);return;}
     const d=r.data||{};
     if(d.ok===false){toast(d.error||'Push failed.','danger',8000);return;}
-    closeModal();toast('🚀 Attendance pushed for '+(d.students||0)+' student(s) · '+(d.school_days||0)+' school day(s) counted. Report sheets now show present/total automatically.','success',9000);
+    closeModal();
+    if(window.SCTerm) SCTerm.remember(term,session);
+    /* READ IT BACK — the same question the report card asks */
+    let verified=0, missing=[], rows=[];
+    try{
+      const back=await sb.from('report_cards')
+        .select('student_id,student_id_ref,student_name,class,term,session,attendance_present,attendance_total')
+        .limit(2000);
+      const list=(back.data||[]).filter(x=>window.SCTerm?SCTerm.periodEq(x,{term,session}):true);
+      (this.students||[]).forEach(st=>{
+        const hit=list.find(x=>(st.id&&String(x.student_id||'')===String(st.id))
+          ||(st.admission_no&&String(x.student_id_ref||'').trim().toLowerCase()===String(st.admission_no).trim().toLowerCase())
+          ||String(x.student_name||'').trim().toLowerCase()===String(st.full_name||'').trim().toLowerCase());
+        if(hit&&Number(hit.attendance_total||0)>0){verified++;rows.push({student_name:st.full_name,student_id_ref:st.admission_no,subject:'Attendance',score:(hit.attendance_present||0)+'/'+hit.attendance_total});}
+        else missing.push({student_name:st.full_name,student_id_ref:st.admission_no});
+      });
+    }catch(_){}
     if(window.App&&App.logActivity)App.logActivity('push-attendance','report_cards',cls);
+    if(window.SCPush){
+      SCPush.show({title:'🚀 Attendance → report sheets',written:Number(d.students||0),verified:verified,missing:missing,rows:rows,
+        extra:'<div class="notice" style="margin:6px 0"><b>'+Number(d.school_days||0)+' school day(s)</b> counted between '+esc(start)+' and '+esc(end)+' · period <b>'+esc(term)+' · '+esc(session)+'</b>.</div>',
+        note:missing.length?'The learners listed as “not found” have no report_cards row for this period yet — press Build on the report-card page for this class, then push again. Nothing was lost; the register is untouched.':'Every learner on this class list now carries a confirmed attendance figure on the ' + term + ' sheet.',
+        openHref:'report-cards.html',openLabel:'Report Cards'});
+    }else{
+      toast('🚀 Attendance pushed · '+verified+' of '+(this.students||[]).length+' learner(s) confirmed on the sheet.','success',9000);
+    }
   },
   students:[], 
   async init(){
@@ -730,7 +777,32 @@ const AT={
     const savedCount=Object.keys(saved).length;
     const sel=(s)=>{const cur=saved[s.id]||'present';const opt=(v,l)=>'<option value="'+v+'"'+(cur===v?' selected':'')+'>'+l+'</option>';
       return '<select class="form-select" id="ats-'+s.id+'">'+opt('present','Present')+opt('absent','Absent')+opt('late','Late')+opt('excused','Excused')+'</select>';};
-    box.innerHTML='<div class="card"><h3>'+esc(cls)+' Register — '+esc(date)+'</h3>'+(savedCount?'<p style="color:#166534;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px 12px;font-size:.85rem">📖 Showing the register AS SAVED for '+esc(date)+' ('+savedCount+' mark(s) on file). Change any mark and Save to correct history.</p>':'<p style="color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;font-size:.85rem">🆕 No marks saved yet for '+esc(date)+' — this is a fresh register.</p>')+'<div class="table-wrap"><table><thead><tr><th>#</th><th>Student</th><th>Admission No</th><th>Status</th></tr></thead><tbody>'+this.students.map((s,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(s.full_name)+'</td><td>'+esc(s.admission_no||'')+'</td><td>'+sel(s)+'</td></tr>').join('')+'</tbody></table></div></div>';
+    /* V12.88 (item 6) — WHAT THE CLASS LOOKS LIKE OVER THE WHOLE TERM.
+       A register for today says nothing about the fourteen days nobody took.
+       This strip counts the term's working days, the days a register exists, and
+       names the days that are missing, so the office can close the gap BEFORE
+       the attendance push turns a missing day into an absence for every learner. */
+    let covHtml='';
+    try{
+      if(window.SCTerm&&SCTerm.coverage){
+        const cur=await SCTerm.resolve(sb);
+        const cov=await SCTerm.coverage({sb:sb,class:cls,term:cur.term,session:cur.session});
+        this._coverage=cov;
+        const taken=cov.takenDays.length, total=cov.schoolDays.length, missing=cov.missingDays.length;
+        const pct=total?Math.round(taken/total*100):0;
+        const colour=missing===0?'#166534':(pct>=80?'#92400e':'#991b1b');
+        const bg=missing===0?'#f0fdf4':(pct>=80?'#fffbeb':'#fef2f2');
+        const border=missing===0?'#86efac':(pct>=80?'#fcd34d':'#fecaca');
+        covHtml='<div class="notice" style="background:'+bg+';border-color:'+border+';color:'+colour+';margin:0 0 10px">'
+          +'<b>📅 Register coverage this term: '+taken+' of '+total+' school day(s) taken ('+pct+'%).</b> '
+          +(missing===0?'Every working day has a register — nothing is missing.'
+            :missing+' day(s) have no register: '+cov.missingDays.slice(0,10).map(d=>esc(d)).join(', ')+(missing>10?' … (+'+(missing-10)+' more)':'')+'. '
+              +'Pick one of those dates above to take it now.')
+          +(cov.start?' <span style="opacity:.8">('+esc(cov.start)+' → '+esc(cov.end)+')</span>':'')
+          +'</div>';
+      }
+    }catch(_){ }
+    box.innerHTML='<div class="card"><h3>'+esc(cls)+' Register — '+esc(date)+'</h3>'+covHtml+(savedCount?'<p style="color:#166534;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px 12px;font-size:.85rem">📖 Showing the register AS SAVED for '+esc(date)+' ('+savedCount+' mark(s) on file). Change any mark and Save to correct history.</p>':'<p style="color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;font-size:.85rem">🆕 No marks saved yet for '+esc(date)+' — this is a fresh register.</p>')+'<div class="table-wrap"><table><thead><tr><th>#</th><th>Student</th><th>Admission No</th><th>Status</th></tr></thead><tbody>'+this.students.map((s,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(s.full_name)+'</td><td>'+esc(s.admission_no||'')+'</td><td>'+sel(s)+'</td></tr>').join('')+'</tbody></table></div></div>';
   }, 
   async saveAll(){ 
     if(!this.students.length){toast('Load a class first','warning');return;} 
