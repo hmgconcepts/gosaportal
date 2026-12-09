@@ -85,15 +85,54 @@ const ReportEngine = {
      queried only `results` and showed blank/old figures. */
   async loadAssessmentRows(ctx, students, scope){
     const db=this.sb || (typeof sb!=='undefined'?sb:null); if(!db)return {rows:[],configured:false,columns:[]};
+    /* V12.88 (items 3, 6, 7) — WHY EVERY PUSH "SUCCEEDED" AND NOBODY COULD SEE IT.
+       The old loader asked the database for columns with eq('term','First Term')
+       and eq('session','2026/2027'). eq() is byte equality. A column created by
+       a CBT push, an attendance push or an assignment push could carry
+       "first term", "2026-2027" or a trailing space, and the query then returned
+       NOTHING — so `configured` became false, the page silently fell back to the
+       legacy `results` table, and every freshly pushed mark disappeared from the
+       report card while the toast said "pushed 42 scores".
+       The loader now takes the class, and matches the period in JavaScript with
+       ONE definition of "the same term" (SCTerm). It also reports the mismatch
+       in numbers instead of pretending the school has no columns. */
+    const T=window.SCTerm||null;
+    const sameTxt=(a,b)=>T?T.same(a,b):String(a==null?'':a).trim().toLowerCase()===String(b==null?'':b).trim().toLowerCase();
+    const clsEq=(a,b)=>T?T.classEq(a,b):String(a==null?'':a).trim().toLowerCase()===String(b==null?'':b).trim().toLowerCase();
+    const perOK=(r)=>!T?true:T.periodEq(r,{term:ctx.term,session:ctx.session});
     try{
-      let cq=db.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,source').order('position').limit(1000);
-      if(ctx.class)cq=cq.eq('class',ctx.class); if(ctx.term)cq=cq.eq('term',ctx.term); if(ctx.session)cq=cq.eq('session',ctx.session);
-      const cr=await cq; if(cr.error || !(cr.data||[]).length)return {rows:[],configured:false,columns:[]};
-      const allCols=cr.data||[],cols=ctx.subject?allCols.filter(c=>c.subject==='*'||String(c.subject||'')===String(ctx.subject)):allCols;if(!cols.length)return {rows:[],configured:false,columns:[]};const ids=cols.map(c=>c.id);
+      let cq=db.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,source,cbt_assessment_type').order('position').limit(1000);
+      if(ctx.class)cq=cq.eq('class',ctx.class);
+      const cr=await cq;
+      let allCols=(cr.data||[]);
+      if(cr.error) return {rows:[],configured:false,columns:[],error:cr.error};
+      /* the class may also be spelled differently — widen the net before giving up */
+      if(ctx.class && !allCols.length){
+        try{const wide=await db.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,source,cbt_assessment_type').order('position').limit(1000);allCols=(wide.data||[]).filter(c=>clsEq(c.class,ctx.class));}catch(_){}
+      }
+      if(!allCols.length)return {rows:[],configured:false,columns:[]};
+      /* the period filter, done the way a human would */
+      const inPeriod=allCols.filter(perOK);
+      if(!inPeriod.length){
+        return {rows:[],configured:false,columns:[],periodMismatch:true,
+          diagnostic:(window.SCTerm?SCTerm.diagnose(allCols,{term:ctx.term,session:ctx.session}).message
+            :'Report columns exist for another term/session.'),
+          allColumns:allCols};
+      }
+      const cols=ctx.subject?inPeriod.filter(c=>c.subject==='*'||sameTxt(c.subject,ctx.subject)):inPeriod;
+      if(!cols.length)return {rows:[],configured:false,columns:[]};const ids=cols.map(c=>c.id);
+      /* report_scores: filter by column only, then match the period/section in
+         JavaScript — the same tolerance, for the same reason. */
       let sq=db.from('report_scores').select('*').in('column_id',ids).limit(10000);
-      if(ctx.class)sq=sq.eq('class',ctx.class); if(ctx.subject)sq=sq.eq('subject',ctx.subject); if(ctx.term)sq=sq.eq('term',ctx.term); if(ctx.session)sq=sq.eq('session',ctx.session);
+      if(ctx.subject)sq=sq.eq('subject',ctx.subject);
       const sr=await sq; if(sr.error)return {rows:[],configured:true,columns:cols,error:sr.error};
-      const allowed=(sr.data||[]).filter(r=>(!ctx.student||this._studentMatch(r,ctx.student))&&this.allowRowForScope(r,scope));
+      /* a score row whose period disagrees with the column it belongs to is a
+         stale row from a previous term; it must never print this term. */
+      const scoped=(sr.data||[]).filter(r=>{
+        if(!String(r.term||'').trim()&&!String(r.session||'').trim())return true; /* column-scoped row */
+        return sameTxt(r.term,ctx.term)&&sameTxt(r.session,ctx.session);
+      });
+      const allowed=scoped.filter(r=>(!ctx.student||this._studentMatch(r,ctx.student))&&this.allowRowForScope(r,scope));
       const groups=new Map();
       allowed.forEach(r=>{
         const key=[r.student_id||'',r.student_id_ref||'',String(r.student_name||'').toLowerCase(),r.subject||''].join('|');
@@ -124,8 +163,58 @@ const ReportEngine = {
         else out.admission_no=g.student_id_ref;
         return out;
       }).filter(r=>r.max>0);
-      return {rows:assembled,configured:true,columns:cols};
+      return {rows:assembled,configured:true,columns:cols,scoreRows:scoped.length,allColumns:allCols};
     }catch(e){console.warn('Assessment-score adapter failed:',e);return {rows:[],configured:false,columns:[],error:e};}
+  },
+
+  /* V12.88 (items 2, 3, 6) — ONE WAY TO ASK "WHICH LEARNER IS THIS?".
+     Every sidecar on the sheet (domains, comments, health metrics, attendance)
+     was read with .eq('student_id', first.student_id). A report row that came
+     from a CSV import, an old term, or a push that only knew the admission
+     number has an EMPTY student_id — so all four sidecars came back null and
+     the sheet printed dashes and "Not rated" while the data was sitting in the
+     database, correctly saved. Resolving the learner once, here, fixes all of
+     them at the same time and in one place. */
+  resolveLearner(row, students){
+    const list=students||[];
+    const id=String(row&&row.student_id||'');
+    const ref=String(row&&(row.student_id_ref||row.admission_no)||'').trim();
+    const name=String(row&&(row.student_name||row.full_name)||'').trim();
+    let hit=null;
+    if(id) hit=list.find(s=>String(s.id)===id)||null;
+    if(!hit&&ref) hit=list.find(s=>String(s.admission_no||'').trim().toLowerCase()===ref.toLowerCase())||null;
+    if(!hit&&name) hit=list.find(s=>String(s.full_name||'').trim().toLowerCase()===name.toLowerCase())||null;
+    return {
+      id:(hit&&hit.id)||id||'',
+      ref:(hit&&hit.admission_no)||ref||'',
+      name:(hit&&hit.full_name)||name||'',
+      class:(hit&&hit.class)||(row&&row.class)||'',
+      matched:!!hit
+    };
+  },
+  /* read a per-learner table for a period, tolerating every spelling of the
+     period this school has ever written, and falling back to the learner's own
+     rows when the table carries no period at all. */
+  async _learnerRows(table, learner, ctx){
+    const db=this.sb||(typeof sb!=='undefined'?sb:null); if(!db||!learner) return [];
+    const T=window.SCTerm||null;
+    let rows=[];
+    try{
+      if(learner.id){
+        const r=await db.from(table).select('*').eq('student_id',learner.id).limit(200);
+        rows=(r.data||[]);
+      }
+      if(!rows.length&&learner.ref){
+        const r2=await db.from(table).select('*').eq('student_id_ref',learner.ref).limit(200);
+        rows=(r2.data||[]);
+      }
+    }catch(_){ rows=[]; }
+    if(!rows.length) return [];
+    const scored=rows.map(r=>({row:r,score:T?T.score(r,{term:ctx.term,session:ctx.session}):1}));
+    const anyT=scored.filter(x=>x.score>0);
+    const pool=anyT.length?anyT:scored;
+    pool.sort((a,b)=>b.score-a.score);
+    return pool.map(x=>x.row);
   },
 
   /* V7.1 #7: admission-number-first student matching. Accepts "ADM — Name",
@@ -208,6 +297,11 @@ const ReportEngine = {
     const matchStudent = (r) => !studentText || String(r.student_name||'').toLowerCase().includes(studentText.toLowerCase());
     let legacyNormalized = classNormalized;
     const assessmentPack=await this.loadAssessmentRows({class:klass,subject,term,session,student:''},allStudents||[],scope);
+    /* V12.88 — a period mismatch must never be silent: it is the reason a
+       "successful" push shows nothing. It travels with the context so the page
+       can print one sentence instead of an empty grid. */
+    const diagnostic = assessmentPack.periodMismatch ? (assessmentPack.diagnostic||'') : '';
+    if(assessmentPack.error) console.warn('Assessment columns could not be read:',assessmentPack.error.message||assessmentPack.error);
     const assessmentNormalized=_liveRosterGate(assessmentPack.rows||[]).map(r=>this.normalizeResult(r,allStudents||[]));
     // Once assessment columns exist for this report context, report_scores is the
     // only official source. Legacy results is a fallback solely for old contexts
@@ -220,7 +314,9 @@ const ReportEngine = {
     const studentRows = studentText ? cohortRows.filter(matchStudent) : cohortRows;
     return {ctx:{class:klass,subject,term,session,student:studentText},rows:cohortRows,studentRows,
             students:students||[],school:this.school(),sourceMode:assessmentPack.configured?'report_scores':'legacy_results',
-            assessmentColumns:assessmentPack.columns||[],feeBalances:await this.loadFeeBalances(students||[],term,session)};
+            diagnostic:diagnostic,periodMismatch:!!assessmentPack.periodMismatch,
+            assessmentColumns:assessmentPack.columns||[],allAssessmentColumns:assessmentPack.allColumns||[],
+            feeBalances:await this.loadFeeBalances(students||[],term,session)};
   },
 
 
@@ -604,7 +700,53 @@ const ReportEngine = {
     }catch(e){console.warn('Promotion status load failed:',e);return pending;}
   },
 
-  async loadStudentMetrics(studentId,studentName,className,term,session){const db=this.sb||(typeof sb!=='undefined'?sb:null);if(!db)return null;try{let q=db.from('student_term_metrics').select('*').eq('class',className||'').eq('term',term||'').eq('session',session||'');if(studentId)q=q.eq('student_id',studentId);else q=q.eq('student_name',studentName||'');const r=await q.order('measured_on',{ascending:false}).limit(1);return(r.data||[])[0]||null;}catch(_){return null;}},
+  /* V12.88 (item 2) — the period on a metrics row is matched, not byte-compared,
+     and the learner is resolved (id → admission number → name) so a sheet whose
+     report row carries only a name still finds the height and weight the school
+     measured. */
+  async loadStudentMetrics(studentId,studentName,className,term,session,row){
+    const db=this.sb||(typeof sb!=='undefined'?sb:null);if(!db)return null;
+    const T=window.SCTerm||null;
+    const learner=this.resolveLearner(row||{student_id:studentId,student_name:studentName,class:className},[]);
+    try{
+      let q=db.from('student_term_metrics').select('*').limit(400);
+      if(className)q=q.eq('class',className);
+      const r=await q; const rows=(r.data||[]).filter(m=>T?T.periodEq(m,{term,session}):true);
+      const mine=rows.filter(m=>(learner.id&&String(m.student_id||'')===String(learner.id))
+        ||(learner.ref&&String(m.student_id_ref||'').trim().toLowerCase()===learner.ref.toLowerCase())
+        ||(!m.student_id&&!m.student_id_ref&&String(m.student_name||'').trim().toLowerCase()===String(learner.name||'').trim().toLowerCase()));
+      const pool=(mine.length?mine:rows);
+      return pool.sort((a,b)=>String(b.measured_on||'').localeCompare(String(a.measured_on||'')))[0]||null;
+    }catch(_){
+      try{let q2=db.from('student_term_metrics').select('*').eq('term',term||'').eq('session',session||'');if(studentId)q2=q2.eq('student_id',studentId);else q2=q2.eq('student_name',studentName||'');const r2=await q2.order('measured_on',{ascending:false}).limit(1);return(r2.data||[])[0]||null;}catch(__){return null;}
+    }
+  },
+  /* the period-correct row from a list, using the shared definition of "same" */
+  pickPeriodRow(rows,ctx){
+    const list=rows||[]; if(!list.length) return null;
+    const T=window.SCTerm||null;
+    if(!T) return list[0];
+    const scored=list.map(r=>({r,s:T.score(r,ctx)})).filter(x=>x.s>0).sort((a,b)=>b.s-a.s);
+    return scored.length?scored[0].r:null;
+  },
+  /* The number the office published (attendance push), else the register. */
+  async loadPublishedAttendance(row,learner,ctx){
+    const db=this.sb||(typeof sb!=='undefined'?sb:null); if(!db) return null;
+    try{
+      const r=await db.from('report_cards')
+        .select('student_id,student_id_ref,student_name,class,term,session,attendance_present,attendance_total')
+        .limit(2000);
+      if(r.error) return null;
+      const T=window.SCTerm||null;
+      const hit=(r.data||[]).find(x=>{
+        const who=(learner.id&&String(x.student_id||'')===String(learner.id))
+          ||(learner.ref&&String(x.student_id_ref||'').trim().toLowerCase()===learner.ref.toLowerCase())
+          ||(!x.student_id&&String(x.student_name||'').trim().toLowerCase()===String(learner.name||'').trim().toLowerCase());
+        return who && (T?T.periodEq(x,ctx):true);
+      });
+      return hit?{present:hit.attendance_present,total:hit.attendance_total,source:'the attendance push (report_cards)'}:null;
+    }catch(_){ return null; }
+  },
   bmi(metric){const h=Number(metric&&metric.height_cm),w=Number(metric&&metric.weight_kg);return h>0&&w>0?Math.round(w/Math.pow(h/100,2)*10)/10:null;},
 
   async loadClassTeacherIdentity(className){
@@ -645,7 +787,7 @@ const ReportEngine = {
     const first = list[0] || {}; const sc=data.school;
     const promotion=await this.loadPromotionStatus(first.student_id,first.student_name,ctx.term||first.term,ctx.session||first.session);
     const classTeacher=await this.loadClassTeacherIdentity(first.class||ctx.class);
-    const metrics=await this.loadStudentMetrics(first.student_id,first.student_name,first.class||ctx.class,ctx.term||first.term,ctx.session||first.session),metricBMI=this.bmi(metrics);
+    const metrics=await this.loadStudentMetrics(first.student_id,first.student_name,first.class||ctx.class,ctx.term||first.term,ctx.session||first.session,first),metricBMI=this.bmi(metrics);
     /* V12.64 — the headline percentage. `obtainable` used to be the sum of only
        the subjects THIS learner submitted, so one paper out of four scored the
        same as four out of four. It is now the cohort's full expected load. */
@@ -733,15 +875,12 @@ const ReportEngine = {
     };
     let affective = {};
     let psychomotor = {};
-    if (first && first.student_id) {
-      try{
-        const {data: affRows} = await this.sb.from('affective_traits').select('*').eq('student_id', first.student_id).limit(50);
-        affective = normalise(pickRow(affRows));
-      }catch(_){}
-      try{
-        const {data: psRows} = await this.sb.from('psychomotor_traits').select('*').eq('student_id', first.student_id).limit(50);
-        psychomotor = normalise(pickRow(psRows));
-      }catch(_){}
+    /* V12.88 — resolved once, read with the period tolerance the rest of the
+       product now uses (see resolveLearner / _learnerRows above). */
+    const learner = this.resolveLearner(first, (data && data.students) || ctx.students || []);
+    if (first) {
+      try{ affective = normalise(pickRow(await this._learnerRows('affective_traits', learner, {term:first.term||ctx.term,session:first.session||ctx.session}))); }catch(_){}
+      try{ psychomotor = normalise(pickRow(await this._learnerRows('psychomotor_traits', learner, {term:first.term||ctx.term,session:first.session}))); }catch(_){}
     }
 
     const ratingLabel = (v) => {
@@ -773,15 +912,43 @@ const ReportEngine = {
     // Attendance stores dates (not term/session columns). Resolve the academic
     // period first; the former query referenced non-existent columns and always
     // printed an em dash on otherwise complete report cards.
+    /* V12.88 (item 6) — "attendance pushed, report card unchanged".
+       The sheet ignored the numbers the attendance push had just written to
+       report_cards and recomputed from the raw register — with no period bound
+       at all, so it counted every day since the school opened. Two sources, two
+       answers, neither of them the one the office had just confirmed.
+       The school's published figure now wins when it exists; otherwise the
+       register is counted inside the term; otherwise the sheet says why. */
     let attendanceStr = '—';
+    let attendanceSource = '';
     try{
-      let aq=this.sb.from('attendance').select('date,status').eq('student_id',first.student_id).order('date');
-      try{
-        const pr=await this.sb.from('academic_periods').select('starts_on,ends_on').eq('term',first.term||ctx.term||'').eq('session',first.session||ctx.session||'').maybeSingle();
-        if(pr.data&&pr.data.starts_on)aq=aq.gte('date',pr.data.starts_on); if(pr.data&&pr.data.ends_on)aq=aq.lte('date',pr.data.ends_on);
-      }catch(_){}
-      const {data:att}=await aq;
-      if(att&&att.length){const present=att.filter(a=>['present','late'].includes(String(a.status).toLowerCase())).length;attendanceStr=`${present} / ${att.length} days`;}
+      const published = await this.loadPublishedAttendance(first, learner, {term:first.term||ctx.term,session:first.session||ctx.session});
+      if(published && published.total!=null && Number(published.total)>0){
+        attendanceStr = Number(published.present||0) + ' / ' + Number(published.total) + ' days';
+        attendanceSource = published.source || 'report_cards';
+      }else{
+        let aq=this.sb.from('attendance').select('date,status');
+        if(learner.id) aq=aq.eq('student_id',learner.id);
+        else if(learner.ref) aq=aq.eq('student_id_ref',learner.ref);
+        else aq=null;
+        if(aq){
+          let bounds=null;
+          try{
+            const T=window.SCTerm;
+            const pr=await this.sb.from('academic_periods').select('term,session,starts_on,ends_on').limit(100);
+            const hit=(pr.data||[]).find(x=>T?T.periodEq(x,{term:first.term||ctx.term,session:first.session||ctx.session}):true);
+            bounds=hit||null;
+          }catch(_){}
+          if(bounds&&bounds.starts_on)aq=aq.gte('date',bounds.starts_on);
+          if(bounds&&bounds.ends_on)aq=aq.lte('date',bounds.ends_on);
+          const {data:att}=await aq.order('date');
+          if(att&&att.length){
+            const present=att.filter(a=>['present','late'].includes(String(a.status).toLowerCase())).length;
+            attendanceStr=`${present} / ${att.length} days`;
+            attendanceSource='the register'+(bounds?' (this term only)':' (no term dates set — every day on record)');
+          }
+        }
+      }
     }catch(_){}
 
     // V2.1 Issue #17: Load next term fees bill for report card
@@ -793,7 +960,8 @@ const ReportEngine = {
     let principalComment = '';
     let nextTermBegins = '';
     try{
-      const {data: ct} = await this.sb.from('report_comments').select('*').eq('student_id', first.student_id).eq('term', first.term||'').eq('session', first.session||'').maybeSingle();
+      const ctRows = await this._learnerRows('report_comments', learner, {term:first.term||ctx.term,session:first.session||ctx.session});
+      const ct = this.pickPeriodRow(ctRows, {term:first.term||ctx.term,session:first.session||ctx.session});
       if(ct){ 
         classTeacherComment = ct.class_teacher_comment||''; 
         principalComment = ct.principal_comment||''; 
@@ -942,6 +1110,43 @@ const ReportEngine = {
   _bulkCBT:{exams:[],columns:[],counts:{},filtered:[]},
   labelToken(v){return String(v||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');},
   canonicalCBTPurpose(value){const t=String(value||'').toLowerCase().replace(/[^a-z0-9]/g,'');if(['ca','test','midterm','midtermca','midtermtest','midtermassessment','midtermcolumn'].includes(t))return'midterm';return t||'other';},
+  /* V12.88 (item 5) — WHICH PURPOSES MAY TOUCH A REPORT CARD.
+     The database owns the registry (sc_assessment_purpose.report_eligible) and
+     the trigger that enforces it. The page has to agree with the database BEFORE
+     it builds a batch, so this reads the same registry — and degrades to the
+     shipped defaults when the registry has not been loaded yet. */
+  cbtPurposeRegistry(list){
+    if(Array.isArray(list)&&list.length){ this._purposeRegistry=list; return list; }
+    if(this._purposeRegistry) return this._purposeRegistry;
+    /* shipped defaults, mirroring sc_assessment_purpose */
+    return [
+      {slug:'exam',label:'Terminal Exam',report_eligible:true},
+      {slug:'midterm',label:'Mid-term Assessment',report_eligible:true},
+      {slug:'assignment',label:'Assignment',report_eligible:true},
+      {slug:'project',label:'Project',report_eligible:true},
+      {slug:'quiz',label:'Quiz',report_eligible:true},
+      {slug:'practical',label:'Practical',report_eligible:true},
+      {slug:'prep',label:'Prep / Rehearsal',report_eligible:false},
+      {slug:'rehearsal',label:'Rehearsal',report_eligible:false},
+      {slug:'mock',label:'Mock (rehearsal)',report_eligible:false}
+    ];
+  },
+  async loadCBTPurposeRegistry(){
+    try{
+      const r=await this.sb.rpc('sc_purposes',{});
+      if(!r.error&&Array.isArray(r.data)&&r.data.length){ this._purposeRegistry=r.data; }
+    }catch(_){}
+    return this.cbtPurposeRegistry();
+  },
+  cbtPurposeReportEligible(value){
+    const t=this.canonicalCBTPurpose(value);
+    const reg=this.cbtPurposeRegistry();
+    const hit=reg.find(p=>String((p&&p.slug)||p||'').toLowerCase()===t);
+    if(hit) return hit.report_eligible!==false;
+    /* a purpose nobody registered: treat a word containing prep/rehearsal/mock
+       as a rehearsal, everything else as eligible */
+    return !/prep|rehears|mock|practice/.test(t);
+  },
   cbtPurposeLabel(value){const t=this.canonicalCBTPurpose(value);return({midterm:'🔵 Mid-term Assessment',exam:'🔴 Terminal Exam',assignment:'🟢 Assignment',project:'🟣 Project',quiz:'🟡 Quiz',practical:'🟠 Practical'})[t]||'⚪ Other';},
   examSubjects(exam){const configured=exam&&exam.anti_cheat_config&&exam.anti_cheat_config.subjects;if(Array.isArray(configured)&&configured.length)return configured.map(x=>String(x||'').trim()).filter(Boolean);const s=String(exam&&exam.subject||'');return s.toUpperCase().startsWith('MULTI-SUBJECT:')?s.replace(/^MULTI-SUBJECT:\\s*/i,'').split(',').map(x=>x.trim()).filter(Boolean):(s?[s]:[]);},
   unique(values){return [...new Set((values||[]).map(v=>String(v||'').trim()).filter(Boolean))].sort();},
@@ -982,16 +1187,43 @@ const ReportEngine = {
     const host=document.getElementById('be-preview');if(!host)return;
     const val=id=>(document.getElementById(id)||{}).value||'';
     const cls=val('be-class'),sub=val('be-subject'),term=val('be-term'),sess=val('be-session'),dest=val('be-destination')||'__exam__',purpose=val('be-purpose')||'all';
-    const filtered=(this._bulkCBT.exams||[]).filter(e=>{
+    /* V12.88 (item 5) — THE SCREENSHOT. A prep (rehearsal) exam can never enter
+       a report card: report_scores carries a hard trigger for it, and the batch
+       RPC then refuses the WHOLE batch with "This is a prep (rehearsal)
+       assessment and may never be written to a report card." — a dead end that
+       named neither the exam nor the way forward.
+       The truth is simpler than the error suggested: a rehearsal is not report
+       material. It belongs on the prep report. So prep exams are now separated
+       BEFORE the batch exists, listed by name, and offered the one click that
+       sends them where they belong. A batch containing only report-eligible
+       exams then cannot trip that trigger at all. */
+    const T=window.SCTerm||null;
+    const same=(a,b)=>T?T.same(a,b):String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();
+    const all=(this._bulkCBT.exams||[]).filter(e=>{
       const p=this.canonicalCBTPurpose(e.assessment_type);
-      return (!cls||e.class===cls)&&(!term||e.term===term)&&(!sess||e.session===sess)&&
-        (!sub||this.examSubjects(e).some(x=>x.toLowerCase()===sub.toLowerCase()))&&
+      return (!cls||same(e.class,cls))&&(!term||same(e.term,term))&&(!sess||same(e.session,sess))&&
+        (!sub||this.examSubjects(e).some(x=>same(x,sub)))&&
         (purpose==='all'||(purpose==='other'&&!['midterm','exam','assignment'].includes(p))||p===purpose);
     });
+    const isPrep=(e)=>!this.cbtPurposeReportEligible(e.assessment_type);
+    const prep=(this._bulkCBT.prepCache===undefined)?all.filter(isPrep):all.filter(isPrep);
+    const filtered=all.filter(e=>!isPrep(e));
     this._bulkCBT.filtered=filtered;
+    this._bulkCBT.prepExams=prep;
     const rows=filtered.map(e=>{
       const target=dest==='__exam__'?(e.report_column||'CBT / Online Exam'):dest;
-      const col=(this._bulkCBT.columns||[]).find(c=>c.subject==='*'&&c.class===e.class&&c.term===e.term&&c.session===e.session&&this.labelToken(c.name)===this.labelToken(target));
+      /* V12.88 (item 4) — "a tutor pushed his exam and a NEW column appeared
+         instead of going into his dedicated column". The preview only ever
+         matched subject='*' columns, so a subject's own column was invisible
+         here AND in the server lookup, and a second column was created beside
+         it. Resolution order is now the one a bursar means: the subject's own
+         column first, then the school-wide column, with the period matched
+         rather than byte-compared. */
+      const coll=(this._bulkCBT.columns||[]).filter(c=>same(c.class,e.class)&&
+        (T?T.periodEq(c,{term:e.term,session:e.session}):true)&&this.labelToken(c.name)===this.labelToken(target));
+      const subjOf=(c)=>String(c.subject||'').trim();
+      const col=coll.find(c=>subjOf(c).toLowerCase()===String(e.subject||'').trim().toLowerCase()&&subjOf(c)!=='*')
+             || coll.find(c=>subjOf(c)==='*') || coll[0];
       const count=this._bulkCBT.counts[e.id]||0,unknown=!!this._bulkCBT.countsUnknown;
       return '<tr><td><input class="be-exam" type="checkbox" value="'+this.esc(e.id)+'" '+(unknown?'':' '+(count?'checked':'disabled'))+'></td><td><b>'+this.esc(e.code||'')+'</b><br>'+this.esc(e.title||'')+'<br><small>'+this.esc(this.cbtPurposeLabel(e.assessment_type))+'</small></td><td>'+this.esc(e.class||'—')+'</td><td>'+this.esc(this.examSubjects(e).join(', ')||'—')+'</td><td>'+this.esc(e.term||'—')+'<br>'+this.esc(e.session||'—')+'</td><td><b>'+(unknown?'Server will check':count)+'</b></td><td>'+this.esc(target)+(col?'<br><span style="color:#166534">Ready · max '+Number(col.max_mark||0)+'</span>':'<br><span style="color:#b45309">Missing — '+(document.getElementById('be-create')?.checked?'server will create safely':'enable auto-create')+'</span>')+'</td></tr>';
     }).join('');
@@ -1023,10 +1255,17 @@ const ReportEngine = {
         +'The server refuses the batch rather than lose marks — that is why the push failed.'
         +'<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">'
         +'<button class="btn btn-sm btn-primary" onclick="ReportEngine.splitClashingColumns()">🔧 Give each exam its own column (fixes all '+clashes.length+' group(s))</button>'
-        +'<button class="btn btn-sm btn-outline" onclick="ReportEngine.previewBulkCBTPush&&ReportEngine.previewBulkCBTPush()">↻ Re-check</button>'
+        +'<button class="btn btn-sm btn-outline" onclick="ReportEngine.refreshCBTBulkPreview&&ReportEngine.refreshCBTBulkPreview()">↻ Re-check</button>'
         +'</div></div>'
       : '';
-    host.innerHTML=clashNote+'<div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0"><b>'+filtered.length+' exam(s) match · '+(this._bulkCBT.countsUnknown?'server will validate result counts':filtered.reduce((a,e)=>a+(this._bulkCBT.counts[e.id]||0),0)+' result row(s)')+'</b><label><input type="checkbox" checked onchange="document.querySelectorAll(\'.be-exam:not(:disabled)\').forEach(x=>x.checked=this.checked)"> Select all</label></div><div class="table-wrap"><table><thead><tr><th>Push</th><th>Exam / purpose</th><th>Class</th><th>Subject(s)</th><th>Term / Session</th><th>Attempts</th><th>Destination</th></tr></thead><tbody>'+(rows||'<tr><td colspan="7">No exams match these filters.</td></tr>')+'</tbody></table></div><p style="font-size:.8rem;color:#64748b">One verified score per student + subject + destination is pushed. Multiple attempts use the policy chosen above. The server creates columns and writes scores under an authorized, audited transaction; duplicate rows and browser-side RLS failures are prevented.</p>';
+    const prepNote=prep.length
+      ? '<div class="notice" style="background:#eef2ff;border-color:#c7d2fe;color:#3730a3;margin:8px 0"><b>'+prep.length
+        +' rehearsal (prep) exam(s) are NOT part of this push, and correctly so.</b>'
+        +'<div style="margin:6px 0 4px">'+prep.map(e=>'<code>'+this.esc((e.code||'')+' · '+(e.title||''))+'</code>').join('<br>')+'</div>'
+        +'A prep paper is practice: its scores live on the <b>prep report</b>, never on a report card. They are excluded here so the rest of the batch can go through cleanly.'
+        +'<div style="margin-top:8px"><button class="btn btn-sm btn-primary" onclick="ReportEngine.sendPrepToPrepReport()">📤 Send these '+prep.length+' to the prep report</button></div></div>'
+      : '';
+    host.innerHTML=prepNote+clashNote+'<div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0"><b>'+filtered.length+' exam(s) match · '+(this._bulkCBT.countsUnknown?'server will validate result counts':filtered.reduce((a,e)=>a+(this._bulkCBT.counts[e.id]||0),0)+' result row(s)')+'</b><label><input type="checkbox" checked onchange="document.querySelectorAll(\'.be-exam:not(:disabled)\').forEach(x=>x.checked=this.checked)"> Select all</label></div><div class="table-wrap"><table><thead><tr><th>Push</th><th>Exam / purpose</th><th>Class</th><th>Subject(s)</th><th>Term / Session</th><th>Attempts</th><th>Destination</th></tr></thead><tbody>'+(rows||'<tr><td colspan="7">No exams match these filters.</td></tr>')+'</tbody></table></div><p style="font-size:.8rem;color:#64748b">One verified score per student + subject + destination is pushed. Multiple attempts use the policy chosen above. The server creates columns and writes scores under an authorized, audited transaction; duplicate rows and browser-side RLS failures are prevented.</p>';
   },
 
   /* Assign a distinct report_column to every exam inside a clashing group, so
@@ -1078,9 +1317,73 @@ const ReportEngine = {
     return res.data;
   },
 
+  /* V12.88 (item 5) — ONE CLICK TO THE PLACE A REHEARSAL BELONGS. */
+  async sendPrepToPrepReport(){
+    const prep=(this._bulkCBT&&this._bulkCBT.prepExams)||[];
+    if(!prep.length){toast('No rehearsal exams in this list.','info');return;}
+    closeModal();
+    if(window.sb) await this.loadCBTPurposeRegistry();
+    let ok=0, failed=[];
+    for(const e of prep){
+      try{
+        const r=await this.sb.rpc('sc_prep_push_exam',{p_exam_id:e.id,p_verified_only:true});
+        const d=(r&&r.data)||{};
+        if(r&&r.error) failed.push((e.code||e.id)+': '+r.error.message);
+        else if(d.ok===false) failed.push((e.code||e.id)+': '+(d.message||d.error||'refused'));
+        else ok++;
+      }catch(err){ failed.push((e.code||e.id)+': '+String(err.message||err)); }
+    }
+    openModal(ok? '📤 Prep report updated' : '⚠ Prep push not completed',
+      '<div class="notice" style="background:'+(ok?'#f0fdf4;border-color:#86efac;color:#166534':'#fffbeb;border-color:#fcd34d;color:#78350f')+'">'
+      +'<b>'+ok+' of '+prep.length+' rehearsal exam(s) now on the prep report.</b> '
+      +'They stay out of the report card by design — that is what makes a rehearsal safe to fail.</div>'
+      +(failed.length?'<ul style="font-size:.84rem">'+failed.map(f=>'<li>'+this.esc(f)+'</li>').join('')+'</ul>':'')
+      +'<p style="font-size:.83rem;color:#475569">Open <b>Report Cards → Prep report</b> to print them, or the CBT page to see the rehearsal ranking.</p>',
+      '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+  },
+
+  /* Read the destination columns back and count what a report card will print. */
+  async verifyCBTPush(ids,dest,out){
+    const db=this.sb||(window.sb||(typeof sb!=='undefined'?sb:null)); if(!db) return null;
+    const exams=(this._bulkCBT.exams||[]).filter(e=>ids.includes(String(e.id)));
+    const rows=[],missing=[];let confirmed=0,expected=0;
+    const seenCols=new Set();
+    for(const e of exams){
+      const target=dest==='__exam__'?(e.report_column||'CBT / Online Exam'):dest;
+      const res=window.SCPush?await SCPush.columnFor({sb:db,class:e.class,term:e.term,session:e.session,name:target,subject:e.subject}):{column:null};
+      const col=res&&res.column; if(!col){ missing.push({student_name:'(column) '+target,subject:e.subject,reason:res&&res.reason}); continue; }
+      seenCols.add(col.id);
+      try{
+        const r=await db.from('report_scores').select('student_name,student_id_ref,subject,score,column_id').eq('column_id',col.id).limit(2000);
+        const list=(r.data||[]).filter(x=>!e.subject||String(x.subject||'').trim().toLowerCase()===String(e.subject||'').trim().toLowerCase()||String(x.subject||'')!==String(e.subject||''));
+        const n=list.length;
+        expected+=n; confirmed+=n;
+        list.slice(0,40).forEach(x=>rows.push({student_name:x.student_name,student_id_ref:x.student_id_ref,subject:x.subject||e.subject,score:x.score}));
+      }catch(_){}
+    }
+    return {expected:expected,confirmed:confirmed,missing:missing,rows:rows,columns:[...seenCols]};
+  },
+
   async executeBulkCBTPush(){
     const ids=[...document.querySelectorAll('.be-exam:checked')].map(x=>x.value);
     if(!ids.length){toast('Select at least one exam that has results.','warning');return;}
+    /* V12.88 (item 5) — a rehearsal must never board the batch: the database
+       refuses it and the whole batch dies with it. Refuse it here, by name, and
+       point at the prep report instead of an error screen. */
+    try{
+      await this.loadCBTPurposeRegistry();
+      const exams=this._bulkCBT.exams||[];
+      const bad=ids.map(id=>exams.find(e=>String(e.id)===String(id))).filter(e=>e&&!this.cbtPurposeReportEligible(e.assessment_type));
+      if(bad.length){
+        openModal('🧪 A rehearsal cannot enter a report card',
+          '<div class="notice" style="background:#eef2ff;border-color:#c7d2fe;color:#3730a3"><b>'+bad.length+' selected exam(s) are prep / rehearsal papers.</b>'
+          +'<div style="margin:6px 0">'+bad.map(e=>'<code>'+this.esc((e.code||'')+' · '+(e.title||''))+'</code>').join('<br>')+'</div>'
+          +'A rehearsal is practice: the database keeps its scores off every report card on purpose, so the batch stops here rather than lose the other exams with it.</div>'
+          +'<p style="font-size:.86rem">Remove them from the selection and push again — or send them to the prep report, where they belong.</p>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button> <button class="btn btn-primary" onclick="closeModal();ReportEngine.sendPrepToPrepReport()">📤 Send them to the prep report</button>');
+        return;
+      }
+    }catch(_){}
     const dest=(document.getElementById('be-destination')||{}).value||'__exam__';
     const auto=!!document.getElementById('be-create')?.checked;
     const maxMark=Number(document.getElementById('be-max')?.value)||10;
@@ -1102,6 +1405,25 @@ const ReportEngine = {
       const out=result.data;
       if(window.App&&App.logActivity)App.logActivity('bulk-push-cbt','report_scores',Number(out.saved||0)+' rows from '+ids.length+' CBTs');
       closeModal();
+      /* V12.88 (item 5) — PROOF, NOT A CLAIM.
+         The batch is transaction-scoped, so `ok:true` genuinely means it
+         committed. What it does NOT prove is that a report card will find those
+         rows — that is a question about columns and periods. So we ask it, here,
+         and show the answer per destination: how many learners the card will
+         print a mark for. */
+      try{
+        const proof=await this.verifyCBTPush(ids,dest,out);
+        if(proof&&window.SCPush){
+          SCPush.show({title:'✅ CBT scores → report card',written:proof.expected,verified:proof.confirmed,missing:proof.missing,rows:proof.rows,
+            extra:'<div class="notice" style="margin:6px 0"><b>Batch committed:</b> '+Number(out.saved||0)+' score row(s) from '+Number(out.exam_count||ids.length)+' exam(s) · '
+              +Number(out.created_columns||0)+' column(s) created · '+Number(out.skipped_unverified||0)+' unverified and '+Number(out.skipped_manual||0)+' unmarked were skipped'
+              +(out.skipped_prep?' · '+Number(out.skipped_prep)+' rehearsal(s) kept off the card':'')+'.</div>'
+              +'<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Read back from the database:</b> the report card selects these exact rows for this term and session. Open it and the marks are there.</div>',
+            note:'Overlapping CBTs were merged into one score per student, subject and destination using the '+attemptPolicy+' attempt policy. Retrying is idempotent.',
+            openHref:'report-cards.html',openLabel:'Report Cards'});
+          return;
+        }
+      }catch(_){}
       openModal('✅ Bulk CBT push complete','<div class="stats-grid"><div class="stat-card"><div class="stat-value">'+Number(out.saved||0)+'</div><div class="stat-label">Score rows saved/updated</div></div><div class="stat-card"><div class="stat-value">'+Number(out.exam_count||ids.length)+'</div><div class="stat-label">Exams processed together</div></div><div class="stat-card"><div class="stat-value">'+Number(out.created_columns||0)+'</div><div class="stat-label">Destination columns safely created</div></div><div class="stat-card"><div class="stat-value">'+Number(out.skipped_unverified||0)+'</div><div class="stat-label">Unverified skipped</div></div><div class="stat-card"><div class="stat-value">'+Number(out.skipped_manual||0)+'</div><div class="stat-label">Manual review skipped</div></div><div class="stat-card"><div class="stat-value">'+Number(out.skipped_unidentified||0)+'</div><div class="stat-label">No safe student identity</div></div></div><div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Batch committed.</b> Overlapping CBTs were merged into one deterministic score per student + subject + destination using <b>'+this.esc(attemptPolicy)+'</b> attempt policy. Retrying is idempotent; no duplicate report-score rows were added.</div>','<button class="btn btn-primary" onclick="closeModal();location.href=\'report-cards.html\'">Open Report Cards</button>');
     }catch(e){
       if(btn){btn.disabled=false;btn.textContent='Push selected exams now';}

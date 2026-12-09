@@ -394,6 +394,33 @@ const CRUD = {
       {key:'data.drawing',label:'Drawing / Painting',type:'select',options:['5 - Excellent','4 - Very Good','3 - Good','2 - Fair','1 - Poor']},
       {key:'data.music',label:'Music / Singing',type:'select',options:['5 - Excellent','4 - Very Good','3 - Good','2 - Fair','1 - Poor']}
     ]},
+    /* V12.88 (item 2) — height / weight / health were the one part of the
+       report card with no editing surface of their own: they existed only
+       inside a modal on the report-card page, so a school that works from the
+       data screens (as it does for the affective and psychomotor domains)
+       could never enter them — and a sheet with no height/weight printed
+       dashes. This module gives them the same footing as the two domains, on
+       the same table the report card reads (student_term_metrics), with the
+       same student picker, the same term/session lookups and the same RLS
+       rule (metrics_teacher_write). The unique key is
+       (student_id_ref, student_name, class, term, session). */
+    student_term_metrics: { table:'student_term_metrics', title:'Height / Weight / Health', help:'V12.88: the figures the report card prints. One row per learner per term — saving again updates the same row.', cols:[
+      {key:'student_id',label:'Student',type:'ref',refTable:'students',refValue:'full_name',refExtra:['class','admission_no'],refStore:'id',groupBy:'class',searchable:true,required:true,
+        autofill:{student_id_ref:'admission_no',student_name:'full_name',class:'class'}},
+      {key:'student_id_ref',label:'Admission no (auto)',type:'text',readonly:true},
+      {key:'student_name',label:'Student name (auto)',type:'text',readonly:true},
+      {key:'class',label:'Class (auto)',type:'text',readonly:true},
+      {key:'term',label:'Term',type:'lookup',lookupKind:'term',required:true},
+      {key:'session',label:'Session',type:'lookup',lookupKind:'session',required:true},
+      {key:'height_cm',label:'Height (cm)',type:'number',min:40,max:250,step:0.1,help:'Measured at the start of term. 40–250 cm. Blank prints as a dash, not as 0.'},
+      {key:'weight_kg',label:'Weight (kg)',type:'number',min:2,max:250,step:0.1},
+      {key:'blood_pressure',label:'Blood pressure',type:'text',help:'e.g. 110/70'},
+      {key:'vision',label:'Vision',type:'select',options:['Normal','Needs check','Uses glasses','Impaired — left','Impaired — right']},
+      {key:'genotype',label:'Genotype',type:'select',options:['AA','AS','SS','AC','SC','Unknown']},
+      {key:'blood_group',label:'Blood group',type:'select',options:['O+','O-','A+','A-','B+','B-','AB+','AB-','Unknown']},
+      {key:'measured_on',label:'Measured on',type:'date'},
+      {key:'medical_note',label:'Medical note',type:'textarea',help:'Shown to staff and the family on the health sheet — never printed on the report card.'}
+    ]},
     report_comments: { table:'report_comments', title:'Report Card Comments', cols:[
       {key:'student_id',label:'Student',type:'ref',refTable:'students',refValue:'full_name',refStore:'id',groupBy:'class',searchable:true,required:true},
       {key:'term',label:'Term',type:'lookup',lookupKind:'term',required:true},
