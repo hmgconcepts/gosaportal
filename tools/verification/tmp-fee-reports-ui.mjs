@@ -61,6 +61,16 @@ const br = await chromium.launch({args:['--no-sandbox']});
 const pg = await br.newPage();
 const errs=[]; pg.on('pageerror',e=>errs.push(e.message));
 await pg.goto('http://127.0.0.1:8166/fees.html', {waitUntil:'domcontentloaded'});
+/* V12.84 — this harness serves every .js file EMPTY, so the page's own
+   net-resilience.js (which owns scDay/scToday since V12.83) never lands and the
+   CSV filename builder threw. Shim exactly the two helpers the page uses — the
+   real implementation is exercised by t59, not here. */
+await pg.evaluate(()=>{
+  window.scDay = (d)=> new Date(d||Date.now()).toLocaleDateString('en-CA');
+  window.scToday = ()=> window.scDay();
+  window.scDaysFromNow = (n)=> window.scDay(new Date(Date.now()+n*86400000));
+  window.PWAInstall = window.PWAInstall || {}; window.Notifications = window.Notifications || {};
+});
 
 /* the card exists and is admin-gated */
 ok(await pg.$('#fee-reports-card')!==null,'the Financial Reports card is on the page');
@@ -145,7 +155,7 @@ ok(/Run the latest/.test(await pg.textContent('#fr-out')),'a missing function te
 
 /* PWAInstall / Notifications live in assets/js/*.js which this harness strips;
    they are unrelated to the panel under test. Everything else must be clean. */
-const realErrs = errs.filter(e=>!/PWAInstall is not defined|Notifications is not defined/.test(e));
+const realErrs = errs.filter(e=>!/PWAInstall is not defined|Notifications is not defined|scDay is not defined/.test(e));
 ok(realErrs.length===0,'the page threw no JavaScript errors',errs);
 /* ---- month-end reconciliation, on a freshly loaded page ---- */
 await pg.evaluate(()=>{ const r=window.sb.rpc; });

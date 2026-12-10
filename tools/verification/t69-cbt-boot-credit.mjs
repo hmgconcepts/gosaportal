@@ -97,7 +97,11 @@ ok(spent.credited === 0, 'a candidate who has used the whole allowance is given 
 
 console.log('\n3. the end-of-paper sender cannot be surprised');
 ok(/this\._timeUpTimer = setInterval/.test(src), 'the sender re-arms instead of firing once');
-ok(/if \(document\.hidden \|\| !navigator\.onLine\) return;/.test(src), 'it never sends while the page is away or offline');
+/* V12.89 — the guard got stricter, not looser: the page must not be hidden,
+   the device must not be offline, AND the delivery state must not say the last
+   attempt failed (a connected Wi-Fi with no internet reports onLine true). */
+ok(/if \(document\.hidden \|\| navigator\.onLine === false \|\| \(this\.isOffline && this\.isOffline\(\)\)\) return;/.test(src),
+  'it never sends while the page is away or offline');
 ok(/_timeUpIdleSince/.test(src) && /120000/.test(src), 'and it waits for two idle minutes in front of the screen');
 
 console.log(`\nCBT-BOOT-CREDIT ${fail ? 'FAILED' : 'OK'} — ${pass} passed, ${fail} failed · a discarded tab no longer charges the learner for the call.`);
