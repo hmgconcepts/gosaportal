@@ -87,10 +87,37 @@ def check_inline_js():
         problems.append('inline JavaScript does not parse:\n' + (r.stdout or r.stderr).strip()[:800])
 
 
+def check_orphan_js():
+    """V12.87 — JavaScript that is not inside a <script> tag.
+
+    school-fees.html shipped with "t>" where "<script>" belonged. The browser
+    then rendered the whole FeeTypes engine as TEXT: the New-and-returning
+    panel had three empty dropdowns and the Show button threw "FeeTypes is not
+    defined". No existing check could see it — the file is valid HTML (the code
+    is just a text node) and the inline-script parser only looks INSIDE script
+    tags. This walks every page, removes <script> and <style> bodies, and
+    fails on anything that is still obviously JavaScript."""
+    import re as _re
+    pattern = _re.compile(r'(?m)^\s*(const |let |var |async function|function |window\.[A-Za-z]+\s*=|\s+[a-zA-Z_$]+\s*\([^)\n]*\)\s*\{)')
+    for dep in DEPLOYMENTS:
+        for page in sorted(dep.glob('*.html')):
+            try:
+                html = page.read_text(encoding='utf-8', errors='replace')
+            except Exception:
+                continue
+            stripped = _re.sub(r'<(script|style)\b[^>]*>.*?</\1>', '', html, flags=_re.S | _re.I)
+            for m in pattern.finditer(stripped):
+                line = stripped[:m.start()].count('\n') + 1
+                snippet = stripped.splitlines()[line - 1].strip()[:90]
+                problems.append(f'{dep.name}/{page.name}:{line}: JavaScript outside a <script> tag -> {snippet}')
+                break
+
+
 for dep in DEPLOYMENTS:
     stats['deployments'] += 1
     check_links(dep, is_client=(dep != ROOT))
 check_inline_js()
+check_orphan_js()
 
 print(f"\nEvery-page audit: {stats['pages']} page(s), {stats['links']} link(s), "
       f"{stats['deployments']} deployment(s)")

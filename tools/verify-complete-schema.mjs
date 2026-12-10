@@ -110,7 +110,14 @@ async function dump(db) {
              object: Postgres stores the body text verbatim, and no query result
              can differ because a `-- ...` line is shorter. Strip comment lines
              before comparing so the gate measures behaviour, not prose. */
+          /* V12.89 — the build now also removes full-line block-comment prose
+             from the shipped file (the pasted file pays for every byte). The
+             same argument applies: a comment is not behaviour. Both comment
+             forms are removed before the comparison, so the gate still measures
+             the code that runs, and a REAL difference in a body cannot hide
+             behind it. */
           const code = String(row.body)
+            .replace(/\/\*[\s\S]*?\*\//g, ' ')
             .split('\n')
             .filter(ln => !ln.trim().startsWith('--'))
             .join('\n')

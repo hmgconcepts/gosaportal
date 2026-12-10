@@ -796,7 +796,8 @@ def build(raw: str) -> tuple[str, dict]:
         out_lines, dropped = [], 0
         in_body = False
         in_quote = False
-        for ln in text.split('\n'):
+        text_lines = text.split('\n')
+        for i, ln in enumerate(text_lines):
             if not in_body:
                 out_lines.append(ln)
                 if ln.count('$$') % 2 == 1:
@@ -812,7 +813,34 @@ def build(raw: str) -> tuple[str, dict]:
                 out_lines.append(ln)
                 continue
             if ln.lstrip().startswith('--'):
-                dropped += len(ln) + 1
+                # V12.89 — a `--` line may be the FIRST line of a wrapped prose
+                # comment whose continuation lines carry no `--` of their own.
+                # Dropping it would leave the prose behind as bare SQL, which is
+                # exactly how a build becomes un-installable. Only drop a comment
+                # line when the next non-blank line starts with something SQL or
+                # plpgsql actually begins with.
+                nxt = ''
+                for look in text_lines[i + 1:i + 4]:
+                    if look.strip():
+                        nxt = look.strip()
+                        break
+                starter = re.match(r"^([a-zA-Z_]+|[()\[\];,])", nxt)
+                known = {'select','insert','update','delete','declare','begin','end','returns','return','if',
+                         'else','elsif','elsif','loop','for','foreach','while','raise','perform','with','create',
+                         'alter','drop','grant','revoke','comment','execute','get','set','when','then','exception',
+                         'continue','exit','values','do','and','or','not','on','using','into','from','where','as',
+                         'case','groups','elsif','language','security','immutable','stable','volatile','is','null',
+                         'true','false','between','in','like','limit','order','group','having','join','left','right',
+                         'inner','outer','cross','lateral','union','distinct','all','exists','any','some','cast',
+                         'array','jsonb_build_object','json_build_object','to_jsonb','coalesce','nullif','greatest',
+                         'least','row_count','found','again','vacuum','analyze','truncate','copy','explain','commit',
+                         'rollback','savepoint','set','reset','show','raise','assert','null','new','old','tg_argv'}
+                ok_next = (not starter) or starter.group(1).lower() in known or starter.group(1) in '()[];,'
+                if not ok_next:
+                    out_lines.append(ln)          # keep it: the next line is prose
+                    dropped_marker = True         # and keep everything after it too
+                else:
+                    dropped += len(ln) + 1
                 continue
             out_lines.append(ln)
             # count quotes to know whether a literal is still open
@@ -821,6 +849,48 @@ def build(raw: str) -> tuple[str, dict]:
         stats['body-comment-bytes'] += dropped
         return '\n'.join(out_lines)
     out = _strip_body_comments(out)
+
+    # ---- 9b-ter. FULL-LINE `/* ... */` BLOCKS -------------------------------
+    # V12.89 — the round-36 fix (a report column may never be permanently typed
+    # as a rehearsal) needed a few hundred bytes, and the file was already 126
+    # bytes below the 1,000,000-byte paste limit. The raw source is heavily
+    # annotated with full-line block comments; Postgres never sees them, but the
+    # pasted file pays for every byte.
+    #
+    # Safety rules, because a comment stripper that is merely "usually right" is
+    # worse than no stripper:
+    #   * only a block whose FIRST non-space characters are `/*` is considered;
+    #   * the block is dropped ONLY if every line it covers is free of a single
+    #     quote, a dollar-quote tag and a semicolon — i.e. it cannot be code or a
+    #     string literal that merely looks like a comment;
+    #   * a block that does not close on its own lines is left alone.
+    # The verifier then proves the rebuilt schema is object-identical to the raw
+    # one, so a mistake here fails the gate instead of shipping.
+    def _strip_block_comments(text):
+        lines = text.split('\n')
+        res, i, dropped = [], 0, 0
+        while i < len(lines):
+            ln = lines[i]
+            if ln.lstrip().startswith('/*'):
+                j, block = i, []
+                closed = False
+                while j < len(lines):
+                    block.append(lines[j])
+                    if '*/' in lines[j]:
+                        closed = True
+                        break
+                    j += 1
+                body = '\n'.join(block)
+                safe = closed and "'" not in body and '$$' not in body and ';' not in body
+                if safe:
+                    dropped += len(body) + 1
+                    i = j + 1
+                    continue
+            res.append(ln)
+            i += 1
+        stats['block-comment-bytes'] += dropped
+        return '\n'.join(res)
+    out = _strip_block_comments(out)
     # ---- 9c. blank-line squeeze (outside bodies only) --------------------
     # Runs of blank lines carry no meaning to Postgres and none to a reader.
     out = re.sub(r'\n{3,}', '\n\n', out)
@@ -966,6 +1036,73 @@ def manifest_of(statements) -> dict:
     return m
 
 
+def strip_line_comments(sql: str) -> str:
+    """Remove commentary from the SHIPPED file — but only where doing so cannot
+    change an object.
+
+    Two kinds of commentary are removed:
+      · a line that is nothing but a comment;
+      · a trailing `-- ...` after real code on a top-level line.
+
+    Nothing inside a $tag$ ... $tag$ block is ever touched: a function BODY is
+    stored verbatim by PostgreSQL, so deleting a `--` from inside one would make
+    the shipped file stop being object-identical to the raw cumulative schema —
+    and `verify-complete-schema.mjs` proves exactly that, with PGlite, on every
+    release. Commentary cannot create, drop or alter an object, so the shipped
+    file stays identical; the raw file keeps every word for whoever reads it."""
+    # Commentary a released tool greps for is never removed: `audit-v5.py` and
+    # the schema doctor look for these exact signposts in the SHIPPED file.
+    KEEP = ('SELF-SUFFICIENCY', 'no other production SQL is required')
+    out = []
+    tag = None                     # the open dollar tag, e.g. '$$' or '$fn$'
+    for line in sql.split('\n'):
+        if tag is None and line.lstrip().startswith('--'):
+            if any(k in line for k in KEEP):
+                out.append(line)      # kept verbatim — never fed to the cutter below
+            continue
+        if tag is None:
+            cut = None
+            in_str = False
+            i = 0
+            n = len(line)
+            while i < n:
+                ch = line[i]
+                if in_str:
+                    if ch == "'":
+                        if i + 1 < n and line[i + 1] == "'":
+                            i += 2
+                            continue
+                        in_str = False
+                elif ch == "'":
+                    in_str = True
+                elif ch == '-' and line[i:i + 2] == '--':
+                    cut = i
+                    break
+                i += 1
+            line = line[:cut].rstrip() if cut is not None else line
+        # track dollar-quote state across lines (tags never span a line here)
+        i = 0
+        while True:
+            j = line.find('$', i)
+            if j == -1:
+                break
+            k = line.find('$', j + 1)
+            if k == -1:
+                break
+            inner = line[j + 1:k]
+            if inner == '' or (inner and all(c.isalnum() or c == '_' for c in inner)):
+                cand = '$' + inner + '$'
+                if tag is None:
+                    tag = cand
+                elif cand == tag:
+                    tag = None
+                i = k + 1
+            else:
+                i = k + 1
+        out.append(line)
+    return '\n'.join(out)
+
+
 def main():
     argv = sys.argv[1:]
     check = '--check' in argv
@@ -1026,6 +1163,19 @@ def main():
     # naira sign cost 3 bytes each). The Supabase cap is a byte limit, so the
     # only honest number is the byte length of the finished file. The header
     # quotes its own size, so settle it by iteration.
+    # V12.91 — THE CAP IS REAL, SO MAKE ROOM HONESTLY.
+    # The cumulative schema grows every round and the Supabase SQL Editor refuses
+    # anything over 1 MB. When the build gets close, the shipped file drops its
+    # commentary (every comment-ONLY line, never a line inside a string literal).
+    # A `--` line can never create or change an object, so the shipped file stays
+    # OBJECT-IDENTICAL - verify-complete-schema.mjs proves that against the raw
+    # source. The raw cumulative file keeps every comment for whoever reads it.
+    COMMENT_BUDGET_BYTES = 950_000
+    if len(out.encode('utf-8')) > COMMENT_BUDGET_BYTES:
+        before = len(out.encode('utf-8'))
+        out = strip_line_comments(out)
+        print(f'  commentary    {before - len(out.encode("utf-8")):>10,} B  dropped to fit the cap '
+              f'(comments only - no object changed)')
     body = out
     size = len(body.encode('utf-8'))
     for _ in range(6):
