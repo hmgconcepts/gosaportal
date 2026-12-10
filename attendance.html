@@ -487,6 +487,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
     </header>
     <div class="app-content">
       <div class="card" style="margin-bottom:16px;background:#eef2ff;border-color:#c7d2fe"><h3 style="margin-top:0">📋 Class E-Register / Attendance</h3><p style="color:var(--gray-700);line-height:1.7;margin:0">Select a class to show every registered student in that class. Class/subject teachers can mark each learner Present, Absent, Late or Excused by clicking one button. Parents/students can read scoped attendance where allowed. <b>V10.1:</b> QR/ID check-ins now mark the day's register PRESENT automatically (a teacher's explicit mark always wins), and 🚀 Push to report sheets writes each student's present/total counts onto their report card.</p></div><div class="card" style="margin-bottom:16px"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="form-group"><label>Class</label><select class="form-select" id="at-class" onchange="AT.load()"><option value="">— choose class —</option></select></div><div class="form-group"><label>Date</label><input class="form-input" id="at-date" type="date" onchange="AT.load()" title="Pick ANY date — past registers load as saved for review or correction"></div><button class="btn btn-outline" onclick="AT.load()">Load register</button><button class="btn btn-primary" data-staff-only onclick="AT.saveAll()">Save all marks</button><button class="btn btn-outline" data-staff-only onclick="AT.printRegister()">🖨️ Print register</button><button class="btn btn-outline" data-staff-only id="at-scan-btn" onclick="AT.toggleScan()">📷 Scan ID cards</button><button class="btn btn-primary" data-admin-only onclick="AT.pushToReports()" title="Fill every student's attendance count on their report sheet for this class + term">🚀 Push to report sheets</button></div></div><div id="at-scan-wrap" style="display:none;margin-bottom:16px" class="card"><h3 style="margin-top:0">📷 Scan to mark present</h3><p style="color:var(--gray-600);font-size:.85rem;margin:4px 0 10px">Load the class register first, then scan each student's physical ID card (QR or barcode) — their row flips to <b>Present</b> instantly and is highlighted. A plugged-in USB/Bluetooth barcode scanner works page-wide with no camera. Click <b>Save all marks</b> when done (unscanned students keep their current mark — set the dropdown default to Absent first if you prefer scan-only marking).</p><video id="at-video" style="width:100%;max-width:420px;border-radius:12px;display:none" muted playsinline></video><canvas id="at-canvas" style="display:none"></canvas><div id="at-scan-log" style="font-size:.85rem;color:var(--gray-600);margin-top:8px"></div></div><div id="at-register"><p style="color:var(--gray-500)">Choose a class to open the e-register.</p></div>
+<div id="at-attendance-gap" style="margin-top:16px"></div>
     </div>
     <footer style="padding:20px 28px;border-top:1px solid var(--gray-200);font-size:0.82rem;color:var(--gray-500);text-align:center">
       © 2026 God of Seed Academy · Licensed by <a href="https://hmgtechnologies.pages.dev" target="_blank" rel="noopener">HMG Technologies</a> · <a href="https://whatsapp.com/channel/0029Vb7kGoN2ER6feTzs8q2f" target="_blank" rel="noopener" title="Product news, tips and updates">📢 HMG Channel</a>
@@ -511,6 +512,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/crud.js"></script>
 <script src="assets/js/term-context.js"></script>
 <script src="assets/js/push-ledger.js"></script>
+<script src="assets/js/attendance-fill.js"></script>
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/analytics.js"></script>
 <script src="assets/js/app.js"></script>
@@ -598,6 +600,22 @@ const AT={
       (cur.source?'<p style="font-size:.78rem;color:#64748b">Period read from: '+esc(cur.source)+'</p>':''),
       '<button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="AT.pushRun(\''+cls.replace(/'/g,"\\'")+'\')">🚀 Push now</button>');
   },
+  /* ==================================================================
+     V12.89 (items 2/4) — THE ATTENDANCE PUSH, WITH A PREVIEW
+     ------------------------------------------------------------------
+     The complaint was twice the same: "it says success, the report card does
+     not change". Two things were missing and one was wrong:
+
+       · nothing showed what the sheet ALREADY carried, so an overwrite was
+         silent (and a stale sheet looked like a failed push);
+       · nothing rebuilt the published sheet after the push, so the report
+         card kept printing the figures it built before it;
+       · the count itself was written where the sheet did not read it.
+
+     The push now: computes the figure the sheet will print → shows it beside
+     the figure the sheet prints NOW, learner by learner → writes on confirm →
+     reads every learner back → rebuilds the published sheet → proves it.
+     ================================================================== */
   async pushRun(cls){
     const term=document.getElementById('atp-term').value.trim(),session=document.getElementById('atp-session').value.trim();
     const start=document.getElementById('atp-start').value,end=document.getElementById('atp-end').value;
@@ -607,19 +625,118 @@ const AT={
       if(!need.ok){toast(need.error.message,'danger',10000);return;}
     }
     if(end<start){toast('The end date is before the start date.','danger');return;}
+
+    /* ---- 1. what the register says, learner by learner ---- */
+    let counts={}, schoolDays=0, regError='';
+    try{
+      const att=await sb.from('attendance').select('student_id,date,status,class').gte('date',start).lte('date',end).limit(20000);
+      if(att&&att.error) regError=att.error.message;
+      const days=new Set();
+      (att&&att.data||[]).forEach(r=>{
+        if(String(r.class||'').trim()&&window.SCTerm?!SCTerm.classEq(r.class,cls):false) return;
+        days.add(String(r.date||'').slice(0,10));
+        const id=String(r.student_id||'');
+        if(!id) return;
+        counts[id]=counts[id]||{present:0,late:0,absent:0,excused:0,total:0};
+        const k=String(r.status||'').toLowerCase();
+        counts[id][k]=(counts[id][k]||0)+1;
+        if(['present','late'].includes(k)) counts[id].present++;
+        counts[id].total++;
+      });
+      schoolDays=days.size;
+    }catch(e){ regError=String(e.message||e); }
+    if(!schoolDays){
+      openModal('🚀 Nothing to push', '<div class="notice notice-error"><b>No register rows exist between '+esc(start)+' and '+esc(end)+'.</b><br>'
+        +(regError?esc(regError):'Mark at least one day before pushing attendance — a push of zero days would overwrite a real figure with 0.')
+        +'</div><p style="font-size:.85rem">Use <b>📅 Days attendance was NOT taken</b> below to mark the missing days.</p>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      return;
+    }
+
+    /* ---- 2. what the sheet carries now ---- */
+    let existing=[];
+    try{
+      const back=await sb.from('report_cards').select('student_id,student_id_ref,student_name,class,term,session,attendance_present,attendance_total').limit(5000);
+      existing=(back&&back.data||[]).filter(x=>window.SCTerm?(SCTerm.classEq(x.class,cls)&&SCTerm.periodEq(x,{term,session})):true);
+    }catch(_){ }
+    const findOld=(st)=>existing.find(x=>(st.id&&String(x.student_id||'')===String(st.id))
+      ||(st.admission_no&&String(x.student_id_ref||'').trim().toLowerCase()===String(st.admission_no).trim().toLowerCase())
+      ||String(x.student_name||'').trim().toLowerCase()===String(st.full_name||'').trim().toLowerCase());
+
+    /* ---- 3. the preview, with every old figure beside the new one ---- */
+    let overwrite=0, fresh=0, same=0;
+    const rows=(this.students||[]).map(st=>{
+      const c=counts[String(st.id)]||{present:0,total:0};
+      const old=findOld(st);
+      const oldTotal=Number((old&&old.attendance_total)||0), oldPresent=Number((old&&old.attendance_present)||0);
+      let action,cls2;
+      if(!c.total){action='— no register';cls2='color:#94a3b8';}
+      else if(!oldTotal){action='＋ new';cls2='color:#166534';fresh++;}
+      else if(oldPresent===c.present&&oldTotal===schoolDays){action='＝ unchanged';cls2='color:#64748b';same++;}
+      else {action='⟳ OVERWRITE';cls2='color:#b45309;font-weight:800';overwrite++;}
+      return '<tr><td>'+esc(st.full_name)+'</td><td>'+esc(st.admission_no||'—')+'</td>'
+        +'<td>'+(oldTotal?('<span style="color:#64748b">'+oldPresent+' / '+oldTotal+'</span>'):'—')+'</td>'
+        +'<td><b>'+(c.total?c.present+' / '+schoolDays:'—')+'</b></td><td style="'+cls2+'">'+action+'</td></tr>';
+    }).join('');
+
+    /* ---- 4. the per-SUBJECT figures: a dry run first, so the preview shows
+       exactly which subject columns would receive an attendance mark ---- */
+    let subj={ok:false,dry_run:true,preview:[],subjects:0,warning:''};
+    try{
+      const dr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:true});
+      if(dr&&!dr.error&&dr.data) subj=dr.data;
+      else if(dr&&dr.error) subj.warning=dr.error.message||String(dr.error);
+    }catch(e){ subj.warning=String(e.message||e); }
+    const subjRows=(subj.preview||[]).slice(0,60).map(x=>'<tr><td>'+esc(x.student||'')+'</td><td>'+esc(x.subject||'')+'</td><td>'+esc(String(x.percent!=null?x.percent:''))+'%</td><td><b>'+esc(String(x.score!=null?x.score:''))+'</b> / '+esc(String(x.max_mark!=null?x.max_mark:''))+'</td><td>'+esc(x.column||'')+'</td></tr>').join('');
+
+    this._pushJob={cls,term,session,start,end};
+    openModal('🚀 Attendance → report sheets · '+esc(cls)+' — preview',
+      '<div class="notice" style="background:'+(overwrite?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0f9ff;border-color:#bae6fd;color:#075985')+'">'
+      +'<b>'+fresh+' new</b> · <b>'+overwrite+' will be OVERWRITTEN</b> · '+same+' already identical.'
+      +(overwrite?'<br>The figure on each report card is replaced by the register for '+esc(start)+' → '+esc(end)+'. The old figure is shown beside the new one, so nothing changes silently.':'' )
+      +'</div>'
+      +'<p style="font-size:.85rem;color:#475569"><b>'+schoolDays+'</b> school day(s) counted in this range · period <b>'+esc(term)+' · '+esc(session)+'</b>. '
+      +'Present + late days count as attendance; the column lands on every subject row of the sheet.</p>'
+      +'<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Learner</th><th>Admission</th><th>On the sheet now</th><th>Will become</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+      +(subj.warning?'<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f">Per-subject attendance could not be previewed: '+esc(subj.warning)+'</div>':'')
+      +((subj.preview||[]).length
+        ? '<h4 style="margin:14px 0 4px">Attendance in each subject\'s own column</h4>'
+          + '<p style="font-size:.82rem;color:#475569;margin:0 0 6px">'+Number(subj.subjects||0)+' subject(s) in this class. Where a subject has an <b>Attendance</b> column of its own, the percentage is scaled to that column\'s max and written there — and the same figure is stored per subject so the sheet can show it. Nothing is written until you confirm.</p>'
+          + '<div class="table-wrap" style="max-height:220px;overflow:auto"><table><thead><tr><th>Learner</th><th>Subject</th><th>Attended</th><th>Score</th><th>Column</th></tr></thead><tbody>'+subjRows+'</tbody></table></div>'
+          + ((subj.preview||[]).length>60?'<p style="font-size:.78rem;color:#64748b">Showing the first 60 of '+ (subj.preview||[]).length +'.</p>':'')
+        : '<p style="font-size:.82rem;color:#64748b;margin-top:8px">No subject in this class has its own <b>Attendance</b> column yet — the card-level figure will still land on every subject row. Add an Attendance column on the report-card page to give each subject its own mark.</p>')
+      +(regError?'<div class="notice notice-error" style="margin-top:8px">'+esc(regError)+'</div>':''),
+      '<button class="btn btn-outline" onclick="closeModal();AT.pushCancel()">Cancel</button>'
+      +' <button class="btn btn-primary" onclick="AT.pushConfirm()">'+(overwrite?'⚠ Overwrite '+overwrite+' and push':'Push '+fresh+' figure(s)')+'</button>');
+  },
+  pushCancel(){ this._pushJob=null; toast('Nothing was written. The report sheets are untouched.','info',6000); },
+
+  async pushConfirm(){
+    const job=this._pushJob; this._pushJob=null;
+    if(!job){toast('That preview has expired — press Push again.','warning',6000);return;}
+    const {cls,term,session,start,end}=job;
+    try{ if(window.closeModal) closeModal(); }catch(_){}
     const r=await sb.rpc('sc_push_attendance_to_reports',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end});
     if(r.error){toast(/could not find|does not exist|schema cache/i.test(r.error.message||'')?'Run database/complete-schema.sql once, then push again.':r.error.message,'danger',9000);return;}
     const d=r.data||{};
     if(d.ok===false){toast(d.error||'Push failed.','danger',8000);return;}
-    closeModal();
     if(window.SCTerm) SCTerm.remember(term,session);
+
+    /* the per-SUBJECT pass: same register, each subject's own Attendance column */
+    let subjRes={ok:false};
+    try{
+      const sr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:false});
+      if(sr&&!sr.error&&sr.data) subjRes=sr.data;
+      else if(sr&&sr.error) subjRes={ok:false,error:sr.error.message||String(sr.error)};
+    }catch(e){ subjRes={ok:false,error:String(e.message||e)}; }
+
     /* READ IT BACK — the same question the report card asks */
     let verified=0, missing=[], rows=[];
     try{
       const back=await sb.from('report_cards')
         .select('student_id,student_id_ref,student_name,class,term,session,attendance_present,attendance_total')
         .limit(2000);
-      const list=(back.data||[]).filter(x=>window.SCTerm?SCTerm.periodEq(x,{term,session}):true);
+      const list=(back.data||[]).filter(x=>window.SCTerm?(SCTerm.classEq(x.class,cls)&&SCTerm.periodEq(x,{term,session})):true);
       (this.students||[]).forEach(st=>{
         const hit=list.find(x=>(st.id&&String(x.student_id||'')===String(st.id))
           ||(st.admission_no&&String(x.student_id_ref||'').trim().toLowerCase()===String(st.admission_no).trim().toLowerCase())
@@ -628,11 +745,27 @@ const AT={
         else missing.push({student_name:st.full_name,student_id_ref:st.admission_no});
       });
     }catch(_){}
+
+    /* REBUILD the published sheet, so the report card cannot print the old figure */
+    let rebuilt=null;
+    if(window.SCPush&&SCPush.rebuildSheets){
+      try{ rebuilt=await SCPush.rebuildSheets({sb:sb,rows:[{class:cls,term:term,session:session}]}); }catch(e){ rebuilt={error:String(e.message||e)}; }
+    }
+
     if(window.App&&App.logActivity)App.logActivity('push-attendance','report_cards',cls);
     if(window.SCPush){
       SCPush.show({title:'🚀 Attendance → report sheets',written:Number(d.students||0),verified:verified,missing:missing,rows:rows,
-        extra:'<div class="notice" style="margin:6px 0"><b>'+Number(d.school_days||0)+' school day(s)</b> counted between '+esc(start)+' and '+esc(end)+' · period <b>'+esc(term)+' · '+esc(session)+'</b>.</div>',
-        note:missing.length?'The learners listed as “not found” have no report_cards row for this period yet — press Build on the report-card page for this class, then push again. Nothing was lost; the register is untouched.':'Every learner on this class list now carries a confirmed attendance figure on the ' + term + ' sheet.',
+        extra:'<div class="notice" style="margin:6px 0"><b>'+Number(d.school_days||0)+' school day(s)</b> counted between '+esc(start)+' and '+esc(end)+' · period <b>'+esc(term)+' · '+esc(session)+'</b>.</div>'
+          +(subjRes.ok
+              ? '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Per subject:</b> '
+                + Number(subjRes.subjects||0) +' subject(s) × '+ Number(subjRes.students||0) +' learner(s) = '
+                + Number(subjRes.rows||0) +' per-subject figure(s) stored; <b>'+ Number(subjRes.marks_written||0) +'</b> written into '
+                + Number(subjRes.scored_columns||0) +' Attendance column(s).</div>'
+              : '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f">The card-level figure is saved, but the per-subject pass did not run: '
+                + esc(subjRes.error||'no subject columns for this class') + '. Each subject row will show the card figure.</div>')
+          +(rebuilt&&rebuilt.rebuilt!=null?'<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Report sheets rebuilt: '+esc(rebuilt.rebuilt)+'.</b> Open Report Cards and the figure is printed on every subject row — no Build press needed.</div>'
+            :(rebuilt&&rebuilt.error?'<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f">The figure is saved; the sheet rebuild was refused: '+esc(rebuilt.error)+'. Open Report Cards and press <i>Load / Build</i>.</div>':'')),
+        note:missing.length?'The learners listed as “not found” have no report_cards row for this period yet — press Build on the report-card page for this class, then push again. Nothing was lost; the count is on record.':'',
         openHref:'report-cards.html',openLabel:'Report Cards'});
     }else{
       toast('🚀 Attendance pushed · '+verified+' of '+(this.students||[]).length+' learner(s) confirmed on the sheet.','success',9000);
@@ -813,7 +946,7 @@ const AT={
     toast('Attendance saved for '+rows.length+' student(s)','success'); 
   }
 }; 
-document.addEventListener('DOMContentLoaded',()=>{ AT.init(); if(window.Super&&Super.scanner) Super.scanner.attach(function(raw){ if(AT.students&&AT.students.length) AT.markScanned(raw); }); });
+document.addEventListener('DOMContentLoaded',()=>{ AT.init(); try{ if(window.AttFill) AttFill.mount('at-attendance-gap',{classSelect:'at-class'}); }catch(_){} if(window.Super&&Super.scanner) Super.scanner.attach(function(raw){ if(AT.students&&AT.students.length) AT.markScanned(raw); }); });
 // v12 FIX: removed the duplicate immediate AT.init() call that raced with the
 // DOMContentLoaded handler (double-init duplicated parent/student history loads).
 

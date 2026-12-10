@@ -1808,30 +1808,51 @@ window.CBTUI = {
     // V12.35 robust: push ONLY this particular CBT with detailed progress report (no typing prompt)
     if(!window.ReportEngine){ toast('Report engine not loaded','warning'); return; }
     if(!sb){ toast('Database not configured','warning'); return; }
-    // Pre-check via new RPC for detailed progress (optional, fallback to direct push)
-    let exam=null, colInfo=null;
+    /* V12.91 (item 5) — THE PRE-FLIGHT CHECK WAS THE BUG.
+       This used to call `cbt_push_exam_to_reports`, an entry point that only
+       accepts `subject='*'`. For a normal subject paper it refused with
+       "column not found" (so tutors could not push at all), and for a
+       multi-subject paper it counted every result once, so the panel promised
+       a single column and the marks then went wherever the legacy RPC felt.
+       The preview below resolves the destinations the CURRENT pipeline will
+       actually use — one per subject for a multi-subject paper — and reads
+       result counts, so what the tutor is told is what will happen. */
+    let exam=null, colInfo=null, destList=[];
     try{
       const er=await sb.from('cbt_exams').select('id,code,title,subject,class,term,session,report_column,max_score').eq('id',examId).maybeSingle();
-      if(er.error||!er.data) throw new Error(er.error?.message||'Exam not found');
+      if(er.error||!er.data) throw new Error((er.error&&er.error.message)||'Exam not found');
       exam=er.data;
-      // Try new RPC for pre-flight check (shows column, results count)
-      const chk=await sb.rpc('cbt_push_exam_to_reports',{p_exam_id:examId, p_column: exam.report_column||null});
-      if(chk.data && chk.data.ok===false){
-        // Show error in modal, not just toast, so teacher sees why push failed
-        openModal('⚠️ Cannot push — '+esc(exam.code||''), '<div class="notice notice-error"><b>'+esc(chk.data.error||'Push blocked')+'</b><br>'+esc(chk.data.message||'Check report column exists.')+'</div><p>Fix: Create report column "'+esc(chk.data.message?.match(/"(.*)"/)?.[1]||exam.report_column||'CBT / Online Exam')+'" in Report Cards for '+esc(exam.class||'')+' / '+esc(exam.term||'')+' / '+esc(exam.session||'')+'</p>', '<button class="btn btn-outline" onclick="closeModal()">Close</button><a class="btn btn-primary" href="report-cards.html">Open Report Cards</a>');
-        return;
-      }
-      colInfo=chk.data;
+      const rr=await sb.from('cbt_results').select('student_name,subject_scores').eq('exam_id',examId).limit(5000);
+      const results=(rr&&rr.data)||[];
+      const perSubject={};
+      results.forEach(r=>{
+        const subs=(r.subject_scores&&typeof r.subject_scores==='object')?Object.keys(r.subject_scores):[];
+        if(subs.length) subs.forEach(k=>{ perSubject[k]=(perSubject[k]||0)+1; });
+        else perSubject['__single__']=(perSubject['__single__']||0)+1;
+      });
+      const names=Object.keys(perSubject).filter(k=>k!=='__single__');
+      const multi=names.length>1||/multi-subject/i.test(String(exam.subject||''));
+      destList = multi
+        ? (names.length?names:[String(exam.subject||'').replace(/^multi-subject\s*\(?|\)?$/gi,'').split(/[+,]/).map(x=>x.trim()).filter(Boolean)].flat()
+            .map(s=>({subject:s,column:exam.report_column||'CBT / Online Exam',max:Number(exam.max_score)||null})))
+        : [{subject:exam.subject||'',column:exam.report_column||'CBT / Online Exam',max:Number(exam.max_score)||null}];
+      colInfo={column:exam.report_column||'CBT / Online Exam',max_mark:Number(exam.max_score)||0,results:results.length,multi,destinations:destList};
     }catch(e){
       // Fallback: still try push, ReportEngine will handle missing column via ensureCBTDestination
       console.warn('Pre-check failed, continuing:', e.message||e);
     }
     // Show progress modal
-    openModal('🚀 Pushing '+esc(exam?.code||examId)+' — '+esc(exam?.title||'')+'', '<div style="text-align:center;padding:20px"><span class="pulse">Preparing to push verified scores…</span><br><small>Destination: '+(colInfo?esc(colInfo.column||exam.report_column||'CBT / Online Exam')+' (max '+Number(colInfo.max_mark||exam.max_score||10)+') · '+Number(colInfo.results||'?')+' result(s)':'Checking…')+'</small></div>', '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>');
+    openModal('🚀 Pushing '+esc(exam?.code||examId)+' — '+esc(exam?.title||'')+'', '<div style="text-align:center;padding:20px"><span class="pulse">Preparing to push verified scores…</span><br><small>Destination: '+(colInfo?(colInfo.multi
+      ? esc(colInfo.column)+' — one mark per subject ('+esc((colInfo.destinations||[]).map(d=>d.subject).filter(Boolean).join(', '))+')'
+      : esc(colInfo.column||exam.report_column||'CBT / Online Exam')+' (max '+Number(colInfo.max_mark||exam.max_score||10)+')')
+      +' · '+Number(colInfo.results||0)+' result(s)':'Checking…')+'</small></div>', '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>');
     try{
       await ReportEngine.pushCBTToResults(examId);
       // ReportEngine.pushCBTToResults shows its own toast; we also update modal with success details
-      const successMsg = '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>✅ Push complete for '+esc(exam.code||'')+' — '+esc(exam.title||'')+'</b><br>'+(colInfo?'Pushed '+Number(colInfo.results||0)+' result(s) for '+esc(exam.subject||'')+' to column <b>'+esc(colInfo.column||'')+'</b> (max '+Number(colInfo.max_mark||0)+')':'Scores pushed to report card')+'<br><small>Re-pushing updates existing rows (report_scores_uq), not duplicates. Check Report Cards → Generate.</small></div><p style="text-align:center"><a class="btn btn-primary" href="report-cards.html">Open Report Cards</a> <button class="btn btn-outline" onclick="closeModal()">Close</button></p>';
+      const successMsg = '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>✅ Push complete for '+esc(exam.code||'')+' — '+esc(exam.title||'')+'</b><br>'+(colInfo?(colInfo.multi
+          ? 'Pushed '+Number(colInfo.results||0)+' result(s), split per subject into <b>'+esc(colInfo.column||'CBT')+'</b>: '+esc((colInfo.destinations||[]).map(d=>d.subject).filter(Boolean).join(', '))
+          : 'Pushed '+Number(colInfo.results||0)+' result(s) for '+esc(exam.subject||'')+' to column <b>'+esc(colInfo.column||'')+'</b> (max '+Number(colInfo.max_mark||0)+')')
+        :'Scores pushed to report card')+'<br><small>Re-pushing updates existing rows (report_scores_uq), not duplicates. Check Report Cards → Generate.</small></div><p style="text-align:center"><a class="btn btn-primary" href="report-cards.html">Open Report Cards</a> <button class="btn btn-outline" onclick="closeModal()">Close</button></p>';
       // If modal still open (push didn't close it), update it; else show new
       const body=document.getElementById('modal-body');
       if(body && body.innerHTML.includes('Preparing to push')){
