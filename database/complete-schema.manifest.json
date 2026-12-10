@@ -1,22 +1,23 @@
 {
  "_meta": {
-  "built_bytes": 998853,
-  "built_from_bytes": 1534097,
+  "built_bytes": 999453,
+  "built_from_bytes": 1585987,
   "removed": {
-   "banner-rule": 433,
-   "banner-trimmed": 113,
+   "banner-rule": 435,
+   "banner-trimmed": 116,
    "blank-squeezed": 1,
-   "body-comment-bytes": 1561,
+   "block-comment-bytes": 16826,
+   "body-comment-bytes": 1300,
    "comment-fitted": 277,
-   "covered-grant": 32,
+   "covered-grant": 34,
    "covered-revoke": 17,
-   "deindented": 36295,
+   "deindented": 32974,
    "duplicate-enable-rls": 28,
    "duplicate-grant": 10,
    "duplicate-install-marker": 28,
-   "inline-prose-shortened": 149,
+   "inline-prose-shortened": 152,
    "notify-moved-last": 1,
-   "outer-comment-bytes": 10340,
+   "outer-comment-bytes": 10478,
    "progress-select": 166,
    "redundant-add-column": 153,
    "redundant-drop-index": 15,
@@ -24,9 +25,9 @@
    "reload-signal": 199,
    "repeated-statement": 16,
    "rule-lines-shortened": 1,
-   "superseded-function": 22,
+   "superseded-function": 23,
    "superseded-function-body": 11,
-   "superseded-index": 29,
+   "superseded-index": 30,
    "superseded-policy": 74,
    "superseded-table": 21,
    "superseded-trigger": 3,
@@ -295,6 +296,7 @@
   "column public.report_cards.subjects_sat",
   "column public.report_cards.tie_group",
   "column public.report_cards.total",
+  "column public.report_cards.updated_at",
   "column public.report_comments.applied_percent",
   "column public.report_comments.comment_band_id",
   "column public.report_comments.comment_locked",
@@ -444,6 +446,18 @@
   "column public.student_clock.school_id",
   "column public.student_clock.student_id",
   "column public.student_diary.student_id",
+  "column public.student_term_metrics.bmi",
+  "column public.student_term_metrics.bmi_status",
+  "column public.student_term_metrics.growth_flag",
+  "column public.student_term_metrics.height_entered",
+  "column public.student_term_metrics.height_unit",
+  "column public.student_term_metrics.measured_by_name",
+  "column public.student_term_metrics.measured_by_role",
+  "column public.student_term_metrics.next_review_on",
+  "column public.student_term_metrics.source",
+  "column public.student_term_metrics.vitals",
+  "column public.student_term_metrics.weight_entered",
+  "column public.student_term_metrics.weight_unit",
   "column public.students.admission_no",
   "column public.students.admission_year",
   "column public.students.arm",
@@ -747,6 +761,9 @@
   "sc_cbt_duration_sync": [
    ""
   ],
+  "sc_cbt_entry_close": [
+   "p_start timestamptz, p_close timestamptz, p_min int, p_dur int"
+  ],
   "sc_cbt_flagged_summary": [
    "p_exam_id uuid"
   ],
@@ -779,6 +796,9 @@
   ],
   "sc_cbt_push_clean": [
    "p_exam_id uuid, p_destination text default null"
+  ],
+  "sc_cbt_push_columns_v3": [
+   "p_exam_id uuid, p_destination text default null, p_create_missing boolean default true, p_max_mark numeric default null, p_verified_only boolean default true, p_attempt_policy text default 'best'"
   ],
   "sc_cbt_question_type": [
    "p_question jsonb"
@@ -994,6 +1014,9 @@
   "sc_heartbeat_health": [
    ""
   ],
+  "sc_height_to_cm": [
+   "p numeric, u text"
+  ],
   "sc_installed_packs": [
    ""
   ],
@@ -1057,6 +1080,21 @@
   "sc_message_unread": [
    ""
   ],
+  "sc_metrics_bmi": [
+   "p_h numeric, p_w numeric"
+  ],
+  "sc_metrics_history": [
+   "p_student_id uuid default null, p_ref text default ''"
+  ],
+  "sc_metrics_list": [
+   "p_class text default '', p_term text default '', p_session text default ''"
+  ],
+  "sc_metrics_save": [
+   "p_rows jsonb"
+  ],
+  "sc_metrics_screen": [
+   "p_h numeric, p_w numeric, p_age numeric"
+  ],
   "sc_midterm_rank": [
    "p_class text, p_term text, p_session text"
   ],
@@ -1090,6 +1128,9 @@
   ],
   "sc_payroll_posts_loan": [
    ""
+  ],
+  "sc_period_norm": [
+   "p text"
   ],
   "sc_photo_sync_status": [
    ""
@@ -1148,11 +1189,15 @@
   "sc_purposes": [
    ""
   ],
+  "sc_push_attendance_per_subject": [
+   "p_class text, p_term text, p_session text, p_start date, p_end date, p_dry_run boolean default false"
+  ],
   "sc_push_attendance_to_reports": [
    "p_class text, p_term text, p_session text, p_start date, p_end date"
   ],
   "sc_push_cbt_to_results": [
-   "p_exam_id uuid, p_column text default 'exam', p_term text default '', p_session text default ''"
+   "p_exam_id uuid, p_column text default 'exam', p_term text default '', p_session text default ''",
+   "p_exam_id uuid,p_column text default 'exam',p_term text default '',p_session text default ''"
   ],
   "sc_push_punctuality_to_report": [
    "p_column_id uuid, p_term text, p_session text, p_class text default '', p_start date default null, p_end date default null, p_subject text default 'PUNCTUALITY'"
@@ -1171,6 +1216,9 @@
   ],
   "sc_report_explain": [
    "p_student_ref text, p_class text, p_term text, p_session text, p_kind text default 'midterm'"
+  ],
+  "sc_report_field_audit": [
+   "p_class text default '', p_term text default '', p_session text default ''"
   ],
   "sc_report_grade": [
    "p_pct numeric"
@@ -1265,6 +1313,9 @@
   "sc_student_type": [
    "p_student uuid, p_term text default null, p_session text default null"
   ],
+  "sc_subject_attendance": [
+   "p_class text, p_term text, p_session text"
+  ],
   "sc_sweep_report_ghosts": [
    "p_class text default '', p_term text default '', p_session text default ''"
   ],
@@ -1321,6 +1372,9 @@
   ],
   "sc_trg_report_score_upsert": [
    ""
+  ],
+  "sc_weight_to_kg": [
+   "p numeric, u text"
   ],
   "storage_health": [
    ""
@@ -1392,6 +1446,9 @@
   "public.idx_report_scores_over_max",
   "public.idx_results_hist",
   "public.ix_exam_tt_class",
+  "public.ix_fk_report_subject_attendance_column_id",
+  "public.ix_fk_report_subject_attendance_student_id",
+  "public.ix_fk_report_subject_attendance_updated_by",
   "public.messages_created_idx",
   "public.messages_from_to_idx",
   "public.messages_pair_idx",
@@ -1415,6 +1472,7 @@
   "public.report_scores_lookup_idx_v7",
   "public.report_scores_one_row_per_mark",
   "public.report_scores_push_join_idx_v12_70",
+  "public.report_subject_attendance_lookup",
   "public.results_assessment_uidx",
   "public.role_status_log_person_idx_v7",
   "public.role_status_log_school_idx",
@@ -1435,6 +1493,8 @@
   "public.student_clock_school_idx",
   "public.student_clock_student_idx",
   "public.student_term_metrics_lookup_idx",
+  "public.student_term_metrics_period_idx",
+  "public.student_term_metrics_period_uq",
   "public.students_admission_no_uq_v7",
   "public.students_user_id_idx",
   "public.students_user_id_idx_v7"
@@ -1673,6 +1733,8 @@
   "public.report_scores.v7_report_scores_insert",
   "public.report_scores.v7_report_scores_read",
   "public.report_scores.v7_report_scores_update",
+  "public.report_subject_attendance.report_subject_attendance_read",
+  "public.report_subject_attendance.report_subject_attendance_staff",
   "public.reports.rep_all",
   "public.reports.rep_delete_v12",
   "public.reports.rep_insert_v12",
@@ -1746,6 +1808,7 @@
   "public.student_diary.v7_diary_write",
   "public.student_term_metrics.metrics_family_read",
   "public.student_term_metrics.metrics_staff_all",
+  "public.student_term_metrics.metrics_staff_write",
   "public.student_term_metrics.metrics_teacher_write",
   "public.students.read_students",
   "public.students.write_students",
@@ -1870,6 +1933,7 @@
   "report_comment_bands": [],
   "report_comments": [],
   "report_scores": [],
+  "report_subject_attendance": [],
   "reports": [],
   "results": [],
   "role_status_log": [],
