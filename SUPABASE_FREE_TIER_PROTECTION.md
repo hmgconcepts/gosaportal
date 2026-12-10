@@ -485,3 +485,50 @@ week) heals itself within a day. Layer 9 is now built into the workflow file
 itself, so GitHub's 60-day freeze is permanently off the table. The odds of
 all of these failing in the same week are effectively zero — and if they did,
 Layer 10 un-pauses the project the next morning without any human involved.
+
+---
+
+# Part 2 — The other free-tier wall: **Disk IO Budget** and **Auth rate limits**
+
+A paused project is the free tier's *slow* failure (7 days). There are two *fast* ones,
+and V12.82 exists because a school hit both of them in one evening:
+
+| Alarm | What Supabase says | What the school sees |
+|---|---|---|
+| **Disk IO budget exhausted** | *"Your project is running out of Disk IO Budget."* Supabase: the instance reverts to baseline disk throughput, CPU rises on IO wait, and **daily backups and autovacuum can be disrupted** | **everything** slows at once — pages, saves, sign-ins; some requests time out, and a timeout looks identical to a failure |
+| **Auth rate limit (HTTP 429)** | Nothing is emailed; the API just answers `429 Too many requests` | some students **cannot log in**, and some are **signed out mid-paper** (a failed token refresh was treated as a dead session) |
+
+**Why home prep exams and not in-school terminal exams**, with more students at school:
+Supabase Auth limits are **per IP address** — 30 sign-ins and 150 token refreshes per
+5 minutes, by default. In school, the class sits behind the school's own connection. On
+mobile data, a Nigerian carrier puts **thousands of subscribers behind one address**
+(CGNAT), so the school's students are sharing that budget with everyone on the mast.
+The same 60 students trip a limit at home that they never touch at school.
+
+Read **[EXAM-WEEK-LOAD-PLAYBOOK.md](EXAM-WEEK-LOAD-PLAYBOOK.md)** for the five-minute
+dashboard checklist (raise the two auth limits first), the exam-morning routine, and
+the table of signals that tell you whether it worked.
+
+## What V12.82 changed in the app (nothing to configure)
+
+* the bell, the message badge and the licence verdict are **one call every 2 minutes**
+  (`sc_poll_bundle`), not three calls — including a 50-row select and an auth `/user`
+  round trip — every 30 seconds per open tab;
+* the licence check is once every **30 minutes**, not every 15 and not on every tab focus;
+* the session is read **locally**; a failed refresh no longer signs anybody out;
+* a 429 at sign-in is retried and reported as *"the network is busy"*;
+* a submission that cannot be sent is **queued on the device** and sent automatically
+  when the connection returns — and only deleted from the device once the database has it;
+* **Platform Health → Load & Disk IO** shows which table is being written most and which
+  is being read without an index (`sc_io_report`), and prunes the tables that only grow
+  (`sc_prune_noise`).
+
+## The three rules that keep the free tier healthy
+
+1. **One request per screen, not per row, and never on a 30-second timer.** If a new
+   feature needs to know something periodically, it registers with `SCNet.poll(name, fn, ms)`
+   in `assets/js/net-resilience.js` — never its own `setInterval`.
+2. **Index what you filter by.** A table read by a full scan spends the IO budget on
+   every page load; the same query with an index spends almost nothing.
+3. **Never let a table grow without a window.** Notifications and login audits are pruned
+   from the portal (`sc_prune_noise`, default 120 days, minimum 30).

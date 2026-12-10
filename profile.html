@@ -257,8 +257,27 @@
     $('photo-url').value = profile.photo_url || '';
     $('photo-pill').style.display = profile.photo_url && /drive\.google\.com/i.test(profile.photo_url) ? '' : 'none';
     updatePhotoPreview();
+    /* V12.91 (item 2) — EVERY ADMINISTRATOR CAN SIGN, NOT ONLY A TEACHER.
+       The card was shown for role 'staff' or 'teacher'. A bursar (admin),
+       head teacher (admin), registrar (admin), dean, principal or any custom
+       admin role therefore never saw a signature box on their own profile —
+       the feature existed and was unreachable. It is now shown to anyone who
+       TEACHES and to every administrative role the deployment knows about
+       (App.isAdminRole covers the built-in and custom admin roles, so a
+       school's own role names work too). */
     const sigCard=$('teacher-signature-card');
-    if(sigCard) sigCard.style.display=['staff','teacher'].includes(role)?'':'none';
+    const isAdminRole = !!(window.App && App.isAdminRole && App.isAdminRole(role));
+    const teaches = ['staff','teacher','tutor','class teacher','form teacher','head teacher'].includes(role)
+      || !!(profile.class_teacher || profile.is_class_teacher);
+    if(sigCard){
+      sigCard.style.display = (teaches || isAdminRole) ? '' : 'none';
+      const heading = sigCard.querySelector('.section-title');
+      if(heading) heading.textContent = isAdminRole && !teaches ? '✍️ My official signature' : '✍️ My teacher signature';
+      const help = sigCard.querySelector('.help');
+      if(help && isAdminRole && !teaches){
+        help.innerHTML = 'Your signature is attached to the reports, letters and certificates this school issues under your name. Paste a transparent PNG/JPG or a Google Drive share link, or draw it below. Only <b>your own</b> profile signature can be changed here — every admin, head teacher and tutor can do the same on their own profile.';
+      }
+    }
     const sigInput=$('teacher-signature-url');if(sigInput)sigInput.value=profile.signature_url||'';
     updateSignaturePreview();
 

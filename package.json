@@ -1,0 +1,24 @@
+{
+  "name": "school-connect-generator-v5-tests",
+  "private": true,
+  "version": "5.8.0",
+  "description": "Development-only verification dependencies for School Connect generator outputs",
+  "scripts": {
+    "verify": "bash verify.sh",
+    "test:cbt": "node tools/test-cbt-scoring.js && node tools/test-cbt-sql-engine.mjs",
+    "test:reports": "node tools/test-report-output.js && node tools/test-report-bulk.js",
+    "test:timetable": "node tools/test-timetable-sql-engine.mjs",
+    "test:demo-seed": "node tools/test-demo-seed-sql.mjs && python3 tools/audit-demo-coverage.py",
+    "test:security": "node tools/test-teacher-scope-sql.mjs",
+    "test:portability": "node tools/test-data-portability.js",
+    "test:builds": "node tools/test-generator-build.js"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.16",
+    "jsdom": "^26.1.0",
+    "jszip": "3.10.1"
+  },
+  "dependencies": {
+    "playwright-core": "^1.65.1"
+  }
+}
