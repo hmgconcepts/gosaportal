@@ -1,0 +1,2126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>/* School Connect V12.23 pre-paint theme — robust like Fleet Console + Adewale — runs synchronously before CSS to avoid FOUC */(function(){try{var m=null;try{m=localStorage.getItem('sc-theme');}catch(e){}if(!m){try{m=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}catch(e){m='light';}}m=(m==='dark'?'dark':'light');document.documentElement.setAttribute('data-theme',m);document.documentElement.dataset.theme=m;try{var c=JSON.parse(localStorage.getItem('sc-theme-colors')||'null');if(c&&c.primary){var r=document.documentElement.style;r.setProperty('--primary',c.primary);r.setProperty('--sc-primary',c.primary);if(c.accent){r.setProperty('--accent',c.accent);r.setProperty('--sc-accent',c.accent);r.setProperty('--gradient','linear-gradient(135deg,'+c.primary+' 0%,'+c.accent+' 100%)');}}}catch(e){}}catch(e){}})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Fees &amp; Payments • School Connect Demo School</title>
+<meta name="description" content="School Connect Demo School — Fees &amp; Payments. Comprehensive school management platform.">
+<meta name="keywords" content="School Connect Demo School, school management, SCD, HMG Concepts">
+<meta name="theme-color" content="#0506ae">
+<link rel="icon" type="image/png" href="assets/img/logo-512.jpg">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="assets/img/logo-512.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+<meta property="og:title" content="Fees &amp; Payments • School Connect Demo School">
+<meta property="og:description" content="School Connect Demo School — Free school management by HMG Concepts">
+<meta property="og:image" content="assets/img/logo-512.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+/* === Critical app-shell CSS (inlined as a safety net) ===
+   Final UI/UX repair: stable, professional navigation for every layout.
+   Prevents scattered icons/labels, fixes unsupported layout IDs, and keeps
+   large module lists readable on desktop and mobile. */
+:root{--primary:#0506ae;--primary-dark:#0506ae;--primary-light:#964eec;--accent:#964eec;--gradient:linear-gradient(135deg,#0506ae,#964eec);--gradient-dark:linear-gradient(135deg,#0506ae,#964eec);--font:'Plus Jakarta Sans',system-ui,sans-serif;--sc-primary:#0506ae;--sc-accent:#964eec}
+body{font-family:var(--font)!important;background:#f8fafc}
+.app-layout{display:flex;min-height:100vh;background:#f8fafc;color:#0f172a}
+.app-sidebar{width:286px;flex-shrink:0;background:rgba(255,255,255,.98);border-right:1px solid #e2e8f0;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;overflow:hidden;z-index:40;box-shadow:0 10px 25px rgba(15,23,42,.04)}
+.app-brand{display:flex;align-items:center;gap:12px;padding:18px 16px;border-bottom:1px solid #e2e8f0;min-height:78px}
+.app-brand img{width:44px;height:44px;border-radius:12px;object-fit:contain;flex-shrink:0;background:#f8fafc;border:1px solid #e2e8f0}
+.app-brand strong{display:block;font-size:.98rem;font-weight:900;color:#0f172a;line-height:1.2;max-width:190px;white-space:normal}
+.app-nav{display:flex;flex-direction:column;gap:4px;padding:12px 10px 18px;flex:1;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+.app-nav a{display:grid;grid-template-columns:32px minmax(0,1fr);align-items:center;gap:10px;min-height:42px;padding:8px 10px;border-radius:12px;color:#475569;text-decoration:none;font-size:.875rem;font-weight:700;line-height:1.2;white-space:normal;word-break:normal;transition:background .18s ease,color .18s ease,transform .18s ease}
+.app-nav a:hover{background:#f1f5f9;color:var(--primary);transform:translateX(2px)}
+.app-nav a.active{background:var(--gradient);color:#fff;box-shadow:0 8px 20px rgba(79,70,229,.22)}
+body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!important}.app-nav a[style*="display: none"]{display:none!important}
+.app-nav a.nav-locked{opacity:.62}.app-nav a.nav-locked .app-nav-icon{filter:grayscale(.35)}.app-nav a.nav-locked::after{content:'🔒';font-size:.72rem;opacity:.65;justify-self:end}.app-nav a.nav-locked.active{opacity:1}
+.app-nav-icon{width:32px;height:32px;min-width:32px;display:inline-flex;align-items:center;justify-content:center;font-size:1.05rem;line-height:1;border-radius:10px;background:rgba(79,70,229,.09);color:var(--primary);flex-shrink:0;overflow:hidden}
+.app-nav a.active .app-nav-icon{background:rgba(255,255,255,.22);color:#fff}
+.app-nav a span:last-child{overflow:hidden;text-overflow:ellipsis;display:block}
+.app-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.app-topbar{display:flex;align-items:center;gap:14px;padding:13px 22px;background:rgba(255,255,255,.96);backdrop-filter:blur(10px);border-bottom:1px solid #e2e8f0;position:sticky;top:0;z-index:30;box-shadow:0 4px 18px rgba(15,23,42,.035)}
+.app-page-title{font-size:1.2rem;font-weight:900;color:#0f172a;margin:0;letter-spacing:-.01em}
+.app-content{padding:24px;flex:1;max-width:1400px;width:100%;margin:0 auto}
+.card{border-radius:18px!important;border:1px solid #e2e8f0!important;box-shadow:0 8px 24px rgba(15,23,42,.06)!important}
+.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin-bottom:18px}.stat-card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:18px;box-shadow:0 6px 18px rgba(15,23,42,.05)}.stat-value{font-size:1.8rem;font-weight:900;color:var(--primary)}.stat-label{font-size:.78rem;text-transform:uppercase;letter-spacing:.08em;color:#64748b;font-weight:800}
+/* Stable variants for all builder layout choices. Unsupported visual ideas are
+   expressed as professional variations, not broken experimental layouts. */
+.app-layout.topnav,.app-layout.cardhub,.app-layout.mega-menu,.app-layout.tabbed,.app-layout.dashboard-pro{flex-direction:column}
+.app-layout.topnav .app-sidebar,.app-layout.cardhub .app-sidebar,.app-layout.mega-menu .app-sidebar,.app-layout.tabbed .app-sidebar,.app-layout.dashboard-pro .app-sidebar{width:100%;height:auto;max-height:210px;position:sticky;top:0;flex-direction:row;align-items:stretch;overflow:hidden;border-right:none;border-bottom:1px solid #e2e8f0}
+.app-layout.topnav .app-brand,.app-layout.cardhub .app-brand,.app-layout.mega-menu .app-brand,.app-layout.tabbed .app-brand,.app-layout.dashboard-pro .app-brand{width:260px;min-width:260px;border-bottom:none;border-right:1px solid #e2e8f0}
+.app-layout.topnav .app-nav,.app-layout.cardhub .app-nav,.app-layout.mega-menu .app-nav,.app-layout.tabbed .app-nav,.app-layout.dashboard-pro .app-nav{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(116px,150px);overflow-x:auto;overflow-y:hidden;padding:10px;align-items:center}
+.app-layout.topnav .app-nav a,.app-layout.cardhub .app-nav a,.app-layout.mega-menu .app-nav a,.app-layout.tabbed .app-nav a,.app-layout.dashboard-pro .app-nav a{grid-template-columns:1fr;text-align:center;justify-items:center;gap:4px;min-height:68px;padding:8px 10px;font-size:.75rem}
+.app-layout.topnav .app-nav-icon,.app-layout.cardhub .app-nav-icon,.app-layout.mega-menu .app-nav-icon,.app-layout.tabbed .app-nav-icon,.app-layout.dashboard-pro .app-nav-icon{margin:auto}
+.app-layout.compact .app-sidebar,.app-layout.dock .app-sidebar{width:224px}.app-layout.compact .app-nav a,.app-layout.dock .app-nav a{font-size:.8rem;grid-template-columns:28px minmax(0,1fr)}.app-layout.compact .app-nav-icon,.app-layout.dock .app-nav-icon{width:28px;height:28px;min-width:28px}
+.app-layout.expanded .app-sidebar{width:330px}.app-layout.minimalist .app-sidebar{box-shadow:none}.app-layout.floating .app-sidebar{margin:14px;border-radius:22px;height:calc(100vh - 28px);border:1px solid #e2e8f0}.app-layout.split-view .app-content,.app-layout.grid-master .app-content,.app-layout.masonry .app-content{max-width:1500px}
+@media(max-width:900px){.app-sidebar,.app-layout.floating .app-sidebar{position:fixed!important;left:0;top:0;bottom:0;width:min(86vw,310px)!important;height:100vh!important;margin:0!important;border-radius:0!important;transform:translateX(-100%);transition:transform .25s ease;box-shadow:0 20px 40px rgba(0,0,0,.22);z-index:100}.app-sidebar.open{transform:translateX(0)}.app-layout.topnav .app-sidebar,.app-layout.cardhub .app-sidebar,.app-layout.mega-menu .app-sidebar,.app-layout.tabbed .app-sidebar,.app-layout.dashboard-pro .app-sidebar{flex-direction:column;align-items:stretch}.app-layout.topnav .app-brand,.app-layout.cardhub .app-brand,.app-layout.mega-menu .app-brand,.app-layout.tabbed .app-brand,.app-layout.dashboard-pro .app-brand{width:auto;min-width:0;border-right:none;border-bottom:1px solid #e2e8f0}.app-layout.topnav .app-nav,.app-layout.cardhub .app-nav,.app-layout.mega-menu .app-nav,.app-layout.tabbed .app-nav,.app-layout.dashboard-pro .app-nav{display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden}.app-layout.topnav .app-nav a,.app-layout.cardhub .app-nav a,.app-layout.mega-menu .app-nav a,.app-layout.tabbed .app-nav a,.app-layout.dashboard-pro .app-nav a{display:grid;grid-template-columns:32px minmax(0,1fr);justify-items:stretch;text-align:left;min-height:42px;font-size:.875rem}.app-content{padding:16px}.app-topbar{padding:12px 14px;gap:10px}.app-topbar .mobile-toggle{display:inline-flex;align-items:center;justify-content:center;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:10px;width:40px;height:40px;font-size:1.2rem;cursor:pointer}.user-chip{max-width:150px;overflow:hidden}.user-chip strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+@media(min-width:901px){.app-topbar .mobile-toggle{display:none}}
+</style>
+
+    <meta name="description" content="School Connect Demo School — Fees &amp; Payments. Comprehensive school management platform.">
+    <meta name="keywords" content="School Connect Demo School, school management, SCD, HMG Concepts">
+    <meta name="author" content="HMG Concepts">
+    <meta name="robots" content="index, follow">
+    <link rel="canonical" href="./fees.html">
+    <meta property="og:title" content="Fees &amp; Payments • School Connect Demo School">
+    <meta property="og:description" content="School Connect Demo School — Fees &amp; Payments. Comprehensive school management platform.">
+    <meta property="og:url" content="./fees.html">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="School Connect v5 — School Connect Demo School">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Fees &amp; Payments • School Connect Demo School">
+    <meta name="twitter:description" content="School Connect Demo School — Fees &amp; Payments. Comprehensive school management platform.">
+    <link rel="alternate" href="https://hmgconcepts.pages.dev/" title="HMG Concepts Ecosystem">
+  </head>
+<body data-theme="theme15" data-school="School Connect Demo School" data-font="plusjakarta">
+
+<div id="notif-bell" class="notif-bell" title="Notifications" data-chatbot>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+  <span id="notif-badge" class="notif-badge" style="display:none">0</span>
+  <div id="notif-dropdown" class="notif-dropdown">
+    <div style="padding:16px 20px;border-bottom:1px solid var(--gray-200);display:flex;justify-content:space-between;align-items:center">
+      <strong style="color:var(--dark)">Notifications</strong>
+      <button class="btn btn-sm btn-outline" onclick="Notifications.markAllRead()">Mark all read</button>
+    </div>
+    <div id="notif-list"><div class="toast-msg" style="padding:24px;text-align:center">Loading…</div></div>
+  </div>
+</div>
+
+<div id="pwa-install-banner" class="pwa-install">
+  <div class="pwa-install-header">
+    <img src="assets/img/logo-512.png" alt="" class="pwa-install-icon">
+    <div style="flex:1">
+      <div class="pwa-install-title">📲 Install School Connect</div>
+      <div class="pwa-install-msg">Get push notifications for messages, broadcasts, polls and result slips — even when the app is closed.</div>
+    </div>
+    <button class="modal-close" data-pwa-action="dismiss" title="Dismiss">×</button>
+  </div>
+  <div class="pwa-install-actions">
+    <button class="btn btn-outline btn-sm" data-pwa-action="never">Not now</button>
+    <button class="btn btn-primary btn-sm" data-pwa-action="install">Install App</button>
+  </div>
+</div>
+
+<div id="toast-container" class="toast-container"></div>
+<div id="modal-backdrop" class="modal-backdrop" onclick="if(event.target===this)closeModal()">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <h2 id="modal-title">Modal</h2>
+      <button class="modal-close" onclick="closeModal()">×</button>
+    </div>
+    <div id="modal-body" class="modal-body"></div>
+    <div id="modal-footer" class="modal-footer"></div>
+  </div>
+</div>
+<div class="app-layout sidebar" data-require-role="super_admin admin principal proprietor head_teacher bursar staff teacher parent student">
+  <aside class="app-sidebar" id="app-sidebar">
+      <div class="app-brand">
+        <img src="assets/img/logo-512.png" alt="School Connect Demo School" style="object-fit:contain" onerror="this.onerror=null;this.src='assets/img/logo.png'">
+        <div>
+          <strong>School Connect Demo School</strong>
+          <div style="font-size:0.7rem;color:var(--gray-500)">SCD</div>
+        </div>
+      </div>
+      <nav class="app-nav">
+        <a href="dashboard.html" data-module-id="dashboard" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🏠</span>
+          <span>Dashboard</span>
+        </a><a href="profile.html" data-module-id="profile" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">👤</span>
+          <span>My Profile</span>
+        </a><a href="student-profile.html" data-module-id="student-profile" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent student" class="">
+          <span class="app-nav-icon">👤</span>
+          <span>Student Profile</span>
+        </a><a href="change-password.html" data-module-id="change-password" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🔐</span>
+          <span>Change Password</span>
+        </a><a href="notifications.html" data-module-id="notifications" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🔔</span>
+          <span>Notifications</span>
+        </a><a href="academic_setup.html" data-module-id="academic_setup" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">⚙️</span>
+          <span>Academic Setup</span>
+        </a><a href="students.html" data-module-id="students" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">👨‍🎓</span>
+          <span>Students</span>
+        </a><a href="staff.html" data-module-id="staff" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">👨‍🏫</span>
+          <span>Staff</span>
+        </a><a href="parents.html" data-module-id="parents" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">👨‍👩‍👧</span>
+          <span>Parent–Child</span>
+        </a><a href="classes.html" data-module-id="classes" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📚</span>
+          <span>Classes</span>
+        </a><a href="subjects.html" data-module-id="subjects" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">◦</span>
+          <span>Subjects</span>
+        </a><a href="departments.html" data-module-id="departments" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏢</span>
+          <span>Departments</span>
+        </a><a href="attendance.html" data-module-id="attendance" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📋</span>
+          <span>Attendance</span>
+        </a><a href="timetable.html" data-module-id="timetable" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🗓️</span>
+          <span>Timetable</span>
+        </a><a href="exam-timetable.html" data-module-id="exam_timetable" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🗓️</span>
+          <span>Exam Timetable</span>
+        </a><a href="timetable-generator.html" data-module-id="timetable-generator" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🗓️</span>
+          <span>Auto-Timetable</span>
+        </a><a href="sow.html" data-module-id="sow" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📋</span>
+          <span>Scheme</span>
+        </a><a href="lesson_plans.html" data-module-id="lesson_plans" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🗒️</span>
+          <span>Lesson Plans</span>
+        </a><a href="results.html" data-module-id="results" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📊</span>
+          <span>Results</span>
+        </a><a href="report-cards.html" data-module-id="report-cards" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">◦</span>
+          <span>Report Cards (flexible)</span>
+        </a><a href="affective_traits.html" data-module-id="affective_traits" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">⭐</span>
+          <span>Affective Domain</span>
+        </a><a href="psychomotor_traits.html" data-module-id="psychomotor_traits" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🏃</span>
+          <span>Psychomotor Domain</span>
+        </a><a href="report_comments.html" data-module-id="report_comments" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">💬</span>
+          <span>Report Comments</span>
+        </a><a href="academic-records.html" data-module-id="academic_records" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📄</span>
+          <span>Records</span>
+        </a><a href="transcripts.html" data-module-id="transcripts" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎓</span>
+          <span>Academic Transcripts</span>
+        </a><a href="rubrics.html" data-module-id="rubrics" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📐</span>
+          <span>Grading Rubrics</span>
+        </a><a href="cbt.html" data-module-id="cbt" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">💻</span>
+          <span>CBT</span>
+        </a><a href="cbt-prompts.html" data-module-id="cbt-prompts" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🧩</span>
+          <span>AI Question Prompts</span>
+        </a><a href="cbt-multi.html" data-module-id="cbt-multi" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧪</span>
+          <span>Multi-Subject CBT</span>
+        </a><a href="cbt-exam.html" data-module-id="cbt-exam" data-role-allow="any all public super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🧪</span>
+          <span>Take Exam</span>
+        </a><a href="entrance.html" data-module-id="entrance" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🎯</span>
+          <span>Entrance &amp; Assessments</span>
+        </a><a href="assignments.html" data-module-id="assignments" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📝</span>
+          <span>Assignments</span>
+        </a><a href="digital_library.html" data-module-id="digital_library" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher student" class="">
+          <span class="app-nav-icon">📚</span>
+          <span>Digital Library</span>
+        </a><a href="library.html" data-module-id="library" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📖</span>
+          <span>Library</span>
+        </a><a href="book_request.html" data-module-id="book_request" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📖</span>
+          <span>Book Request</span>
+        </a><a href="eresources.html" data-module-id="eresources" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📁</span>
+          <span>E-Resources</span>
+        </a><a href="lms.html" data-module-id="lms" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎓</span>
+          <span>LMS</span>
+        </a><a href="announcements.html" data-module-id="announcements" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📢</span>
+          <span>Announcements</span>
+        </a><a href="events.html" data-module-id="events" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🎭</span>
+          <span>Events</span>
+        </a><a href="school_calendar.html" data-module-id="school_calendar" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent student" class="">
+          <span class="app-nav-icon">📅</span>
+          <span>Calendar</span>
+        </a><a href="messages.html" data-module-id="messages" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📱</span>
+          <span>Messaging</span>
+        </a><a href="inbox.html" data-module-id="inbox" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">💬</span>
+          <span>Inbox</span>
+        </a><a href="broadcast.html" data-module-id="broadcast" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📨</span>
+          <span>Result Broadcast</span>
+        </a><a href="complaints.html" data-module-id="complaints" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📨</span>
+          <span>Complaints</span>
+        </a><a href="voting.html" data-module-id="voting" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent student" class="">
+          <span class="app-nav-icon">🗳️</span>
+          <span>Voting</span>
+        </a><a href="surveys.html" data-module-id="surveys" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🗒️</span>
+          <span>Surveys</span>
+        </a><a href="gallery.html" data-module-id="gallery" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🖼️</span>
+          <span>Gallery</span>
+        </a><a href="birthdays.html" data-module-id="birthdays" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎂</span>
+          <span>Birthdays</span>
+        </a><a href="fees.html" data-module-id="fees" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent" class="">
+          <span class="app-nav-icon">💰</span>
+          <span>Fees</span>
+        </a><a href="school-fees.html" data-module-id="school_fees" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏷️</span>
+          <span>Class Fee Structure</span>
+        </a><a href="school-products.html" data-module-id="school_products" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🛒</span>
+          <span>School Products</span>
+        </a><a href="payment-history.html" data-module-id="payment-history" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧾</span>
+          <span>Payment History</span>
+        </a><a href="payments_online.html" data-module-id="payments_online" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent" class="">
+          <span class="app-nav-icon">💳</span>
+          <span>Online Pay</span>
+        </a><a href="finance.html" data-module-id="finance" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">💵</span>
+          <span>Finance</span>
+        </a><a href="financial_aid.html" data-module-id="financial_aid" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎗️</span>
+          <span>Financial Aid</span>
+        </a><a href="donations.html" data-module-id="donations" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">💝</span>
+          <span>Donations</span>
+        </a><a href="payroll.html" data-module-id="payroll" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧾</span>
+          <span>Payroll Register</span>
+        </a><a href="staff_loans.html" data-module-id="staff_loans" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏦</span>
+          <span>Staff Loans &amp; Advances</span>
+        </a><a href="staff_bonus.html" data-module-id="staff_bonus" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎁</span>
+          <span>Staff Bonuses</span>
+        </a><a href="appraisals.html" data-module-id="appraisals" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">⭐</span>
+          <span>Staff Appraisals</span>
+        </a><a href="leave.html" data-module-id="leave" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏖️</span>
+          <span>Leave</span>
+        </a><a href="substitutions.html" data-module-id="substitutions" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🔁</span>
+          <span>Substitutions</span>
+        </a><a href="admissions.html" data-module-id="admissions" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📝</span>
+          <span>Admissions</span>
+        </a><a href="exam-register.html" data-module-id="exam_registrations" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🎓</span>
+          <span>Exam Registrations</span>
+        </a><a href="promotion.html" data-module-id="promotion" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎓</span>
+          <span>Promotion</span>
+        </a><a href="alumni.html" data-module-id="alumni" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🤝</span>
+          <span>Alumni</span>
+        </a><a href="certificates.html" data-module-id="certificates" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📜</span>
+          <span>Certificates</span>
+        </a><a href="transfer_cert.html" data-module-id="transfer_cert" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📄</span>
+          <span>Transfer Certificates</span>
+        </a><a href="idcards.html" data-module-id="idcards" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🪪</span>
+          <span>ID Cards</span>
+        </a><a href="flyer.html" data-module-id="flyer" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📰</span>
+          <span>Flyer</span>
+        </a><a href="document_builder.html" data-module-id="document_builder" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧾</span>
+          <span>Documents</span>
+        </a><a href="conduct.html" data-module-id="conduct" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">⚖️</span>
+          <span>Conduct</span>
+        </a><a href="behaviour.html" data-module-id="behaviour" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🏅</span>
+          <span>Behaviour</span>
+        </a><a href="health.html" data-module-id="health" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🩺</span>
+          <span>Health</span>
+        </a><a href="counselling.html" data-module-id="counselling" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">💬</span>
+          <span>Counselling &amp; Wellbeing</span>
+        </a><a href="support_plans.html" data-module-id="support_plans" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🧩</span>
+          <span>Support Plans</span>
+        </a><a href="diary.html" data-module-id="diary" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📔</span>
+          <span>Diary</span>
+        </a><a href="gamification.html" data-module-id="gamification" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏅</span>
+          <span>Gamification</span>
+        </a><a href="hostel.html" data-module-id="hostel" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🛏️</span>
+          <span>Hostel</span>
+        </a><a href="cafeteria.html" data-module-id="cafeteria" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🍽️</span>
+          <span>Cafeteria</span>
+        </a><a href="menu.html" data-module-id="menu" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🍽️</span>
+          <span>Menu</span>
+        </a><a href="transport.html" data-module-id="transport" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🚌</span>
+          <span>Transport</span>
+        </a><a href="fleet_tracking.html" data-module-id="fleet_tracking" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🛰️</span>
+          <span>Fleet</span>
+        </a><a href="visitors.html" data-module-id="visitors" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🚪</span>
+          <span>Visitors</span>
+        </a><a href="checkin.html" data-module-id="checkin" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📲</span>
+          <span>QR Check-in</span>
+        </a><a href="front_desk.html" data-module-id="front_desk" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🛎️</span>
+          <span>Front Desk</span>
+        </a><a href="lost_found.html" data-module-id="lost_found" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🔍</span>
+          <span>Lost &amp; Found</span>
+        </a><a href="parent_meeting.html" data-module-id="parent_meeting" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">👥</span>
+          <span>PTA Meeting</span>
+        </a><a href="facility_booking.html" data-module-id="facility_booking" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏟️</span>
+          <span>Facilities</span>
+        </a><a href="career_counseling.html" data-module-id="career_counseling" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧭</span>
+          <span>Career</span>
+        </a><a href="helpdesk.html" data-module-id="helpdesk" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🆘</span>
+          <span>Help Desk</span>
+        </a><a href="directory.html" data-module-id="directory" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🔍</span>
+          <span>Directory</span>
+        </a><a href="reports.html" data-module-id="reports" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📈</span>
+          <span>Reports</span>
+        </a><a href="analytics.html" data-module-id="analytics" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📊</span>
+          <span>Analytics</span>
+        </a><a href="inventory.html" data-module-id="inventory" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📦</span>
+          <span>Inventory</span>
+        </a><a href="storage.html" data-module-id="storage" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🗄️</span>
+          <span>Storage Manager</span>
+        </a><a href="compliance.html" data-module-id="compliance" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">✅</span>
+          <span>Compliance</span>
+        </a><a href="activity_log.html" data-module-id="activity_log" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧮</span>
+          <span>Activity Log</span>
+        </a><a href="admin-data.html" data-module-id="admin-data" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🗄️</span>
+          <span>Admin Data</span>
+        </a><a href="approvals.html" data-module-id="approvals" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">✅</span>
+          <span>Approvals</span>
+        </a><a href="settings.html" data-module-id="settings" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">⚙️</span>
+          <span>Settings (2FA · Language · A11y)</span>
+        </a><a href="teacher-overview.html" data-module-id="teacher-overview" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">👨‍🏫</span>
+          <span>Teacher Overview</span>
+        </a><a href="feature-guide.html" data-module-id="feature-guide" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📘</span>
+          <span>Feature Guide</span>
+        </a><a href="hmg-digital-products.html" data-module-id="hmg_digital_products" data-role-allow="any all public super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🌐</span>
+          <span>HMG Digital Products</span>
+        </a><a href="status-manager.html" data-module-id="status_manager" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🔧</span>
+          <span>Role &amp; Status</span>
+        </a><a href="developer.html" data-module-id="developer" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">👨‍💻</span>
+          <span>About the Developer</span>
+        </a><a href="about.html" data-module-id="about" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher any all public" class="">
+          <span class="app-nav-icon">🏫</span>
+          <span>About</span>
+        </a><a href="apply.html" data-module-id="apply" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher any all public" class="">
+          <span class="app-nav-icon">📝</span>
+          <span>Apply</span>
+        </a><a href="checkin-staff.html" data-module-id="checkin-staff" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">⏰</span>
+          <span>Staff Check-In</span>
+        </a><a href="contact.html" data-module-id="contact" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher any all public" class="">
+          <span class="app-nav-icon">☎️</span>
+          <span>Contact</span>
+        </a><a href="ecosystem.html" data-module-id="ecosystem_products" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🌐</span>
+          <span>HMG Ecosystem</span>
+        </a><a href="punctuality.html" data-module-id="punctuality" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">⏱️</span>
+          <span>Punctuality</span>
+        </a><a href="verify-certificate.html" data-module-id="verify-certificate" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🔎</span>
+          <span>Verify Certificate</span>
+        </a>
+      </nav>
+      <div style="margin-top:auto;padding:16px;border-top:1px solid var(--gray-200);font-size:0.78rem;color:var(--gray-500)">
+        Licensed by <a href="https://hmgtechnologies.pages.dev" target="_blank" rel="noopener">HMG Technologies</a> · <a href="https://whatsapp.com/channel/0029Vb7kGoN2ER6feTzs8q2f" target="_blank" rel="noopener" title="Product news, tips and updates">📢 HMG Channel</a>
+      </div>
+    </aside>
+  <main class="app-main">
+    <header class="app-topbar">
+      <button class="mobile-toggle" onclick="App.toggleSidebar()" title="Menu">☰</button>
+      <h1 class="app-page-title">Fees &amp; Payments</h1>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:12px">
+        
+        <button class="btn btn-sm btn-outline" onclick="if(window.Super)Super.chatbot.explainPage()" title="About this page">ℹ️ Help</button>
+        <div class="user-chip" style="display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--gray-200);border-radius:999px;background:var(--white)"><span>👤</span><span><strong id="user-display-name">Connecting…</strong><small id="user-display-role" style="display:block;color:var(--gray-500);line-height:1">restoring session</small></span></div>
+        <button class="btn btn-sm btn-outline" onclick="App.toggleDarkMode()" title="Toggle dark/light — robust like Fleet Console">🌙</button>
+        <button class="btn btn-sm btn-outline" onclick="if(window.ThemeManager)ThemeManager.openPalette()" title="Theme palette — colour themes + dark/light + reset (Ctrl+K)">🎨</button>
+        <button class="btn btn-sm btn-outline" onclick="App.signOut()" data-signout >Sign out</button>
+      </div>
+    </header>
+    <div class="app-content">
+      <div id="fam-fees" style="display:none;margin-bottom:16px"></div>
+      <div class="card" style="background:#eef2ff;border-color:#c7d2fe;margin-bottom:14px"><b>👀 See samples first:</b> <a href="samples/sample-report-card.html" target="_blank">Report Card</a> · <a href="samples/sample-class-broadsheet.html" target="_blank">Class Broadsheet</a> · <a href="samples/sample-subject-broadsheet.html" target="_blank">Subject Broadsheet</a> · <a href="samples/sample-e-receipt.html" target="_blank">Fee E-Receipt</a></div>
+      
+
+      <!-- ===================================================================
+           V12.62 (item 5) — FEE COLLECTION STATEMENT (print / PDF)
+           One printable document showing, for the whole school or one class:
+             A. every student who has FULLY paid,
+             B. every student who has NOT (part-paid and untouched),
+           and for each one, exactly how they paid — the dated instalments.
+           =================================================================== -->
+      <div class="card" id="fee-statement" style="margin-bottom:16px;border:2px solid #0ea5e9;scroll-margin-top:20px" data-admin-only>
+        <h2 style="margin-top:0">🖨️ Fee collection statement — fully paid vs outstanding (PDF)</h2>
+        <p style="color:var(--gray-700);font-size:.9rem;margin-top:0">
+          A printable statement for management, the PTA or an audit. It lists <b>every student who has paid in full</b>
+          and <b>every student who has not</b>, and shows the individual instalments that make up each student's payments.
+          Opens the browser's print dialog — choose <b>Save as PDF</b> to keep a copy.
+        </p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <select class="form-select" id="fs-class" style="max-width:220px"><option value="">ALL classes</option></select>
+          <select class="form-select" id="fs-scope" style="max-width:250px">
+            <option value="both">Both groups (fully paid + outstanding)</option>
+            <option value="paid">Fully paid only</option>
+            <option value="debtors">Outstanding only</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;font-size:.86rem"><input type="checkbox" id="fs-schedule" checked> Show each student's payment schedule</label>
+          <button class="btn btn-primary" onclick="FeeStatement.print()">🖨️ Print / Save as PDF</button>
+          <button class="btn btn-outline" onclick="FeeStatement.exportCSV()">⬇ CSV</button>
+        </div>
+        <div id="fs-out" style="margin-top:12px"></div>
+      </div>
+
+      <!-- ===================================================================
+           V12.62 (item 4) — ONE-CLICK FEE REPAIR
+           After a back-dated receipt is added, an amount corrected, or an old
+           debt folded into an earlier payment, every derived record can drift.
+           This button finds and fixes all of it in one transaction.
+           =================================================================== -->
+      <div class="card" style="margin-bottom:16px;border:2px solid #f59e0b;background:#fffbeb" data-admin-only>
+        <h2 style="margin-top:0">🛠️ One-click fee repair</h2>
+        <p style="color:var(--gray-700);font-size:.9rem;margin-top:0">
+          Use this after you <b>change an old receipt</b> (add a forgotten debt, correct an amount, fix a wrong term/date),
+          or whenever a balance looks wrong. It rebuilds every receipt snapshot, recomputes arrears and outstanding for
+          every student, re-syncs the portal-lock state, and reports anything it cannot fix safely — duplicates,
+          unlinked receipts, overpayments and missing fee structures.
+        </p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <select class="form-select" id="rep-class" style="max-width:220px"><option value="">ALL classes</option></select>
+          <button class="btn btn-outline" onclick="FeeRepair.run(true)">🔍 Check only (changes nothing)</button>
+          <button class="btn btn-primary" style="background:#b45309;border-color:#92400e" onclick="FeeRepair.run(false)">✅ Repair everything now</button>
+        </div>
+        <div id="rep-out" style="margin-top:12px"></div>
+      </div>
+
+
+      <div class="card" style="margin-bottom:16px;border:2px solid #0d9488;background:#f0fdfa" data-admin-only id="fee-invoice-card">
+        <h2 style="margin-top:0">📄 Invoices — record what each learner was billed</h2>
+        <p style="color:var(--gray-700);font-size:.9rem;margin-top:0">
+          A bill only exists once it has been raised. Before V12.67 this page <i>guessed</i> a learner's past bills
+          from the school calendar, which is how a parent who owed nothing came to be shown
+          <b>previous terms owing</b> on the dashboard. Invoices are now a real record: raise them once per term,
+          and the dashboard, this page, the receipts and the parent portal all read that one figure.
+        </p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:10px">
+          <div class="form-group" style="margin:0;min-width:200px"><label>Class</label>
+            <select class="form-select" id="inv-class"><option value="">ALL classes</option></select></div>
+          <div class="form-group" style="margin:0;min-width:170px"><label>Term</label>
+            <select class="form-select" id="inv-term"><option value="">(current term)</option></select></div>
+          <button class="btn btn-primary" style="background:#0d9488;border-color:#0f766e" onclick="FeeInvoice.raise(false)">📄 Raise invoices for this term</button>
+          <button class="btn btn-outline" onclick="FeeInvoice.raise(true)"
+                  title="Only do this if these learners really were billed for those earlier terms.">📚 Include earlier terms…</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <button class="btn btn-outline" onclick="FeeInvoice.migrate(true)">🔍 Check stored receipt totals</button>
+          <button class="btn btn-outline" style="border-color:#f59e0b;color:#b45309" onclick="FeeInvoice.migrate(false)">🩹 Repair stored receipt totals</button>
+          <button class="btn btn-outline" onclick="FeeInvoice.opening(true)">🔍 Check opening balances</button>
+          <button class="btn btn-outline" style="border-color:#7c3aed;color:#7c3aed" onclick="FeeInvoice.opening(false)">➡️ Convert opening balances to invoices</button>
+          <button class="btn btn-outline" onclick="FeeInvoice.list()">📋 Show invoices</button>
+        </div>
+        <div id="inv-out"></div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;border:2px solid #0ea5e9;background:#f0f9ff" data-admin-only id="fee-truth-card">
+        <h2 style="margin-top:0">🧾 Fee Truth Sheet — one student, every number explained</h2>
+        <p style="color:var(--gray-700);font-size:.9rem;margin-top:0">
+          Every screen in School Connect now shows the <b>same five numbers</b> for a student: total fees this term,
+          paid, balance this term, arrears, and <b>total outstanding</b>. If a parent or the bursar ever questions a
+          figure, open this sheet: it prints the arithmetic line by line, names <i>why</i> the bill is what it is, lists
+          every receipt and says which ones count for this term. Print it and hand it over.
+        </p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:10px">
+          <div class="form-group" style="margin:0;min-width:280px"><label>Student</label>
+            <select class="form-select" id="ft-student"><option value="">Select a student…</option></select></div>
+          <button class="btn btn-primary" onclick="FeeTruth.load()">Open truth sheet</button>
+          <button class="btn btn-outline" onclick="FeeTruth.print()">🖨 Print / PDF</button>
+          <button class="btn btn-outline" style="border-color:#86efac;color:#166534" onclick="FeeTruth.reconcile()">🔎 Prove every screen agrees</button>
+        </div>
+        <div id="ft-out"></div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;border:2px solid #7c3aed;background:#faf5ff" data-admin-only id="fee-doctor-card">
+        <h2 style="margin-top:0">🩺 Fee Doctor — find every error before a parent does</h2>
+        <p style="color:var(--gray-700);font-size:.9rem;margin-top:0">
+          Fourteen checks covering everything that can make a balance wrong: receipts with no term, receipts attached to
+          no student, zero or negative amounts, double entries, learners paying against no bill, learners with
+          <b>no fee structure at all</b> (a zero bill that is not a zero debt), overpayments, opening balances, future-dated
+          receipts, CBT scores counted in two report columns, aid that names nobody, undated academic periods, and
+          conflicting class fee structures. Each finding names the student, says what it means, and tells you what to do.
+          Fixable problems are repaired; money records are <b>never</b> deleted by a tool.
+        </p>
+        <div class="notice notice-info" style="font-size:.86rem">
+          <b>V12.86 — every finding now has a one-click fix.</b> Each row below carries its own
+          <b>Fix this one</b> button, and <b>Fix everything fixable</b> runs all of them in order. The counts you see are
+          re-read <i>after</i> the repairs, so pressing the button a second time reports <b>0</b> for everything it just
+          fixed — a finding that keeps coming back is a real bug, not a message you have to live with.
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <select class="form-select" id="fdx-class" data-class-picker style="max-width:220px"><option value="">ALL classes</option></select>
+          <button class="btn btn-outline" onclick="FeeDoctor.run(false)">🔍 Check only (changes nothing)</button>
+          <button class="btn btn-primary" style="background:#6d28d9;border-color:#5b21b6" onclick="FeeDoctor.fixEverything()">🩹 Fix everything fixable</button>
+          <button class="btn btn-outline" onclick="FeeDoctor.history()">🧾 Repair history</button>
+        </div>
+        <div id="fee-doctor-out" style="margin-top:12px"></div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;border:2px solid #fca5a5" data-admin-only><h2 style="margin-top:0">🔎 Bill coverage audit — where does every “Total fees this term” come from? (V12.68)</h2>
+        <p style="color:var(--gray-600);font-size:.9rem">One question, answered for the whole school at once: for the
+        <b>current term</b>, how many learners are billed from the exact term price list, from the “Current Term” label, from
+        another term of the same session, from the latest structure, from an invoice — and how many have <b>no bill at all</b>.
+        A learner with no bill is reported as <b>unknown, never as ₦0</b>, and the audit names the reason and the page that fixes it.
+        This is the check that proves the Round-9 “₦0 total fees” fault is gone for every learner, not just the two reported.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+          <div class="form-group" style="margin:0"><label>Class</label><select class="form-select" id="fba-class" data-class-picker><option value="">ALL classes</option></select></div>
+          <button class="btn btn-primary" onclick="FeeBillAudit.run()">🔎 Run the audit</button>
+        </div>
+        <div id="fba-out" style="margin-top:12px"></div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;border:2px solid #c7d2fe" data-admin-only><h2 style="margin-top:0">📑 Master Financial Records — export by class (V10.1)</h2>
+        <p style="color:var(--gray-600);font-size:.9rem">One row per student: current-term bill, scholarship/aid, paid so far, balance, previous-term arrears and TOTAL outstanding — computed live by the same engine that powers the dashboards. Print/save as PDF or download CSV. Needs <code>database/complete-schema.sql</code>.</p>
+        <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+          <div class="form-group" style="margin:0"><label>Class</label><select class="form-select" id="fm-class"><option value="">ALL classes</option></select></div>
+          <button class="btn btn-primary" onclick="FM.load()">📊 Build master sheet</button>
+          <button class="btn btn-outline" onclick="FM.printPDF()">🖨️ Print / Save PDF</button>
+          <button class="btn btn-outline" onclick="FM.exportCSV()">⬇ CSV</button>
+        </div>
+        <div id="fm-out" style="margin-top:12px"></div>
+      </div>
+      <div class="card" style="margin-bottom:16px;border:2px solid #86efac" data-admin-only><h2 style="margin-top:0">💰 Daily Fee Collection Dashboard</h2><p>Know exactly what entered the school each day. Select a date to see total payments, transaction count, average receipt, payment methods, classes, collectors and an auditable transaction list.</p><div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><div class="form-group" style="margin:0"><label>Collection date</label><input class="form-input" id="fd-date" type="date"></div><button class="btn btn-primary" onclick="FeeDaily.load()">View daily collection</button><button class="btn btn-outline" onclick="FeeDaily.exportDay()">Export this day CSV</button></div><div id="fd-out" style="margin-top:12px"><span class="pulse">Loading today’s fees…</span></div></div>
+      <div class="card" style="margin-bottom:16px;background:#eef2ff;border-color:#c7d2fe">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer" onclick="var b=document.getElementById('pg-more');b.style.display=b.style.display==='none'?'block':'none'">
+        <div><strong>ℹ️ What is this page?</strong> <span style="color:var(--gray-700)">Records school-fee payments and shows balances per student.</span></div>
+        <span style="color:var(--primary)">▼</span>
+      </div>
+      <div id="pg-more" style="display:none;margin-top:10px">
+        <p style="margin:4px 0;color:var(--gray-700)"><strong>Who uses it:</strong> Bursar/admin record payments; parents see their own.</p>
+        <p style="margin:8px 0 4px;color:var(--gray-700)"><strong>How to use it:</strong></p>
+        <ol style="margin:0;padding-left:20px;color:var(--gray-700);line-height:1.7"><li>Click <b>+ Add new</b>, pick the student, enter the amount, method and reference.</li><li>Each payment appears in the student's <b>payment history</b> on their dashboard.</li><li>Export statements to CSV/PDF.</li></ol>
+        
+        
+        <p style="margin:10px 0 0;font-size:.85rem;color:var(--gray-500)">Tip: click the <strong>ℹ️ Help</strong> button in the top bar, or the 💬 assistant, for the full explanation of any page.</p>
+      </div></div>
+      <div class="card" style="margin-bottom:16px;border:2px solid #f59e0b;background:#fffbeb" data-admin-only id="fee-reports-card">
+        <h2 style="margin-top:0">📊 Financial Reports — what a board actually asks for</h2>
+        <p style="color:var(--gray-700);font-size:.9rem;margin-top:0">
+          A single “total outstanding” figure is the least useful number a school holds, because it merges three
+          different situations: money <b>not yet due</b>, money <b>just overdue</b>, and money that is
+          <b>never coming</b>. This panel ages the debt into 30-day bands so you can act on it, shows the
+          collection rate per class, and keeps a permanent register of every credit, waiver and write-off with the
+          reason and the person who approved it.
+        </p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:10px">
+          <button class="btn btn-primary" id="fr-load">🔄 Build the reports</button>
+          <button class="btn" id="fr-csv" disabled>⬇️ Download arrears CSV</button>
+          <button class="btn" id="fr-recon">🏦 Month-end cash &amp; bank reconciliation</button>
+          <label style="display:flex;align-items:center;gap:6px;font-size:.88rem">
+            <input type="checkbox" id="fr-only-overdue" checked> Show only money already overdue
+          </label>
+          <span id="fr-status" style="font-size:.85rem;color:var(--gray-500)"></span>
+        </div>
+        <div id="fr-out"><div class="notice">Press <b>Build the reports</b> to age the debt and total the collections.</div></div>
+      </div>
+      <div class="card" style="margin-bottom:16px;border:2px solid #a7f3d0" data-admin-only id="fee-segment-card">
+        <h2 style="margin-top:0">🎯 Paid vs Debtors — one-click segmentation</h2>
+        <p style="color:var(--gray-600);font-size:.9rem;margin-top:0">Every figure below comes from the same engine as the dashboard's <b>💰 School Fees — Current Term</b> widget (<code>sc_student_fee_state</code>), so the two pages can never disagree. Pick a class and filter; then lock portal access for the debtors in one click.</p>
+        <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:12px">
+          <div class="form-group" style="margin:0"><label>Class</label><select class="form-input" id="seg-class"><option value="">— whole school —</option></select></div>
+          <div class="form-group" style="margin:0"><label>Show</label><select class="form-input" id="seg-filter">
+            <option value="all">Everyone</option>
+            <option value="paid">✅ Fully paid only</option>
+            <option value="debtor">🔴 Debtors only (anything owing)</option>
+            <option value="partial">🟠 Part-paid only</option>
+            <option value="unbilled">⚪ No fee structure</option>
+          </select></div>
+          <button class="btn btn-primary" onclick="FeeSegment.load()">Load</button>
+          <button class="btn btn-outline" onclick="FeeSegment.exportCSV()">⬇ CSV</button>
+        </div>
+        <div id="seg-summary" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px"></div>
+        <div id="seg-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;display:none">
+          <button class="btn btn-sm btn-outline" style="border-color:#fca5a5;color:#b91c1c" onclick="FeeSegment.lock('portal',true)">🔒 Lock portal — debtors in view</button>
+          <button class="btn btn-sm btn-outline" style="border-color:#86efac;color:#166534" onclick="FeeSegment.lock('portal',false)">🔓 Unlock portal — everyone in view</button>
+          <button class="btn btn-sm btn-outline" style="border-color:#fca5a5;color:#b91c1c" onclick="FeeSegment.lock('report',true)">🔒 Lock report cards — debtors in view</button>
+          <button class="btn btn-sm btn-outline" style="border-color:#86efac;color:#166534" onclick="FeeSegment.lock('report',false)">🔓 Unlock report cards — everyone in view</button>
+        </div>
+        <div id="seg-out"><span class="pulse">Loading fee segmentation…</span></div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">
+        <button class="btn btn-primary" onclick="CRUD.openForm('fees')" data-admin-only>+ Add new (admin/bursar)</button> <a class="btn btn-outline" href="payment-history.html" data-admin-only>🧾 Payment History & Bulk Receipts</a>
+        <button class="btn btn-outline" onclick="CRUD.renderList('fees')">↻ Refresh</button>
+        <button class="btn btn-outline" onclick="CRUD.exportCSV('fees')" data-staff-only>⬇ Export CSV</button>
+        <button class="btn btn-outline" onclick="CRUD.exportPDF('fees')" data-staff-only>📄 Export PDF</button>
+        <button class="btn btn-outline" onclick="CRUD.importCSV('fees')" data-admin-only>⬆ Import CSV</button>
+        
+        
+        
+        
+        
+      </div>
+      
+      <div class="table-wrap"><table id="fees-table"><thead><tr><th>Loading…</th></tr></thead><tbody><tr><td><span class="pulse">Loading…</span></td></tr></tbody></table></div>
+      <script>document.addEventListener('DOMContentLoaded',function(){ if(window.CRUD) CRUD.renderList('fees'); });</script>
+    </div>
+    <footer style="padding:20px 28px;border-top:1px solid var(--gray-200);font-size:0.82rem;color:var(--gray-500);text-align:center">
+      © 2026 School Connect Demo School · Licensed by <a href="https://hmgtechnologies.pages.dev" target="_blank" rel="noopener">HMG Technologies</a> · <a href="https://whatsapp.com/channel/0029Vb7kGoN2ER6feTzs8q2f" target="_blank" rel="noopener" title="Product news, tips and updates">📢 HMG Channel</a>
+    </footer>
+  </main>
+</div>
+<script src="assets/vendor/supabase-js-2.58.0.js"></script>
+<script src="assets/vendor/chart.umd.js"></script>
+<script src="assets/js/net-resilience.js"></script>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/license.js"></script>
+<script src="assets/js/demo.js"></script>
+<script src="assets/js/notifications.js"></script>
+<script src="assets/js/voting.js"></script>
+<script src="assets/js/pwa-install.js"></script>
+<script src="assets/js/site-help.js"></script>
+<script src="assets/js/ai-assistant.js"></script>
+<script src="assets/js/super.js"></script>
+<script src="assets/js/enterprise.js"></script>
+<script src="assets/js/theme-manager.js"></script>
+<script src="assets/js/legibility.js"></script>
+<script src="assets/js/crud.js"></script>
+<script src="assets/js/term-context.js"></script>
+<script src="assets/js/push-ledger.js"></script>
+<script src="assets/js/report-engine.js"></script>
+<script src="assets/js/analytics.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { if (window.Notifications && Notifications.init) Notifications.init(sb, reg); if (window.Voting && Voting.init) Voting.init(sb); });
+  else { if (window.Notifications && Notifications.init) Notifications.init(sb); if (window.Voting && Voting.init) Voting.init(sb); }
+  try { if (typeof PWAInstall !== 'undefined' && PWAInstall.init) if (window.PWAInstall && PWAInstall.init) PWAInstall.init(); } catch (e) { console.warn('PWAInstall.init skipped', e && e.message); }
+  if (window.Super) Super.init(sb, window.SCHOOL);
+  if (window.Enterprise) Enterprise.init(sb);
+  if (window.CRUD) CRUD.init(sb);
+</script>
+<script>
+const FeeDaily={rows:[],esc:s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;'),today(){return new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Lagos'});},money(n){return((window.SCHOOL&&SCHOOL.currency)||'₦')+Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2});},async fetchDate(date){const all=[];for(let from=0;;from+=1000){const r=await sb.from('fee_payments').select('*').eq('payment_date',date).order('created_at',{ascending:false}).range(from,from+999);if(r.error)throw r.error;all.push(...(r.data||[]));if(!r.data||r.data.length<1000)break;}return all;},async sumRange(from,to){let total=0,count=0;for(let start=0;;start+=1000){const r=await sb.from('fee_payments').select('amount_paid').gte('payment_date',from).lte('payment_date',to).range(start,start+999);if(r.error)throw r.error;(r.data||[]).forEach(x=>{total+=Number(x.amount_paid||0);count++;});if(!r.data||r.data.length<1000)break;}return{total,count};},async load(){if(!window.sb)return;const input=document.getElementById('fd-date'),date=input.value||this.today();input.value=date;try{const rows=await this.fetchDate(date);this.rows=rows;const ids=[...new Set(rows.map(x=>x.student_id).filter(Boolean))],students={};if(ids.length){const r=await sb.from('students').select('id,full_name,admission_no,class').in('id',ids);(r.data||[]).forEach(x=>students[x.id]=x);}const d=new Date(date+'T12:00:00'),yd=new Date(d);yd.setDate(d.getDate()-1);const yesterday=yd.toLocaleDateString('en-CA',{timeZone:'Africa/Lagos'}),monthStart=date.slice(0,7)+'-01',[prev,month]=await Promise.all([this.sumRange(yesterday,yesterday),this.sumRange(monthStart,date)]),total=rows.reduce((a,x)=>a+Number(x.amount_paid||0),0),methods={},classes={},collectors={};rows.forEach(x=>{methods[x.method||'unspecified']=(methods[x.method||'unspecified']||0)+Number(x.amount_paid||0);const st=students[x.student_id]||{},cl=st.class||'Unassigned';classes[cl]=(classes[cl]||0)+Number(x.amount_paid||0);const by=x.received_by_name||'Not recorded';collectors[by]=(collectors[by]||0)+Number(x.amount_paid||0);});const breakdown=(title,obj)=>'<div><h4>'+title+'</h4><div class="table-wrap"><table><tbody>'+Object.entries(obj).sort((a,b)=>b[1]-a[1]).map(([k,v])=>'<tr><td>'+this.esc(k)+'</td><td><b>'+this.money(v)+'</b></td></tr>').join('')+'</tbody></table></div></div>';document.getElementById('fd-out').innerHTML='<div class="stats-grid"><div class="stat-card"><div class="stat-value">'+this.money(total)+'</div><div class="stat-label">Selected day total</div></div><div class="stat-card"><div class="stat-value">'+rows.length+'</div><div class="stat-label">Transactions</div></div><div class="stat-card"><div class="stat-value">'+this.money(rows.length?total/rows.length:0)+'</div><div class="stat-label">Average receipt</div></div><div class="stat-card"><div class="stat-value">'+this.money(prev.total)+'</div><div class="stat-label">Previous day</div></div><div class="stat-card"><div class="stat-value">'+this.money(month.total)+'</div><div class="stat-label">Month-to-date</div></div></div><div class="grid grid-3">'+breakdown('By payment method',methods)+breakdown('By class',classes)+breakdown('By collector',collectors)+'</div><h4>Transactions for '+this.esc(date)+'</h4><div class="table-wrap"><table><thead><tr><th>Time</th><th>Student</th><th>Class</th><th>Amount</th><th>Method</th><th>Reference</th><th>Collector</th></tr></thead><tbody>'+(rows.length?rows.map(x=>{const st=students[x.student_id]||{};return'<tr><td>'+this.esc(String(x.created_at||'').slice(11,16))+'</td><td>'+this.esc(st.full_name||x.student_name||'')+'<br><small>'+this.esc(st.admission_no||'')+'</small></td><td>'+this.esc(st.class||'')+'</td><td><b>'+this.money(x.amount_paid)+'</b></td><td>'+this.esc(x.method||'')+'</td><td>'+this.esc(x.reference||'')+'</td><td>'+this.esc(x.received_by_name||'')+'</td></tr>';}).join(''):'<tr><td colspan="7">No fees recorded on this date.</td></tr>')+'</tbody></table></div>';}catch(e){document.getElementById('fd-out').innerHTML='<div class="notice notice-error">'+this.esc(e.message||e)+'. Run the latest complete-schema.sql if payment_date is missing.</div>'; }},exportDay(){if(!this.rows.length){toast('No daily rows to export.','warning');return;}const keys=['payment_date','created_at','student_id','student_name','amount_paid','method','reference','term','session','received_by_name'],csv=[keys.join(',')].concat(this.rows.map(r=>keys.map(k=>'"'+String(r[k]??'').replace(/"/g,'""')+'"').join(','))).join('\n'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='daily-fees-'+document.getElementById('fd-date').value+'.csv';a.click();}};
+document.addEventListener('DOMContentLoaded',()=>FeeDaily.load());
+
+/* V12.62: inline handlers resolve through window — expose the controller. */
+window.FeeDaily = FeeDaily;
+</script>
+<script>
+/* ===== V12.68 — BILL COVERAGE AUDIT =====
+   The bursar's one-glance answer to "why does this learner show ₦0?".
+   Reads sc_fee_bill_audit, which walks every active learner through the SAME
+   billing engine the dashboard uses — so the audit can never disagree with the
+   screens it is auditing. */
+const FeeBillAudit = {
+  esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));},
+  money(n){return ((window.SCHOOL&&SCHOOL.currency)||'₦')+Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2});},
+  async fillClasses(){ await window.FeeClassPickers.fill(); },
+  async run(){
+    try{ const sel=document.getElementById('fdx-class'); if(sel && sel.options.length<=1) await window.FeeClassPickers.fill(); }catch(_){ }
+    const box=document.getElementById('fba-out');if(!box)return;
+    const cls=((document.getElementById('fba-class')||{}).value||'');
+    box.innerHTML='<span class="pulse">Auditing every learner…</span>';
+    const r=await sb.rpc('sc_fee_bill_audit',{p_class:cls||null});
+    if(r.error){box.innerHTML='<div class="notice notice-error">'+this.esc(r.error.message)+'. This needs the V12.68 database pack (database/complete-schema.sql).</div>';return;}
+    const d=r.data||{};
+    if(d.ok===false){box.innerHTML='<div class="notice notice-error">'+this.esc(d.error||'Could not run the audit')+'</div>';return;}
+    const WHY={invoice:['Invoice raised','Authoritative — nothing to do.'],
+      structure:['Class fee structure','Billed from the published price list.'],
+      override:['Personal total','The bursar set this learner’s own total.'],
+      no_structure_this_term:['No structure FOR THIS TERM','The class has fees, but none for this term. Publish it.'],
+      no_structure:['No structure for this CLASS','Check the class spelling on the student record, then publish.'],
+      no_structures_at_all:['NO fee structure AT ALL','Open 💳 Class Fee Structure and enter the fees — once.']};
+    const rows=Object.entries(d.by_status||{}).sort((a,b)=>b[1]-a[1]);
+    const total=Number(d.students||0), unknown=Number(d.bill_unknown||0);
+    let h='<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px">'
+      +'<div><div style="font-size:1.5rem;font-weight:900">'+total+'</div><div style="font-size:.7rem;text-transform:uppercase;color:var(--gray-500)">Active learners</div></div>'
+      +'<div><div style="font-size:1.5rem;font-weight:900;color:#15803d">'+Number(d.bill_known||0)+'</div><div style="font-size:.7rem;text-transform:uppercase;color:var(--gray-500)">Billed</div></div>'
+      +'<div><div style="font-size:1.5rem;font-weight:900;color:'+(unknown>0?'#b91c1c':'#15803d')+'">'+unknown+'</div><div style="font-size:.7rem;text-transform:uppercase;color:var(--gray-500)">Bill unknown (not ₦0)</div></div>'
+      +'<div><div style="font-size:1.5rem;font-weight:900">'+this.esc(d.term||'')+'</div><div style="font-size:.7rem;text-transform:uppercase;color:var(--gray-500)">Term · resolved by '+this.esc(d.resolved_by||'—')+'</div></div>'
+      +'</div>';
+    h+='<div class="table-wrap"><table><thead><tr><th style="text-align:left">How the bill was found</th><th>Learners</th><th style="text-align:left">What it means</th></tr></thead><tbody>'
+      +rows.map(([k,v])=>{const w=WHY[k]||[k,''];return '<tr><td style="text-align:left"><b>'+this.esc(w[0])+'</b> <small style="color:var(--gray-500)">'+this.esc(k)+'</small></td><td><b>'+v+'</b></td><td style="text-align:left;font-size:.82rem;color:var(--gray-600)">'+this.esc(w[1])+'</td></tr>';}).join('')
+      +'</tbody></table></div>';
+    const sm=d.samples||[];
+    if(sm.length){
+      h+='<h4 style="margin:12px 0 4px">Learners whose bill is unknown — fix these</h4><div class="table-wrap"><table><thead><tr><th style="text-align:left">Learner</th><th>Class</th><th>Admission no</th><th style="text-align:left">Why</th></tr></thead><tbody>'
+        +sm.map(x=>'<tr><td style="text-align:left"><b>'+this.esc(x.student)+'</b></td><td>'+this.esc(x.class||'')+'</td><td>'+this.esc(x.admission_no||'')+'</td><td style="text-align:left;font-size:.8rem;color:var(--gray-600)">'+this.esc(x.note||x.match_status||'')+'</td></tr>').join('')
+        +'</tbody></table></div>';
+    } else h+='<p style="color:#15803d;font-weight:700;margin:10px 0 0">✅ Every active learner has a bill from a published source. No learner is silently showing ₦0.</p>';
+    box.innerHTML=h;
+  }
+};
+window.FeeBillAudit = FeeBillAudit;
+document.addEventListener('DOMContentLoaded',()=>FeeBillAudit.fillClasses());
+</script>
+
+<script>
+/* ===== FAM — V9.4 (#1): Family fee panel for parents & students =====
+   Bold current-term totals per child (sc_student_fee_state), the child's FULL
+   payment history, and one-click printable e-receipts. Staff/admin never see
+   this panel (they have the full ledgers above). */
+const FAM={
+  esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));},
+  money(cur,n){return (cur||'₦')+Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2});},
+  async init(){
+    try{
+      for(let i=0;i<25&&!(window.SC_PROFILE&&SC_PROFILE.role);i++)await new Promise(r=>setTimeout(r,200));
+      const role=String((window.SC_PROFILE||{}).role||'').toLowerCase();
+      if(!['parent','student'].includes(role))return;
+      /* hide the admin ledgers for family users */
+      document.querySelectorAll('.app-content [data-admin-only],.app-content [data-staff-only]').forEach(el=>el.style.display='none');
+      const host=document.getElementById('fam-fees');if(!host)return;host.style.display='';
+      host.innerHTML='<div class="card"><span class="pulse">Loading your fee records…</span></div>';
+      let studs=[];
+      if(role==='student'){const r=await sb.from('students').select('id,full_name,class,admission_no').eq('user_id',SC_PROFILE.id);studs=r.data||[];}
+      else{const l=await sb.from('parent_child').select('student_id').eq('parent_id',SC_PROFILE.id);const ids=(l.data||[]).map(x=>x.student_id);
+        if(ids.length){const st=await sb.from('students').select('id,full_name,class,admission_no').in('id',ids);studs=st.data||[];}}
+      if(!studs.length){host.innerHTML='<div class="card">No linked student record yet — ask the admin to link your account.</div>';return;}
+      let h='';
+      for(const s of studs){
+        let f={};try{const fr=await sb.rpc('sc_student_fee_state',{p_student:s.id});f=(fr.data&&fr.data.ok!==false)?fr.data:{};}catch(_){}
+        this._live=this._live||{};this._live[s.id]=f;
+        const cur=f.currency||'₦';
+        const pr=await sb.from('fee_payments').select('*').eq('student_id',s.id).order('payment_date',{ascending:false}).order('created_at',{ascending:false}).limit(200);
+        const pays=pr.data||[];this._pays=this._pays||{};this._pays[s.id]=pays;
+        h+='<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">💰 '+this.esc(s.full_name)+' · '+this.esc(s.class||'')+' <small style="color:var(--gray-500)">'+this.esc(s.admission_no||'')+'</small></h3>';
+        if(f.ok){
+          const owing=Number(f.total_due||0);
+          /* V12.68 (B9) — same provenance sentence as the dashboard card, so a
+             family that compares the two screens never sees a different story. */
+          const mk_=String(f.match_status||''), mb_=String(f.matched_by||''), rb_=String(f.resolved_by||'');
+          const UNK_={no_structures_at_all:'No class fee structure exists on this platform yet — the school must enter it once on 💳 Class Fee Structure.',
+            no_structure_this_term:'This class has a fee structure, but none for '+(f.term||'this term')+'. The bill is unknown, not zero.',
+            ambiguous_arm:'This class is priced per arm and this learner\'s arm is not set, so no arm\'s figure is being claimed.',
+            no_structure:'No fee structure has ever been published for this class.'};
+          if(f.bill_known===false){
+            h+='<div style="border-left:4px solid #f59e0b;background:#fffbeb;padding:8px 11px;border-radius:8px;font-size:.82rem;color:#78350f">'
+              +'<b>⚠️ '+(UNK_[mk_]||'The bill for this term has not been published yet.')+'</b> The figures below are your payment record, not a statement that nothing is owed.'
+              +((mk_==='ambiguous_arm'&&Array.isArray(f.candidates)&&f.candidates.length)?' <span style="color:#78350f">Priced options: '+f.candidates.map(c=>this.money(cur,c.total)+(c.arm?' ('+this.esc(c.arm)+')':'')).join(' · ')+'.</span>':'')
+              +'</div>';
+          } else if(mb_ && mb_!=='invoice'){
+            const soft_=(mb_==='session_other_term'||mb_==='latest_structure');
+            const rung_={exact_term:'the fee published for this exact term',current_term_label:'the fee saved as “Current Term”',session_other_term:'another term of the same session',latest_structure:'the most recent published class fee',override:'a personal total set by the bursar'}[mb_]||'';
+            if(rung_) h+='<div style="border-left:4px solid '+(soft_?'#f59e0b':'#16a34a')+';background:'+(soft_?'#fffbeb':'#f0fdf4')+';padding:6px 10px;border-radius:8px;font-size:.78rem;color:#334155">'
+              +(soft_?'⚠️ ':'✅ ')+'Total fees this term comes from '+rung_+'.'+(rb_?' <span style="color:var(--gray-500)">Term resolved by: '+this.esc(rb_)+'</span>':'')+'</div>';
+          }
+          h+='<div style="display:flex;gap:18px;flex-wrap:wrap;margin:6px 0 10px">'
+            +'<div><div style="font-size:1.6rem;font-weight:900">'+this.money(cur,f.bill)+'</div><div style="font-size:.72rem;text-transform:uppercase;color:var(--gray-500)">Total fees · '+this.esc(f.term||'')+'</div></div>'
+            +'<div><div style="font-size:1.6rem;font-weight:900;color:#15803d">'+this.money(cur,f.paid)+'</div><div style="font-size:.72rem;text-transform:uppercase;color:var(--gray-500)">Paid this term</div></div>'
+            +(Number(f.aid||0)>0?'<div><div style="font-size:1.6rem;font-weight:900;color:#7c3aed">−'+this.money(cur,f.aid)+'</div><div style="font-size:.72rem;text-transform:uppercase;color:#7c3aed">🎓 Scholarship / aid</div></div>':'')
+            +(Number(f.arrears||0)>0?'<div><div style="font-size:1.6rem;font-weight:900;color:#b91c1c">'+this.money(cur,f.arrears)+'</div><div style="font-size:.72rem;text-transform:uppercase;color:var(--gray-500)">Previous terms owing</div></div>':'')
+            +'<div><div style="font-size:1.6rem;font-weight:900;color:'+(owing>0?'#b91c1c':'#15803d')+'">'+this.money(cur,owing)+'</div><div style="font-size:.72rem;text-transform:uppercase;color:'+(owing>0?'#b91c1c':'#15803d')+'">'+(owing>0?'Total outstanding':'✅ Fully paid')+'</div></div></div>';
+        } else h+='<p style="font-size:.85rem;color:var(--gray-500)">Live fee totals appear after the school installs the v9.4 database update. Your payment history is below.</p>';
+        h+='<h4 style="margin:8px 0 4px">🧾 Payment history</h4>';
+        h+=pays.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Amount</th><th>Method</th><th>Term</th><th>Reference</th><th>E-receipt</th></tr></thead><tbody>'
+          +pays.map((p,i)=>'<tr><td>'+this.esc(p.payment_date||String(p.created_at||'').slice(0,10))+'</td><td><b>'+this.money(cur,p.amount_paid)+'</b></td><td>'+this.esc(p.method||'')+'</td><td>'+this.esc((p.term||'')+(p.session?' · '+p.session:''))+'</td><td>'+this.esc(p.reference||'—')+'</td><td><button class="btn btn-sm btn-outline" onclick="FAM.receipt(\''+s.id+'\','+i+')">🖨️ Print</button></td></tr>').join('')
+          +'</tbody></table></div>':'<p style="color:var(--gray-500);font-size:.85rem">No payments recorded yet.</p>';
+        h+='</div>';
+      }
+      host.innerHTML=h;
+    }catch(e){console.warn('[FAM]',e);}
+  },
+  receipt(studentId,idx){
+    const p=(this._pays&&this._pays[studentId]||[])[idx];if(!p)return;
+    /* live figures for the child, so the receipt never disagrees with the screen */
+    const live=(this._live&&this._live[studentId])||{};
+    const liveBill=Number(live.bill||0)||0, livePaid=(live.paid!=null?Number(live.paid):null),
+          liveDue=(live.total_due!=null?Number(live.total_due):null);
+    const sc=window.SCHOOL||{};const cur=(sc.currency)||'₦';
+    const w=window.open('','_blank');if(!w){toast('Allow popups to print the receipt.','warning');return;}
+    const money=n=>cur+Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2});
+    w.document.write('<!DOCTYPE html><html><head><title>E-Receipt — '+this.esc(p.student_name||'')+'</title><style>@page{size:A5 landscape;margin:8mm}body{font-family:Georgia,serif;color:#111;padding:18px;max-width:640px;margin:auto}h1{font-size:20px;margin:0;text-align:center}p.m{margin:2px 0;text-align:center;color:#555;font-size:11px}table{width:100%;border-collapse:collapse;margin-top:14px}td{padding:7px 10px;border-bottom:1px solid #ddd;font-size:13px}td:first-child{color:#555;width:45%}.tot{font-size:16px;font-weight:bold}.foot{margin-top:22px;text-align:center;font-size:10.5px;color:#777}.badge{display:inline-block;border:2px solid #16a34a;color:#16a34a;border-radius:8px;padding:3px 14px;font-weight:bold;margin-top:8px}</style></head><body>'
+      +'<h1>'+this.esc(sc.name||'School')+'</h1><p class="m">'+this.esc(sc.address||'')+'</p><p class="m">'+this.esc(sc.phone||'')+' · '+this.esc(sc.email||'')+'</p>'
+      +'<p class="m" style="margin-top:10px;font-size:14px;font-weight:bold;letter-spacing:1px">OFFICIAL FEE E-RECEIPT</p><div style="text-align:center"><span class="badge">PAYMENT RECEIVED</span></div>'
+      +'<table><tr><td>Receipt for</td><td><b>'+this.esc(p.student_name||'')+'</b></td></tr>'
+      +'<tr><td>Date</td><td>'+this.esc(p.payment_date||String(p.created_at||'').slice(0,10))+'</td></tr>'
+      +'<tr><td>Amount paid</td><td class="tot">'+money(p.amount_paid)+'</td></tr>'
+      /* V12.61 (#4): p.balance / p.fee_total are the SNAPSHOT taken when that
+         row was written — "what was left after this payment", not today's
+         balance. Reprinting it made an old receipt show a stale debt (and
+         reading it as a live figure is what made "paid" look like it increased
+         what is owed). The receipt now states LIVE figures from the fee engine
+         and keeps the snapshot only as an explicitly-labelled historical line. */
+      +(liveBill?'<tr><td>Total fee for this term</td><td>'+money(liveBill)+'</td></tr>':'')
+      +(livePaid!=null?'<tr><td>Total paid to date</td><td>'+money(livePaid)+'</td></tr>':'')
+      +(liveDue!=null?'<tr><td>Balance now outstanding</td><td><b>'+money(liveDue)+'</b></td></tr>':
+        (p.balance!=null&&p.balance!==''?'<tr><td>Balance after this payment <small>(as at the receipt date)</small></td><td><b>'+money(p.balance)+'</b></td></tr>':''))
+      +'<tr><td>Method</td><td>'+this.esc(p.method||'—')+'</td></tr>'
+      +'<tr><td>Term / Session</td><td>'+this.esc((p.term||'—')+(p.session?' · '+p.session:''))+'</td></tr>'
+      +'<tr><td>Reference</td><td>'+this.esc(p.reference||'—')+'</td></tr>'
+      +(p.received_by_name?'<tr><td>Received by</td><td>'+this.esc(p.received_by_name)+'</td></tr>':'')
+      +'</table><p class="foot">Generated by School Connect · '+new Date().toLocaleString()+' · Verify with the school bursar quoting the reference above.</p>'
+      +'<script>window.onload=()=>window.print()<\/script></body></html>');
+    w.document.close();
+  }
+};
+document.addEventListener('DOMContentLoaded',()=>FAM.init());FAM.init();
+/* =====================================================================
+   V12.62 (item 5) — FeeStatement: printable fully-paid vs outstanding report.
+   Data comes from sc_fee_roster (the same engine as every other screen) plus
+   the individual receipts, so the statement can never disagree with the pages.
+   ===================================================================== */
+const FeeStatement={
+  rows:[], pays:{}, ctx:{},
+  esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));},
+  money(n){return((window.SCHOOL&&SCHOOL.currency)||'₦')+Number(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});},
+  async init(){
+    try{
+      const {data}=await sb.from('students').select('class').limit(20000);
+      const cls=[...new Set((data||[]).map(x=>String(x.class||'').trim()).filter(Boolean))].sort();
+      const el=document.getElementById('fs-class');
+      if(el)cls.forEach(c=>{const o=document.createElement('option');o.value=c;o.textContent=c;el.appendChild(o);});
+    }catch(_){}
+  },
+  async load(){
+    const cls=(document.getElementById('fs-class')||{}).value||'';
+    const r=await sb.rpc('sc_fee_roster',{p_class:cls||null,p_term:null,p_session:null,p_filter:'all'});
+    if(r.error) throw r.error;
+    const d=r.data||{};
+    if(d.ok===false) throw new Error(d.error||'Could not load the fee roster');
+    this.rows=d.rows||[]; this.ctx={cls:cls,term:d.term,session:d.session,summary:d};
+    /* every receipt, so each student's schedule can be printed */
+    const ids=this.rows.map(x=>x.student_id).filter(Boolean);
+    this.pays={};
+    for(let i=0;i<ids.length;i+=200){
+      const pr=await sb.from('fee_payments')
+        .select('student_id,amount_paid,method,reference,term,session,payment_date,created_at')
+        .in('student_id',ids.slice(i,i+200)).order('payment_date',{ascending:true});
+      (pr.data||[]).forEach(p=>{ (this.pays[p.student_id]=this.pays[p.student_id]||[]).push(p); });
+    }
+    return this.ctx;
+  },
+  grouped(){
+    const paid=this.rows.filter(x=>Number(x.total_due)<=0.005);
+    const owing=this.rows.filter(x=>Number(x.total_due)>0.005);
+    const untouched=owing.filter(x=>Number(x.paid)<=0.005);
+    const partial=owing.filter(x=>Number(x.paid)>0.005);
+    return {paid, owing, untouched, partial};
+  },
+  async preview(){
+    const box=document.getElementById('fs-out'); if(!box) return;
+    box.innerHTML='<span class="pulse">Building the statement…</span>';
+    try{
+      await this.load();
+      const g=this.grouped(), d=this.ctx.summary||{};
+      const sch=!!(document.getElementById('fs-schedule')||{}).checked;
+      box.innerHTML='<div class="notice notice-success">✅ Statement ready — <b>'+g.paid.length+'</b> fully paid · <b>'+
+        g.partial.length+'</b> part-paid · <b>'+g.untouched.length+'</b> not yet paid · collected <b>'+this.money(d.collected)+
+        '</b> of <b>'+this.money(d.net_bill)+'</b> ('+Number(d.collection_rate||0)+'%). Press <b>Print / Save as PDF</b>.'+
+        (sch?' Payment schedules included.':'')+'</div>';
+    }catch(e){
+      box.innerHTML='<div class="notice notice-error">'+this.esc(e.message||e)+'</div>';
+    }
+  },
+  async print(){
+    const btn=null;
+    try{ await this.load(); }catch(e){ toast('Statement failed: '+(e.message||e),'danger',8000); return; }
+    const g=this.grouped(), d=this.ctx.summary||{};
+    const scope=(document.getElementById('fs-scope')||{}).value||'both';
+    const sch=!!(document.getElementById('fs-schedule')||{}).checked;
+    const sc=window.SCHOOL||{}, cur=sc.currency||'₦';
+    const now=new Date();
+    const fdate=v=>{ if(!v)return '—'; const x=new Date(String(v).length===10?String(v)+'T00:00:00':v); return isNaN(x)?String(v):x.toLocaleDateString('en-GB'); };
+
+    const head='<h1 style="margin:0;font-size:17pt">'+this.esc(sc.name||'School')+'</h1>'+
+      '<p style="margin:2px 0;font-size:8.5pt;color:#475569">'+this.esc(sc.address||'')+
+      (sc.phone?' · '+this.esc(sc.phone):'')+(sc.email?' · '+this.esc(sc.email):'')+'</p>'+
+      '<h2 style="margin:12px 0 2px;font-size:13pt;letter-spacing:.04em">FEE COLLECTION STATEMENT</h2>'+
+      '<p style="margin:0;font-size:9pt;color:#334155">'+this.esc(this.ctx.term||'')+' '+this.esc(this.ctx.session||'')+
+      ' · '+(this.ctx.cls?this.esc(this.ctx.cls):'Whole school')+' · generated '+now.toLocaleString()+'</p>';
+
+    /* summary block — the same reconciliation as every screen */
+    const sum='<table style="width:100%;border-collapse:collapse;margin:10px 0 14px;font-size:9.5pt">'+
+      '<tr>'+
+      this.cell('Students',Number(d.students||0))+
+      this.cell('Fully paid',g.paid.length)+
+      this.cell('Part-paid',g.partial.length)+
+      this.cell('Not paid',g.untouched.length)+
+      '</tr><tr>'+
+      this.cell('Net bill',this.money(d.net_bill))+
+      this.cell('Collected',this.money(d.collected))+
+      this.cell('Arrears',this.money(d.arrears))+
+      this.cell('Outstanding',this.money(d.outstanding))+
+      '</tr></table>';
+
+    const sched=(x)=>{
+      if(!sch) return '';
+      const ps=this.pays[x.student_id]||[];
+      if(!ps.length) return '';
+      return '<div style="font-size:7.6pt;color:#475569;padding:1px 0 4px 14px">Payments: '+
+        ps.map(p=>fdate(p.payment_date||p.created_at)+' '+this.money(p.amount_paid)+(p.method?' ('+this.esc(p.method)+')':'')).join(' &nbsp;·&nbsp; ')+'</div>';
+    };
+    const table=(list,title,cols,rowFn)=> list.length?(
+      '<h3 style="margin:14px 0 4px;font-size:10.5pt;border-bottom:2px solid #0f172a;padding-bottom:2px">'+title+' ('+list.length+')</h3>'+
+      '<table style="width:100%;border-collapse:collapse;font-size:8.6pt">'+
+      '<thead><tr>'+cols.map(c=>'<th style="border:1px solid #94a3b8;background:#e2e8f0;padding:3px 5px;text-align:left">'+c+'</th>').join('')+'</tr></thead><tbody>'+
+      list.map((x,i)=>'<tr style="'+(i%2?'background:#f8fafc':'')+'">'+rowFn(x,i)+'</tr>'+sched(x)).join('')+
+      '</tbody></table>') : '<p style="font-size:9pt;color:#166534">None.</p>';
+
+    const td=(v,al)=>'<td style="border:1px solid #cbd5e1;padding:2px 5px;'+(al?'text-align:'+al:'')+'">'+v+'</td>';
+    const paidTbl=table(g.paid,'A. FULLY PAID',
+      ['#','Student','Adm. No','Class','Bill','Paid','Instalments','Cleared on'],
+      (x,i)=>td(i+1)+td('<b>'+this.esc(x.student)+'</b>')+td(this.esc(x.admission_no||''))+td(this.esc(x.class||''))+
+        td(this.money(x.bill),'right')+td('<b>'+this.money(x.paid)+'</b>','right')+
+        td(Number(x.receipts||0),'center')+td(fdate(x.last_payment),'right'));
+
+    const owingTbl=table(g.owing,'B. NOT COMPLETED',
+      ['#','Student','Adm. No','Class','Bill','Paid','This-term balance','Arrears','TOTAL due'],
+      (x,i)=>td(i+1)+td('<b>'+this.esc(x.student)+'</b>')+td(this.esc(x.admission_no||''))+td(this.esc(x.class||''))+
+        td(this.money(x.bill),'right')+td(this.money(x.paid),'right')+
+        td(this.money(x.balance),'right')+td(Number(x.arrears)>0.005?'<b style="color:#b91c1c">'+this.money(x.arrears)+'</b>':'', 'right')+
+        td('<b>'+this.money(x.total_due)+'</b>','right'));
+
+    const foot='<p style="margin-top:16px;font-size:8pt;color:#475569;border-top:1px solid #cbd5e1;padding-top:6px">'+
+      'Prepared by the Bursary · '+this.esc(sc.name||'')+' · All figures computed by the School Connect fee engine ('+this.esc(this.ctx.term||'')+' '+this.esc(this.ctx.session||'')+'). '+
+      'Signed: ______________________ &nbsp;&nbsp; Date: '+now.toLocaleDateString('en-GB')+'</p>';
+
+    const body='<!doctype html><html><head><meta charset="utf-8"><title>Fee Collection Statement — '+this.esc(this.ctx.term||'')+'</title>'+
+      '<style>@page{size:A4 portrait;margin:12mm}'+
+      'body{font-family:"Segoe UI",system-ui,Arial,sans-serif;color:#0f172a;margin:0}'+
+      'table{page-break-inside:auto}tr{page-break-inside:avoid;page-break-after:auto}'+
+      'thead{display:table-header-group}h3{page-break-after:avoid}'+
+      '@media print{.no-print{display:none}}</style></head><body>'+
+      head+sum+
+      ((scope==='both'||scope==='paid') ? paidTbl : '')+
+      ((scope==='both'||scope==='debtors') ? owingTbl : '')+
+      foot+'</body></html>';
+
+    const w=window.open('','_blank');
+    if(!w){ toast('Allow pop-ups to print the statement.','warning',7000); return; }
+    w.document.open(); w.document.write(body); w.document.close();
+    setTimeout(()=>{ try{ w.focus(); w.print(); }catch(_){} }, 600);
+    try{ if(window.App&&App.logActivity) App.logActivity('fee-statement','fees',(this.ctx.cls||'all')+':'+g.paid.length+'/'+g.owing.length); }catch(_){}
+  },
+  cell(label,value){
+    return '<td style="border:1px solid #94a3b8;padding:4px 7px"><div style="font-size:7.5pt;text-transform:uppercase;letter-spacing:.05em;color:#64748b">'+label+
+      '</div><div style="font-size:11pt;font-weight:800">'+value+'</div></td>';
+  },
+  async exportCSV(){
+    try{ await this.load(); }catch(e){ toast('CSV failed: '+(e.message||e),'danger',7000); return; }
+    const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+    const lines=[['Group','Student','Admission No','Class','Bill','Paid','Balance','Arrears','Total Due','Status','Receipts','Last Payment','Payment Schedule']];
+    const g=this.grouped();
+    const add=(grp,list)=>list.forEach(x=>{
+      const ps=(this.pays[x.student_id]||[]).map(p=>(p.payment_date||p.created_at||'')+' '+p.amount_paid).join(' | ');
+      lines.push([grp,x.student,x.admission_no,x.class,x.bill,x.paid,x.balance,x.arrears,x.total_due,x.status,x.receipts,x.last_payment,ps]);
+    });
+    add('FULLY PAID',g.paid); add('PART-PAID',g.partial); add('NOT PAID',g.untouched);
+    const csv=lines.map(r=>r.map(q).join(',')).join('\n');
+    const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+    a.download='fee-collection-statement-'+(this.ctx.cls||'whole-school').replace(/[^a-z0-9]+/gi,'-').toLowerCase()+'-'+scDay(new Date())+'.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),8000);
+    toast('CSV exported — '+this.rows.length+' students.','success',6000);
+  }
+};
+if(document.getElementById('fs-class')) document.addEventListener('DOMContentLoaded',()=>FeeStatement.init());
+document.addEventListener('DOMContentLoaded',()=>{ if(document.getElementById('fs-out')) setTimeout(()=>FeeStatement.preview(),900); });
+['fs-class','fs-scope','fs-schedule'].forEach(id=>document.addEventListener('DOMContentLoaded',()=>{
+  const e=document.getElementById(id); if(e) e.addEventListener('change',()=>FeeStatement.preview());
+}));
+
+/* =====================================================================
+   V12.62 (item 4) — FeeRepair: the one-click fix for every derived record.
+   ===================================================================== */
+const FeeRepair={
+  esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));},
+  money(n){return((window.SCHOOL&&SCHOOL.currency)||'₦')+Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2});},
+  async init(){
+    try{
+      const {data}=await sb.from('students').select('class').limit(20000);
+      const cls=[...new Set((data||[]).map(x=>String(x.class||'').trim()).filter(Boolean))].sort();
+      const el=document.getElementById('rep-class');
+      if(el)(data||[]).length&&cls.forEach(c=>{const o=document.createElement('option');o.value=c;o.textContent=c;el.appendChild(o);});
+    }catch(_){}
+  },
+  async run(dry){
+    const box=document.getElementById('rep-out'); if(!box) return;
+    const cls=(document.getElementById('rep-class')||{}).value||'';
+    if(!dry && !confirm('Rebuild the fee ledger for '+(cls||'the whole school')+'?\n\nEvery receipt snapshot, arrears figure and lock state will be recomputed from the fee engine. Nothing is deleted. This is safe to run more than once.')) return;
+    box.innerHTML='<span class="pulse">'+(dry?'Checking':'Repairing')+' every student…</span>';
+    try{
+      const r=await sb.rpc('sc_fee_repair_all',{p_dry_run:!!dry,p_class:cls||null,p_student:null});
+      if(r.error) throw r.error;
+      const d=r.data||{};
+      if(d.ok===false) throw new Error(d.error||'Repair failed');
+      const c=d.counts||{};
+      const items=[
+        ['Receipts with no term/session',c.missing_period,'repaired automatically — they were invisible to every total'],
+        ['Unlinked receipts (no student)',c.unlinked_receipts,'needs you: pick the student on that row'],
+        ['Zero / negative amounts',c.non_positive,'needs you: verify in the cash book'],
+        ['Duplicate receipt groups',c.duplicate_groups,'needs you: delete the double entry'],
+        ['Students billed ₦0 but paying',c.no_fee_structure,'needs you: set the class fee structure'],
+        ['Students who overpaid',c.overpaid,'a credit is due — verify the amounts'],
+        ['Students with an opening balance',c.with_opening_arrears,'carried over from the paper ledger']
+      ];
+      let h='<div class="notice '+(dry?'':'notice-success')+'" style="margin-bottom:10px">'+
+        (dry?'Read-only check complete — nothing has been changed.':(this.esc(d.note||'Ledger rebuilt.')))+
+        '<br><b>'+Number(d.students_scanned||0)+'</b> student(s) checked'+
+        (dry?'':' · <b>'+Number(d.students_rebuilt||0)+'</b> rebuilt · total outstanding now <b>'+this.money(d.outstanding_after)+'</b>')+
+        '</div>';
+      h+='<div class="table-wrap"><table><thead><tr><th>What was checked</th><th>Found</th><th>What it means</th></tr></thead><tbody>';
+      items.forEach(([label,n,note])=>{
+        const bad=Number(n||0)>0;
+        h+='<tr><td>'+label+'</td><td><b style="color:'+(bad?'#b45309':'#166534')+'">'+Number(n||0)+'</b></td><td style="font-size:.84rem;color:var(--gray-600)">'+note+'</td></tr>';
+      });
+      h+='</tbody></table></div>';
+      const f=d.findings||[];
+      if(f.length){
+        h+='<details style="margin-top:10px"'+(f.length<6?' open':'')+'><summary style="cursor:pointer;font-weight:700;font-size:.88rem">📋 Every finding ('+f.length+')</summary>'+
+           '<div class="table-wrap" style="margin-top:8px"><table><thead><tr><th>Student</th><th>Kind</th><th>What we found</th><th>What to do</th></tr></thead><tbody>'+
+           f.slice(0,200).map(x=>'<tr><td><b>'+this.esc(x.student||('×'+x.count))+'</b></td><td><span class="badge">'+this.esc(x.kind)+'</span></td><td style="font-size:.82rem">'+this.esc(x.issue||'')+'</td><td style="font-size:.82rem;color:var(--gray-600)">'+this.esc(x.fix||'')+'</td></tr>').join('')+
+           '</tbody></table></div></details>';
+      } else {
+        h+='<p style="color:#166534;font-weight:700;margin-top:10px">✅ No problems found — every receipt, snapshot and balance is consistent.</p>';
+      }
+      box.innerHTML=h;
+      if(!dry){
+        toast('Ledger repaired for '+Number(d.students_rebuilt||0)+' student(s).','success',8000);
+        try{ FeeSegment.load(); }catch(_){}
+        try{ if(window.App&&App.loadDashFees) App.loadDashFees(); }catch(_){}
+      }
+    }catch(e){
+      const msg=String(e.message||e);
+      box.innerHTML='<div class="notice notice-error">'+(/sc_fee_repair_all|schema cache|function/i.test(msg)
+        ? 'The one-click repair needs the V12.62 database pack — run <code>database/complete-schema.sql</code> in Supabase, then reload.'
+        : this.esc(msg))+'</div>';
+    }
+  }
+};
+if(document.getElementById('rep-class')) document.addEventListener('DOMContentLoaded',()=>FeeRepair.init());
+
+
+/* =====================================================================
+   V12.66 — FeeTruth: the printable, line-by-line account for one student.
+   Reads sc_fee_truth_sheet, which itself reads sc_fee_ledger_for — the SAME
+   function the dashboard card and this page use. There is no second engine.
+   ===================================================================== */
+const FeeTruth={
+  esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));},
+  money(n){return((window.SCHOOL&&SCHOOL.currency)||'₦')+Number(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});},
+  _last:null,
+  async init(){
+    try{
+      const {data}=await sb.from('students').select('id,full_name,admission_no,class').order('class').limit(20000);
+      const el=document.getElementById('ft-student'); if(!el) return;
+      (data||[]).forEach(s=>{const o=document.createElement('option');o.value=s.id;
+        o.textContent=(s.full_name||'')+' · '+(s.class||'')+(s.admission_no?' · '+s.admission_no:'');el.appendChild(o);});
+    }catch(_){}
+  },
+  async load(){
+    const box=document.getElementById('ft-out'); if(!box) return;
+    const id=(document.getElementById('ft-student')||{}).value||'';
+    if(!id){box.innerHTML='<div class="notice notice-warning">Choose a student first.</div>';return;}
+    box.innerHTML='<span class="pulse">Building the account…</span>';
+    const r=await sb.rpc('sc_fee_truth_sheet',{p_student:id});
+    if(r.error){box.innerHTML='<div class="notice notice-error">'+this.esc(r.error.message)+'</div>';return;}
+    const d=r.data||{};
+    if(d.ok===false){box.innerHTML='<div class="notice notice-error">'+this.esc(d.error||'Could not load')+'</div>';return;}
+    this._last=d;
+    const h=(d.headline||{}), st=d.student||{}, per=d.period||{}, cur=(window.SCHOOL&&SCHOOL.currency)||'₦';
+    const m=n=>cur+Number(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+    const out=Number(h.total_outstanding||0)>0;
+
+    let html='<div id="ft-print">';
+    html+='<h3 style="margin:6px 0 2px">'+this.esc(st.name||'')+' <small style="color:var(--gray-500);font-weight:500">'
+        + this.esc(st.class||'')+(st.arm?' · '+this.esc(st.arm):'')+(st.admission_no?' · '+this.esc(st.admission_no):'')+'</small></h3>';
+    html+='<p style="margin:0 0 10px;color:var(--gray-600);font-size:.86rem">'+this.esc(per.term||'')+' '+this.esc(per.session||'')
+        + ' · generated '+new Date().toLocaleString()+'</p>';
+
+    /* V12.68 — where the term came from and which price list was matched */
+    const pv=d.provenance||{};
+    if(pv.headline){
+      const soft=(pv.tone&&pv.tone!=='ok');
+      html+='<div style="border-left:4px solid '+(pv.tone==='ok'?'#16a34a':(pv.tone==='warn'?'#f59e0b':'#dc2626'))+';background:'
+        +(pv.tone==='ok'?'#f0fdf4':(pv.tone==='warn'?'#fffbeb':'#fef2f2'))+';padding:7px 11px;border-radius:8px;font-size:.8rem;color:#334155;margin-bottom:10px">'
+        +(pv.tone==='ok'?'✅ ':soft?'⚠️ ':'ℹ️ ')+this.esc(pv.headline)
+        +(pv.rung?' <code style="font-size:.74rem;color:#64748b">'+this.esc(pv.rung)+'</code>':'')
+        +(pv.fix?'<div style="margin-top:3px;color:#78350f">'+this.esc(pv.fix)+'</div>':'')+'</div>';
+    }
+    /* the five numbers, in the order every screen shows them */
+    /* V12.69 — build the tile list BEFORE mapping it. The opening-balance tile
+       is conditional, so the array must be assembled first: appending the map
+       straight onto a ternary only maps the final array literal and leaves the
+       opening tile as raw "label,value,colour" text. */
+    const tiles=[];
+    if(Number(h.opening_arrears||0)>0) tiles.push(['Opening balance (before School Connect)',m(h.opening_arrears),'#b45309']);
+    tiles.push(['Total fees this term',(h.bill_known===false?'not published':m(h.net_bill)),(h.bill_known===false?'#b45309':'#0f172a')]);
+    tiles.push(['Paid (all receipts)',m(h.paid_this_term),'#15803d']);
+    tiles.push(['Balance this term',m(h.balance_this_term),Number(h.balance_this_term)>0?'#b91c1c':'#15803d']);
+    tiles.push(['Previous terms owing',Number(h.arrears||0)>0?m(h.arrears):'—',Number(h.arrears)>0?'#b91c1c':'#64748b']);
+    tiles.push(['TOTAL OUTSTANDING',m(h.total_outstanding),out?'#b91c1c':'#15803d']);
+    html+='<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:12px">'
+      +tiles.map(([l,v,c])=>'<div><div style="font-size:1.35rem;font-weight:900;color:'+c+'">'+v+'</div>'
+        +'<div style="font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;color:var(--gray-500)">'+l+'</div></div>').join('')
+      +'</div>';
+
+    /* the arithmetic — four labelled lines that add up */
+    const ar=d.arithmetic||[];
+    if(ar.length){
+      html+='<div class="table-wrap"><table style="font-size:.88rem"><thead><tr><th style="text-align:left">The calculation</th><th>Amount</th><th style="text-align:left">Why</th></tr></thead><tbody>'
+        + ar.map((x,i)=>{const last=i===ar.length-1;
+            return '<tr'+(last?' style="background:#f8fafc;font-weight:800"':'')+'>'
+              +'<td style="text-align:left">'+this.esc(x.line)+'</td>'
+              +'<td style="color:'+(Number(x.amount)<0?'#15803d':'#0f172a')+'">'+(Number(x.amount)<0?'−':'')+this.money(Math.abs(Number(x.amount)||0))+'</td>'
+              +'<td style="text-align:left;font-size:.8rem;color:var(--gray-600)">'+this.esc(x.note||'')+'</td></tr>';}).join('')
+        +'</tbody></table></div>';
+    } else if(h.bill_working){ html+='<div class="notice">'+this.esc(h.bill_working)+'</div>'; }
+
+    /* the bill breakdown */
+    const bk=d.bill_breakdown||[];
+    if(bk.length){
+      html+='<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;font-size:.86rem">📋 What the bill is made of</summary>'
+        +'<div class="table-wrap" style="margin-top:6px"><table style="font-size:.85rem"><tbody>'
+        + bk.map(x=>'<tr><td>'+this.esc(x.item)+'</td><td style="text-align:right"><b>'+this.money(x.amount)+'</b></td></tr>').join('')
+        +'</tbody></table></div></details>';
+    }
+
+    /* which earlier terms are owing */
+    const ad=d.arrears_detail||[];
+    if(ad.length){
+      html+='<details style="margin-top:8px" open><summary style="cursor:pointer;font-weight:700;font-size:.86rem;color:#b91c1c">🧮 Earlier terms still owing ('+ad.length+')</summary>'
+        +'<div class="table-wrap" style="margin-top:6px"><table style="font-size:.85rem"><thead><tr><th style="text-align:left">Term</th><th>Session</th><th>Billed</th><th>Paid</th><th>Owing</th><th>Basis</th></tr></thead><tbody>'
+        + ad.map(x=>'<tr><td style="text-align:left">'+this.esc(x.term||'—')+(x.opening?' <span style="font-size:.72rem;color:#7c3aed">(before School Connect)</span>':'')+'</td>'
+            +'<td>'+this.esc(x.session||'—')+'</td>'
+            +'<td>'+this.money(x.bill)+'</td><td>'+this.money(x.paid)+'</td>'
+            +'<td><b style="color:#b91c1c">'+this.money(x.owing)+'</b></td>'
+            +'<td style="font-size:.78rem;color:var(--gray-600)">'+this.esc(x.source==='receipt'?'from the receipt records':'class fee structure')+'</td></tr>').join('')
+        +'</tbody></table></div></details>';
+    }
+
+    /* the checks — anything the bursar must know */
+    const ck=d.checks||[];
+    if(ck.length){
+      html+='<div class="notice notice-warning" style="margin-top:10px;font-size:.85rem"><b>⚠️ Worth knowing</b><ul style="margin:6px 0 0 18px">'
+        + ck.map(x=>'<li>'+this.esc(x.detail||x.check)+'</li>').join('')+'</ul></div>';
+    }
+
+    /* every receipt, and whether it counts for this term */
+    const rs=d.receipts||[];
+    if(rs.length){
+      const counted=rs.filter(x=>x.for_this_term), other=rs.filter(x=>!x.for_this_term);
+      html+='<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;font-size:.86rem">🧾 All receipts ('+rs.length+') — '
+        + counted.length+' for this term, '+other.length+' for other terms</summary>'
+        +'<div class="table-wrap" style="margin-top:6px"><table style="font-size:.82rem"><thead><tr><th>Date</th><th>Amount</th><th>Method</th><th>Term</th><th>Reference</th><th>Counts?</th></tr></thead><tbody>'
+        + rs.map(x=>'<tr><td>'+this.esc(String(x.date||'').slice(0,10))+'</td>'
+            +'<td style="text-align:right"><b style="color:#15803d">'+this.money(x.amount)+'</b></td>'
+            +'<td>'+this.esc(x.method||'—')+'</td>'
+            +'<td>'+this.esc((x.term||'—')+(x.session?' · '+x.session:''))+'</td>'
+            +'<td>'+this.esc(x.reference||'—')+'</td>'
+            +'<td>'+(x.for_this_term?'<b style="color:#15803d">this term</b>':'<span style="color:var(--gray-500)">other term</span>')+'</td></tr>').join('')
+        +'</tbody></table></div></details>';
+    }
+    html+='<p style="font-size:.75rem;color:var(--gray-500);margin-top:10px">Every figure here comes from the same server-side engine that prints the dashboard card and this page. They cannot disagree.</p>';
+    html+='</div>';
+    box.innerHTML=html;
+  },
+  print(){
+    if(!this._last){toast('Open a truth sheet first.','warning');return;}
+    const el=document.getElementById('ft-print'); if(!el) return;
+    const sc=window.SCHOOL||{};
+    const w=window.open('','_blank'); if(!w){toast('Allow popups to print.','warning');return;}
+    w.document.write('<html><head><title>Fee Statement — '+this.esc((this._last.student||{}).name||'')+'</title>'
+      +'<style>@page{size:A4;margin:14mm}body{font-family:Georgia,serif;color:#111;font-size:12px}'
+      +'h1{text-align:center;font-size:18px;margin:0}h2{text-align:center;font-size:13px;font-weight:400;color:#555;margin:2px 0 14px}'
+      +'table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #999;padding:5px 7px;font-size:11px}'
+      +'th{background:#e2e8f0}.sig{margin-top:34px;display:flex;justify-content:space-between;font-size:11px}'
+      +'.sig div{width:44%;border-top:1px solid #111;padding-top:6px;text-align:center}</style></head><body>'
+      +'<h1>'+this.esc(sc.name||'School')+'</h1><h2>FEE STATEMENT · '+this.esc((this._last.student||{}).name||'')+' · '
+      +this.esc((this._last.period||{}).term||'')+' '+this.esc((this._last.period||{}).session||'')+'</h2>'
+      +el.innerHTML
+      +'<div class="sig"><div>Bursar / Accounts</div><div>Parent / Guardian</div></div>'
+      +'<p style="text-align:center;font-size:9px;color:#777;margin-top:16px">Generated by School Connect · '
+      +new Date().toLocaleString()+' · This statement is produced from the school\'s own ledger.</p>'
+      +'<script>window.onload=()=>window.print()<\/script></body></html>');
+    w.document.close();
+  },
+  async reconcile(){
+    const box=document.getElementById('ft-out'); if(!box) return;
+    box.innerHTML='<span class="pulse">Checking every student on every reader…</span>';
+    const r=await sb.rpc('sc_fee_reconcile',{p_student:null});
+    if(r.error){box.innerHTML='<div class="notice notice-error">'+this.esc(r.error.message)+'</div>';return;}
+    const d=r.data||{};
+    if(d.ok===false){box.innerHTML='<div class="notice notice-error">'+this.esc(d.error||'Failed')+'</div>';return;}
+    let h='<div class="notice '+(d.clean?'notice-success':'notice-error')+'"><b>'+(d.clean?'✅ ':'⚠️ ')
+      +Number(d.students||0)+' student(s) checked · '+Number(d.mismatches||0)+' discrepancy(ies)</b><br>'+this.esc(d.message||'')+'</div>';
+    const f=d.findings||[];
+    if(f.length){
+      h+='<div class="table-wrap" style="margin-top:10px"><table style="font-size:.84rem"><thead><tr><th>Student</th><th>Class</th><th>Field</th><th>Ledger</th><th>Account</th><th>Family card</th><th>What to do</th></tr></thead><tbody>'
+        + f.slice(0,200).map(x=>'<tr><td><b>'+this.esc(x.student||'')+'</b><br><small>'+this.esc(x.admission_no||'')+'</small></td>'
+          +'<td>'+this.esc(x.class||'')+'</td><td><span class="badge">'+this.esc(x.field||'')+'</span></td>'
+          +'<td>'+this.money(x.ledger)+'</td><td>'+this.money(x.account)+'</td>'
+          +'<td>'+this.money(x.family!=null?x.family:x.account)+'</td>'
+          +'<td style="font-size:.8rem">'+this.esc(x.fix||'')+'</td></tr>').join('')
+        +'</tbody></table></div>';
+    }
+    box.innerHTML=h;
+  }
+};
+if(document.getElementById('ft-student')) document.addEventListener('DOMContentLoaded',()=>FeeTruth.init());
+
+
+
+/* ===== FM — V10.1 (#7): Master financial records export ===== */
+const FM={rows:[],ctx:{},
+  esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));},
+  money(n){return((window.SCHOOL&&SCHOOL.currency)||'₦')+Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2});},
+  async init(){try{const {data}=await sb.from('classes').select('name').order('name');const el=document.getElementById('fm-class');if(el)(data||[]).forEach(c=>{const o=document.createElement('option');o.value=c.name;o.textContent=c.name;el.appendChild(o);});}catch(_){}},
+  async load(){
+    const cls=(document.getElementById('fm-class')||{}).value||'';
+    const box=document.getElementById('fm-out');box.innerHTML='<span class="pulse">Computing every student\'s financial state…</span>';
+    const r=await sb.rpc('sc_class_fee_master',{p_class:cls});
+    if(r.error){box.innerHTML='<div class="notice notice-error">'+this.esc(/could not find|does not exist|schema cache/i.test(r.error.message||'')?'Run database/complete-schema.sql once, then rebuild.':r.error.message)+'</div>';return;}
+    const d=r.data||{};if(d.ok===false){box.innerHTML='<div class="notice notice-error">'+this.esc(d.error||'Failed')+'</div>';return;}
+    this.rows=d.rows||[];this.ctx={cls:cls,term:d.term,session:d.session};
+    if(!this.rows.length){box.innerHTML='<p style="color:var(--gray-500)">No students found'+(cls?' in '+this.esc(cls):'')+'.</p>';return;}
+    let tb=0,tp=0,to=0;this.rows.forEach(x=>{tb+=Number(x.bill)||0;tp+=Number(x.paid)||0;to+=Number(x.total_due)||0;});
+    box.innerHTML='<div id="fm-print-area"><h3 style="text-align:center;margin:4px 0">'+this.esc((window.SCHOOL&&SCHOOL.name)||'School')+'</h3>'
+      +'<p style="text-align:center;margin:0 0 8px;color:var(--gray-600)">MASTER FINANCIAL RECORDS · '+this.esc(cls||'ALL CLASSES')+' · '+this.esc(d.term||'')+' '+this.esc(d.session||'')+' · generated '+new Date().toLocaleString()+'</p>'
+      +'<div class="table-wrap"><table><thead><tr><th>#</th><th>Student</th><th>Adm. No</th><th>Class</th><th>Dept</th><th>Term bill</th><th>Aid</th><th>Paid</th><th>Balance</th><th>Prev. terms owing</th><th>TOTAL DUE</th></tr></thead><tbody>'
+      +this.rows.map((x,i)=>'<tr><td>'+(i+1)+'</td><td><b>'+this.esc(x.student)+'</b></td><td>'+this.esc(x.admission_no||'')+'</td><td>'+this.esc(x.class||'')+'</td><td>'+this.esc(x.department||'')+'</td><td>'+this.money(x.bill)+'</td><td>'+(Number(x.aid)>0?'−'+this.money(x.aid):'—')+'</td><td>'+this.money(x.paid)+'</td><td>'+this.money(x.balance)+'</td><td>'+(Number(x.arrears)>0?'<b style="color:#b91c1c">'+this.money(x.arrears)+'</b>':'—')+'</td><td><b style="color:'+(Number(x.total_due)>0?'#b91c1c':'#15803d')+'">'+this.money(x.total_due)+'</b></td></tr>').join('')
+      +'<tr style="background:var(--gray-100);font-weight:800"><td colspan="5">TOTALS · '+this.rows.length+' student(s)</td><td>'+this.money(tb)+'</td><td></td><td>'+this.money(tp)+'</td><td></td><td></td><td>'+this.money(to)+'</td></tr></tbody></table></div></div>';},
+  printPDF(){const el=document.getElementById('fm-print-area');if(!el){toast('Build the master sheet first.','warning');return;}
+    const w=window.open('','_blank');if(!w){toast('Allow popups to print.','warning');return;}
+    w.document.write('<html><head><title>Master Financial Records</title><style>@page{size:A4 landscape;margin:8mm}body{font-family:Arial;padding:10px;color:#111}table{width:100%;border-collapse:collapse}th,td{border:1px solid #334155;padding:4px 6px;font-size:10.5px;text-align:left}th{background:#e2e8f0}h3{margin:0;text-align:center}</style></head><body>'+el.innerHTML+'<p style="text-align:center;font-size:9px;color:#64748b;margin-top:10px">Generated by School Connect · HMG Concepts · Bursar signature: ______________________</p><script>window.onload=()=>window.print()<\/script></body></html>');w.document.close();},
+  exportCSV(){if(!this.rows.length){toast('Build the master sheet first.','warning');return;}
+    const esc2=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+    const csv=['Student,Admission No,Class,Department,Term Bill,Aid,Paid,Balance,Previous Terms Owing,Total Due']
+      .concat(this.rows.map(x=>[x.student,x.admission_no,x.class,x.department,x.bill,x.aid,x.paid,x.balance,x.arrears,x.total_due].map(esc2).join(','))).join('\n');
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='master-financial-records'+(this.ctx.cls?'-'+this.ctx.cls.replace(/\s+/g,'_'):'')+'.csv';a.click();}
+};
+document.addEventListener('DOMContentLoaded',()=>FM.init());FM.init();
+
+/* V12.62: inline handlers resolve through window — expose the controller. */
+window.FAM = FAM;
+
+/* V12.62: inline handlers resolve through window — expose the controller. */
+window.FM = FM;
+
+/* V12.62: inline handlers resolve through window — expose the controller. */
+window.FeeRepair = FeeRepair;
+
+/* V12.62: inline handlers resolve through window — expose the controller. */
+window.FeeStatement = FeeStatement;
+</script>
+<script>
+/* V10.9 (#1): FEE LEDGER DOCTOR UI — renders the sc_fee_ledger_doctor scan,
+   grouped by error kind, with per-row shortcuts into the fees table. */
+/* =====================================================================
+   V12.60 — PAID vs DEBTORS SEGMENTATION (fees.html)
+   ---------------------------------------------------------------------
+   Reads sc_fee_overview / sc_fee_roster (server-side truth, same engine as
+   the dashboard widget) and lets the bursar act on the filtered set with
+   ONE call to sc_set_student_locks_by_filter — no row-by-row clicking.
+   ===================================================================== */
+const FeeSegment={
+  rows:[], sum:null,
+  flag(v){ return Number(v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); },
+  badge(s){
+    const map={paid:['#dcfce7','#166534','✅ Fully paid'],debtor:['#fee2e2','#991b1b','🔴 Debtor'],
+               partial:['#fef3c7','#92400e','🟠 Part-paid'],'no-bill':['#f1f5f9','#475569','⚪ No fee structure']};
+    const m=map[s]||map['no-bill'];
+    return '<span class="badge" style="background:'+m[0]+';color:'+m[1]+';font-weight:800">'+m[2]+'</span>';
+  },
+  async init(){
+    const sel=document.getElementById('seg-class'); if(!sel) return;
+    try{
+      const {data}=await sb.from('students').select('class').limit(20000);
+      const classes=[...new Set((data||[]).map(x=>String(x.class||'').trim()).filter(Boolean))].sort();
+      sel.innerHTML='<option value="">— whole school —</option>'+classes.map(c=>'<option value="'+this.esc(c)+'">'+this.esc(c)+'</option>').join('');
+    }catch(_){ }
+    this.load();
+  },
+  esc(s){ return (window.esc?esc(s):String(s==null?'':s)).toString().replace(/</g,'&lt;'); },
+  async load(){
+    const box=document.getElementById('seg-out'); if(!box) return;
+    const cls=(document.getElementById('seg-class')||{}).value||'';
+    const filter=(document.getElementById('seg-filter')||{}).value||'all';
+    box.innerHTML='<span class="pulse">Loading…</span>';
+    try{
+      const r=await sb.rpc('sc_fee_roster',{p_class:cls||null,p_term:null,p_session:null,p_filter:filter});
+      if(r.error) throw r.error;
+      const d=r.data||{};
+      if(d.ok===false) throw new Error(d.error||'Could not load');
+      this.rows=d.rows||[]; this.sum=d;
+      const money=(n)=>'₦'+this.flag(n);
+      document.getElementById('seg-summary').innerHTML=
+        '<span class="badge" style="background:#eff6ff;color:#1e40af;padding:8px 12px">Term: '+this.esc(d.term||'')+' · '+this.esc(d.session||'')+'</span>'+
+        '<span class="badge" style="background:#f1f5f9;color:#0f172a;padding:8px 12px">Students: <b>'+Number(d.students||0)+'</b></span>'+
+        '<span class="badge" style="background:#dcfce7;color:#166534;padding:8px 12px">Fully paid: <b>'+Number(d.fully_paid||0)+'</b></span>'+
+        '<span class="badge" style="background:#fee2e2;color:#991b1b;padding:8px 12px">Debtors: <b>'+Number(d.debtors||0)+'</b></span>'+
+        '<span class="badge" style="background:#fef3c7;color:#92400e;padding:8px 12px">Part-paid: <b>'+Number(d.partial||0)+'</b></span>'+
+        '<span class="badge" style="background:#f1f5f9;color:#0f172a;padding:8px 12px">Billed: <b>'+money(d.billed)+'</b></span>'+
+        '<span class="badge" style="background:#dcfce7;color:#166534;padding:8px 12px">Collected: <b>'+money(d.collected)+'</b></span>'+
+        '<span class="badge" style="background:#fee2e2;color:#991b1b;padding:8px 12px">Outstanding: <b>'+money(d.outstanding)+'</b></span>'+
+        '<span class="badge" style="background:#eef2ff;color:#3730a3;padding:8px 12px">Collection rate: <b>'+Number(d.collection_rate||0)+'%</b></span>'+
+        /* V12.61 (#5): the SAME four lines the dashboard card prints, so the two
+           screens can be reconciled by eye line by line — bill + aid + arrears
+           − paid = outstanding, identically in both places. */
+        '<div style="flex-basis:100%;display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:.84rem">'+
+          '<b style="color:#334155">Reconciliation:</b>'+
+          '<span>Term bill <b>'+money(d.billed)+'</b></span><span style="color:#15803d">− Aid <b>'+money(d.aid)+'</b></span>'+
+          '<span style="color:#b91c1c">+ Arrears <b>'+money(d.arrears)+'</b></span>'+
+          '<span style="color:#15803d">− Paid <b>'+money(d.collected)+'</b></span>'+
+          '<span>= <b style="color:#b91c1c">Outstanding '+money(d.outstanding)+'</b></span>'+
+          '<span style="color:#64748b">(net bill '+money(d.net_bill)+')</span>'+
+        '</div>';
+      const act=document.getElementById('seg-actions'); if(act) act.style.display='flex';
+      if(!this.rows.length){
+        box.innerHTML='<div class="notice">No students match this filter'+(filter!=='all'?' — try “Everyone”.':'')+'.</div>'; return;
+      }
+      box.innerHTML='<div class="table-wrap"><table><thead><tr><th>#</th><th>Student</th><th>Class</th><th>Bill</th><th>Paid</th><th>Balance</th><th>Arrears</th><th>TOTAL due</th><th>Status</th><th>Portal</th></tr></thead><tbody>'+
+        this.rows.map((x,i)=>'<tr>'+
+          '<td>'+(i+1)+'</td>'+
+          '<td><b>'+this.esc(x.student)+'</b><br><small style="color:#64748b">'+this.esc(x.admission_no||'')+'</small></td>'+
+          '<td>'+this.esc(x.class||'')+'</td>'+
+          '<td>'+money(x.bill)+'</td>'+
+          '<td style="color:#166534;font-weight:700">'+money(x.paid)+'</td>'+
+          '<td>'+money(x.balance)+'</td>'+
+          '<td style="color:#b91c1c;font-weight:'+(Number(x.arrears)>0.005?'800':'400')+'">'+(Number(x.arrears)>0.005?money(x.arrears):'')+'</td>'+
+          '<td><b style="color:'+(Number(x.total_due)>0?'#b91c1c':'#166534')+'">'+money(x.total_due)+'</b></td>'+
+          '<td>'+this.badge(x.status)+'</td>'+
+          '<td>'+(x.portal_locked?'<span style="color:#b91c1c;font-weight:800">🔒 locked</span>':'<span style="color:#166534">open</span>')+'</td>'+
+        '</tr>').join('')+'</tbody></table></div>'+
+        '<p style="font-size:.82rem;color:#64748b">Balance is this term&rsquo; bill minus payments; TOTAL due adds any previous-term arrears still owing. These are the exact numbers the dashboard widget shows.</p>';
+    }catch(e){
+      const msg=String(e.message||e);
+      box.innerHTML='<div class="notice notice-error">'+(/could not find the function|does not exist|schema cache/i.test(msg)
+        ? 'Run <code>database/complete-schema.sql</code> in Supabase to enable fee segmentation.'
+        : this.esc(msg))+'</div>';
+    }
+  },
+  async lock(kind,locked){
+    /* V12.61 (#4): unlocking must reach the students the CURRENT FILTER HIDES.
+       With the view on "debtors only", the already-cleared students were not in
+       this.rows, so "unlock" silently restored almost nobody. Locking = the
+       debtors in view; unlocking = the complement of them, fetched from the
+       server. Both still respect the class dropdown. */
+    const cls=(document.getElementById('seg-class')||{}).value||'';
+    const debtors=this.rows.filter(x=>Number(x.total_due)>0).map(x=>x.student_id).filter(Boolean);
+    let ids=debtors;
+    if(!locked){
+      try{
+        let all=[],from=0;
+        for(;;){ let q=sb.from('students').select('id').order('id').range(from,from+999);
+          if(cls) q=q.eq('class',cls);
+          const {data,error}=await q; if(error) throw error;
+          const rows=data||[]; rows.forEach(r=>all.push(r.id));
+          if(rows.length<1000) break; from+=1000; }
+        const owe=new Set(debtors);
+        ids=all.filter(id=>!owe.has(id));
+      }catch(e){
+        toast('Could not read the full list to unlock — narrow to a class first.','warning',8000);
+        ids=this.rows.map(x=>x.student_id).filter(Boolean);
+      }
+    }
+    if(!ids.length){ toast('Nothing to '+(locked?'lock':'unlock')+' in the current view.','warning',6000); return; }
+    const extra = locked ? ' Only students who still owe will be locked.' : '';
+    if(!confirm((locked?'LOCK':'UNLOCK')+' '+(kind==='report'?'report cards':'portal access')+' for '+ids.length+' student(s) in the current view?'+extra)) return;
+
+    let msg='';
+    if(locked){ try{ msg=(window.prompt('Message these students/parents will see:','Portal access is paused until outstanding school fees are cleared. Please contact the bursary.')||'').trim(); }catch(_){ } }
+    toast('Updating '+ids.length+' student(s)…','info',3000);
+    sb.rpc('sc_set_student_locks_by_filter',{p_kind:kind,p_locked:!!locked,p_message:msg||null,p_class:null,p_only_debtors:!!locked,p_student_ids:ids,p_term:null,p_session:null})
+      .then(r=>{
+        if(r.error) throw r.error;
+        const d=r.data||{};
+        if(d.ok===false) throw new Error(d.error||'Failed');
+        toast((locked?'🔒 Locked':'🔓 Unlocked')+' '+Number(d.updated||ids.length)+' student(s).','success',7000);
+        this.load();
+      })
+      .catch(e=>toast('Could not update access: '+(e.message||e),'danger',9000));
+  },
+  exportCSV(){
+    if(!this.rows.length){ toast('Load the list first.','warning'); return; }
+    const head=['Student','Admission no','Class','Bill','Paid','Balance','Arrears','Total due','Status','Portal locked'];
+    const csv=[head.join(',')].concat(this.rows.map(x=>[x.student,x.admission_no,x.class,x.bill,x.paid,x.balance,x.arrears,x.total_due,x.status,x.portal_locked].map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(','))).join('\n');
+    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+    a.download='fee-segmentation-'+(this.sum&&this.sum.term||'term')+'.csv'; a.click();
+  }
+};
+document.addEventListener('DOMContentLoaded',function(){ try{ FeeSegment.init(); }catch(_){ } });
+const FeeClassPickers = {
+  IDS: ['fdx-class', 'fba-class'],
+  async sources(){
+    const out = new Set();
+    const add = v => { const t = String(v == null ? '' : v).trim(); if (t) out.add(t); };
+    try { const r = await sb.from('students').select('class').not('class','is',null).limit(5000); (r.data||[]).forEach(x=>add(x.class)); } catch(_){ }
+    if (!out.size) { try { const r = await sb.from('classes').select('name').limit(500); (r.data||[]).forEach(x=>add(x.name)); } catch(_){ } }
+    if (!out.size) { try { const r = await sb.from('class_fee_structure').select('class').limit(500); (r.data||[]).forEach(x=>add(x.class)); } catch(_){ } }
+    return [...out].sort((a,b)=>a.localeCompare(b, undefined, {numeric:true}));
+  },
+  paint(el, list){
+    if (!el) return 0;
+    const keep = el.value;
+    const head = el.querySelector('option[value=""]');
+    const label = head ? head.textContent : 'ALL classes';
+    el.innerHTML = '<option value="">' + label + '</option>' +
+      list.map(c => '<option value="' + String(c).replace(/[&<>"]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m])) + '">' + String(c).replace(/[&<>]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[m])) + '</option>').join('');
+    if (keep && list.includes(keep)) el.value = keep;
+    el.disabled = list.length === 0;
+    el.title = list.length ? '' : 'No classes found yet — add learners or a class fee structure first.';
+    return list.length;
+  },
+  async fill(){
+    const els = [...new Set([...this.IDS, ...[...document.querySelectorAll('select[data-class-picker]')].map(e=>e.id).filter(Boolean)])]
+      .map(id => document.getElementById(id)).filter(Boolean);
+    if (!els.length) return 0;
+    const list = await this.sources();
+    let n = 0; els.forEach(el => { n = this.paint(el, list); });
+    return n;
+  }
+};
+window.FeeClassPickers = FeeClassPickers;
+document.addEventListener('DOMContentLoaded', () => { try { FeeClassPickers.fill(); } catch(_){ } });
+
+const FeeDoctor={
+  esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));},
+  money(n){ return ((window.SCHOOL&&SCHOOL.currency)||'₦')+Number(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); },
+
+  /* V12.86 (items 7 & 8) — the checks the doctor can act on.
+     Every entry has: what it found, what it means for the money, exactly what
+     the fix does, and the label on the button. The wording lives here so the
+     database only has to return counts. */
+  CHECKS:{
+    unlinked_receipts:{icon:'🔗',label:'Receipts attached to no learner',fixable:true,
+      means:'Money was received but the row names nobody, so it counts for no balance.',
+      how:'Links the receipt to the one learner whose name matches exactly. It refuses when two learners share the name — that is left for you.',
+      btn:'Link to the learner'},
+    duplicate_receipts:{icon:'👯',label:'The same receipt entered twice',fixable:true,
+      means:'Same learner, same amount, same date and same reference — the balance is understated by the copy.',
+      how:'Keeps the earliest row and removes the exact copies only. A receipt with any difference is never touched.',
+      btn:'Remove the exact copies'},
+    nonpositive_amounts:{icon:'0️⃣',label:'Zero or negative amounts',fixable:true,
+      means:'Phantom rows that distort counts, averages and the day book.',
+      how:'Removes rows whose amount is zero or below. No money can be lost this way — such a row records no money.',
+      btn:'Remove phantom rows'},
+    missing_period:{icon:'🗓',label:'Receipts with no term or session',fixable:true,
+      means:'They are counted in NO total, so a paid parent still looks in arrears.',
+      how:'Stamps the current term and session on them, exactly as the bursar would by hand.',
+      btn:'Stamp the current period'},
+    overpayments:{icon:'💸',label:'Paid beyond the bill',fixable:true,
+      means:'The learner has paid more than the term bill. This is very often a NEW learner billed without their new-student fees, not a real overpayment.',
+      how:'Records the excess as a credit balance on the learner — no receipt is edited or deleted. Check the price list first: if the new-student fees are missing, add them and re-run.',
+      btn:'Hold the excess as credit'},
+    cbt_two_columns:{icon:'🧮',label:'CBT scores in two report columns',fixable:true,
+      means:'One CBT score was written into two different report columns, so the report total counts it twice.',
+      how:'Keeps the column that the exam itself names as its report column (falling back to the earliest row) and removes the duplicate. The score is not altered.',
+      btn:'Keep the exam’s own column'},
+    conflicting_structures:{icon:'🏷',label:'Two active price lists for one class and term',fixable:true,
+      means:'Two bills exist for the same class, arm, term and learner type — which one a particular page reads is a coin toss.',
+      how:'Keeps the most recently updated list for each learner type and deactivates the older ones. Nothing is deleted; deactivated lists stay for the record.',
+      btn:'Keep the newest list'},
+    aid_naming_nobody:{icon:'🎁',label:'Aid naming nobody',fixable:true,
+      means:'An approved bursary or scholarship is applied to no learner, so nobody receives it.',
+      how:'Marks the orphan award as void so it stops skewing the aid total. Re-create it against the right learner if it was real.',
+      btn:'Void the orphan award'}
+  },
+  /* informational rows — the doctor still reports them, they need a human */
+  INFO:{
+    periods_no_dates:{icon:'📅',label:'Academic periods with no dates',
+      means:'Arrears for those terms cannot be proven, so they are not charged.',how:'Open Academic Setup and give the period a start and end date.'},
+    class_bills_zero:{icon:'🈳',label:'Class fees that bill zero',
+      means:'Every learner in that class looks fully paid.',how:'Fill the class price list (Fee Structure) for the current term.'},
+    opening_balances:{icon:'📗',label:'Opening balances carried from paper',
+      means:'Old debt brought forward from before School Connect.',how:'Convert them to invoices once, if the debt is real.'}
+  },
+
+  /* the entry point: v4 first, then the older doctors so the button never dies */
+  async run(heal, only){
+    const box=document.getElementById('fee-doctor-out'); if(!box||!window.sb)return;
+    box.innerHTML='<span class="pulse">'+(heal?'Repairing':'Scanning')+' the whole ledger…</span>';
+    const r=await sb.rpc('sc_fee_doctor_v4',{p_apply:!!heal,p_only:only||null});
+    if(!r.error && r.data && r.data.ok!==false){ return this.renderV4(r.data,box); }
+    if(/function|schema cache|does not exist/i.test(String((r.error&&r.error.message)||''))){
+      return this.runLegacy(heal,box);
+    }
+    box.innerHTML='<div class="notice notice-error">'+this.esc((r.data&&r.data.error)||(r.error&&r.error.message)||'Scan failed')+'</div>';
+  },
+
+  renderV4(d, box){
+    const checks=(d.checks||[]);
+    const fixable=checks.filter(c=>c.fixable);
+    const broken=fixable.filter(c=>Number(c.found)>0);
+    const infoOnly=checks.filter(c=>!c.fixable && Number(c.found)>0);
+    let h='<div class="notice '+(broken.length?(d.applied?'notice-warning':'notice-info'):'notice-success')+'"><b>'
+      + (d.applied?'Repairs applied — these are the counts that are LEFT.':'Read-only check — nothing was changed.')+'</b><br>'
+      + 'Term <b>'+this.esc(d.term||'')+' '+this.esc(d.session||'')+'</b> · '
+      + fixable.length+' fixable check(s) · <b>'+(broken.length?broken.length+' still open':'none open')+'</b>'
+      + '</div>';
+    h+='<div class="table-wrap"><table style="font-size:.86rem"><thead><tr><th style="text-align:left">Check</th>'
+      + '<th>Found</th><th style="text-align:left">What it means for the money</th>'
+      + '<th style="text-align:left">What the fix does</th><th></th></tr></thead><tbody>';
+    checks.forEach(c=>{
+      const meta=this.CHECKS[c.key]||this.INFO[c.key]||{icon:'❓',label:c.key,means:'',how:''};
+      const n=Number(c.found||0);
+      h+='<tr'+(n>0?(c.fixable?' style="background:#fffbeb"':' style="background:#f8fafc"'):'')+'>'
+        + '<td style="text-align:left">'+meta.icon+' '+this.esc(meta.label)+'</td>'
+        + '<td><b style="color:'+(n>0?(c.fixable?'#b45309':'#475569'):'#166534')+'">'+n+'</b></td>'
+        + '<td style="text-align:left;color:var(--gray-600)">'+this.esc(meta.means||'')+'</td>'
+        + '<td style="text-align:left;color:var(--gray-600)">'+this.esc(meta.how||'')+'</td>'
+        + '<td>'+(c.fixable
+            ? (n>0?'<button class="btn btn-sm btn-primary" onclick="FeeDoctor.run(true,\''+this.esc(c.key)+'\')">🩹 '+this.esc(meta.btn||'Fix this one')+'</button>'
+                   :'<span style="color:#166534;font-weight:700">✔ clear</span>')
+            : (n>0?'<span class="badge" style="background:#e2e8f0;color:#334155">needs you</span>':''))+'</td></tr>';
+    });
+    h+='</tbody></table></div>';
+    if(!broken.length) h+='<p style="color:#166534;font-weight:700;margin-top:10px">✅ Every fixable finding is at zero. Pressing the button again will report zero as well — nothing is re-raised.</p>';
+    if(infoOnly.length) h+='<p style="font-size:.82rem;color:var(--gray-500);margin-top:8px">The greyed rows cannot be fixed by a tool: they need a decision from you (a price list to fill, a period to date, a paper debt to confirm).</p>';
+    h+='<p style="font-size:.82rem;color:var(--gray-500);margin-top:8px">Every repair is written to the repair log with who ran it, what it changed and how many rows it touched — see <b>🧾 Repair history</b>.</p>';
+    box.innerHTML=h;
+    if(window.App&&App.logActivity)App.logActivity(d.applied?'fee-doctor-v4-fix':'fee-doctor-v4-scan','fee_payments',broken.length+' open');
+  },
+
+  /* item 8 — one press fixes everything that can be fixed, then re-reads */
+  async fixEverything(){
+    const box=document.getElementById('fee-doctor-out'); if(!box||!window.sb)return;
+    if(!confirm('Repair everything that can be repaired safely?\n\nEach fix is described on the page before you press it. No money record is ever deleted: duplicates are exact copies, phantom rows hold no money, and an overpayment is held as credit. It is safe to run this any number of times.')) return;
+    box.innerHTML='<span class="pulse">Repairing every fixable finding…</span>';
+    const keys=Object.keys(this.CHECKS);
+    const done=[];
+    for(const k of keys){
+      const r=await sb.rpc('sc_fee_doctor_v4',{p_apply:true,p_only:k});
+      const c=(r.data&&r.data.checks||[]).find(x=>x.key===k);
+      done.push({key:k,left:c?Number(c.found):null,error:r.error?String(r.error.message||r.error):null});
+    }
+    const r2=await sb.rpc('sc_fee_doctor_v4',{p_apply:false,p_only:null});
+    if(r2.error||!r2.data||r2.data.ok===false){ box.innerHTML='<div class="notice notice-error">'+this.esc((r2.error&&r2.error.message)||'Re-scan failed')+'</div>'; return; }
+    this.renderV4(r2.data,box);
+    const stuck=done.filter(x=>x.error||Number(x.left)>0);
+    const note=document.createElement('div');
+    note.className='notice '+(stuck.length?'notice-warning':'notice-success');
+    note.style.marginTop='10px';
+    note.innerHTML=stuck.length
+      ? '<b>'+stuck.length+' check(s) still report something after their fix.</b> '+
+        stuck.map(x=>'<br>· '+this.esc((this.CHECKS[x.key]||{}).label||x.key)+(x.error?' — '+this.esc(x.error):' — '+x.left+' left')).join('')
+      : '<b>✅ Everything fixable is now zero.</b> Press the button again: it reports the same zeros, so nothing is re-raised.';
+    box.prepend(note);
+  },
+
+  async history(){
+    const box=document.getElementById('fee-doctor-out'); if(!box||!window.sb)return;
+    box.innerHTML='<span class="pulse">Reading the repair log…</span>';
+    const {data,error}=await sb.from('sc_repair_log').select('ran_at,actor,check_key,action,rows_affected').order('ran_at',{ascending:false}).limit(60);
+    if(error){ box.innerHTML='<div class="notice notice-error">'+this.esc(error.message)+'</div>'; return; }
+    if(!(data||[]).length){ box.innerHTML='<div class="notice">No repair has been recorded yet on this database.</div>'; return; }
+    box.innerHTML='<div class="table-wrap"><table style="font-size:.84rem"><thead><tr><th>When</th><th>Check</th><th>What was done</th><th>Rows</th></tr></thead><tbody>'
+      + data.map(x=>'<tr><td>'+this.esc(String(x.ran_at||'').slice(0,16).replace('T',' '))+'</td><td>'+this.esc(x.check_key)+'</td><td>'+this.esc(String(x.action||'').replace(/_/g,' '))+'</td><td>'+Number(x.rows_affected||0)+'</td></tr>').join('')
+      + '</tbody></table></div>';
+  },
+
+  /* the pre-V12.86 doctors, kept so an older database still answers */
+  async runLegacy(heal, box){
+    const cls=(document.getElementById('fdx-class')||{}).value||'';
+    const v2=await sb.rpc('sc_fee_doctor_v2',{p_class:cls||null,p_student:null,p_dry_run:!heal});
+    if(!v2.error && v2.data && v2.data.ok!==false){ return this.renderV2(v2.data,heal,box); }
+    const r=await sb.rpc('sc_fee_ledger_doctor',{p_heal:!!heal});
+    if(r.error||!r.data||r.data.ok===false){
+      const msg=(r.data&&r.data.error)||(r.error&&r.error.message)||'Scan failed';
+      box.innerHTML='<p style="color:#b91c1c">'+(/sc_fee_ledger_doctor|schema cache|function/i.test(String(msg))?'The Fee Doctor needs a one-time database update — run database/complete-schema.sql in Supabase.':this.esc(msg))+'</p>';
+      return;
+    }
+    const d=r.data, issues=d.issues||[], KINDS=this.KINDS;
+    if(!issues.length){box.innerHTML='<div style="background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:12px 14px;color:#166534;font-weight:700">✅ Ledger clean.</div>';return;}
+    const groups={};issues.forEach(i=>{(groups[i.kind]=groups[i.kind]||[]).push(i);});
+    box.innerHTML=Object.keys(groups).map(k=>{
+      const meta=KINDS[k]||['❓ '+k,'#f8fafc','#334155'];
+      return '<div style="background:'+meta[1]+';border:1px solid '+meta[2]+'33;border-left:5px solid '+meta[2]+';border-radius:10px;padding:10px 14px;margin-bottom:10px">'
+        +'<b style="color:'+meta[2]+'">'+meta[0]+' · '+groups[k].length+'</b>'
+        +'<ul style="margin:6px 0 0 18px;font-size:.86rem;line-height:1.6">'+groups[k].slice(0,12).map(i=>'<li><b>'+this.esc(i.student||'')+'</b>'+(i.amount!=null?' · '+Number(i.amount).toLocaleString():'')+'<br><span style="color:var(--gray-600)">'+this.esc(i.advice||'')+'</span></li>').join('')+'</ul></div>';
+    }).join('');
+  }
+};
+
+FeeDoctor.LABELS = {
+  bill_unknown:['Learners with NO fee structure','Their bill shows zero — which is NOT a zero debt.'],
+  unlinked_receipt:['Receipts attached to no student','Money was taken but belongs to nobody.'],
+  duplicate_receipt:['Possible double entries','Same student, amount, date and reference twice.'],
+  non_positive_amount:['Zero or negative amounts','Phantom rows that distort counts and averages.'],
+  missing_period:['Receipts with no term/session','They were counted in NO total — balances understated.'],
+  overpaid:['Overpayments','Paid more than owed — a credit or refund is due.'],
+  report_double_count:['CBT scores in two columns','A single score added to the report total twice.'],
+  undated_period:['Academic periods with no dates','Arrears for those terms cannot be proven, so are NOT charged.'],
+  zero_class_fee:['Class fees that bill zero','Every learner in that class looks fully paid.'],
+  structure_conflict:['Conflicting class fee structures','More than one active structure for a class/term.'],
+  orphan_aid:['Aid naming nobody','An approved bursary applied to no learner.'],
+  future_dated:['Future-dated receipts','They count, but the day book will look wrong.'],
+  opening_balance:['Opening balances','Carried from the paper ledger. Nothing to fix.'],
+  stale_snapshots:['Stale report snapshots','A report sheet disagrees with its own marks.']
+};
+FeeDoctor.KINDS = {duplicate:['👯 Possible double entries','#fef2f2','#dc2626'],unlinked:['🔗 Payments with no student linked','#fff7ed','#ea580c'],non_positive:['0️⃣ Zero / negative amounts','#fef2f2','#dc2626'],future_dated:['📅 Future-dated payments','#fefce8','#ca8a04'],overpayment:['💸 Paid beyond the bill','#fdf2f8','#be185d'],no_period:['🗓 Missing term/session','#eff6ff','#2563eb'],stale_snapshot:['🧮 Stale totals (run Heal)','#f5f3ff','#7c3aed']};
+FeeDoctor.money = function(n){ return ((window.SCHOOL&&SCHOOL.currency)||'₦')+Number(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); };
+FeeDoctor.renderV2 = function(d, heal, box){
+  const c = d.counts||{}, fx = d.fixed||{};
+  const keys = Object.keys(this.LABELS);
+  let any = 0;
+  let h = '<div class="notice ' + (heal?'notice-success':'notice-info') + '" style="margin-bottom:10px"><b>'
+        + (heal?'Diagnosis complete — fixable items repaired.':'Read-only check — nothing was changed.') + '</b><br>'
+        + Number(d.students||0) + ' student(s) examined · outstanding <b>' + this.money(d.outstanding) + '</b>'
+        + ' · collected <b>' + this.money(d.collected) + '</b>'
+        + (heal ? '<br>Repaired: ' + Number(fx.missing_period||0) + ' receipt term(s) stamped · '
+                + Number(fx.snapshots||0) + ' snapshot(s) rebuilt' : '')
+        + '</div>';
+  h += '<div class="table-wrap"><table><thead><tr><th style="text-align:left">Check</th><th>Found</th>'
+     + '<th style="text-align:left">What it means for the money</th></tr></thead><tbody>';
+  keys.forEach(k => {
+    const v = Number(c[k]||0); if (v > 0) any++;
+    const lab = this.LABELS[k];
+    h += '<tr' + (v>0?' style="background:#fffbeb"':'') + '><td style="text-align:left">' + lab[0] + '</td>'
+       + '<td><b style="color:' + (v>0?'#b45309':'#166534') + '">' + v + '</b></td>'
+       + '<td style="text-align:left;font-size:.84rem;color:var(--gray-600)">' + lab[1] + '</td></tr>';
+  });
+  h += '</tbody></table></div>';
+  if (!any) h += '<p style="color:#166534;font-weight:700;margin-top:10px">✅ Every one of the fourteen checks passed.</p>';
+  const findings = (d.findings||[]).filter(x => !/_detail$/.test(x.kind||''));
+  if (findings.length) {
+    h += '<details style="margin-top:10px" open><summary style="cursor:pointer;font-weight:700;font-size:.88rem">'
+       + '📋 Findings that need a decision (' + findings.length + ')</summary>'
+       + '<div class="table-wrap" style="margin-top:8px"><table><thead><tr><th>Student</th><th>Check</th>'
+       + '<th style="text-align:left">What we found</th><th style="text-align:left">What to do</th></tr></thead><tbody>'
+       + findings.slice(0,200).map(x => '<tr><td><b>' + this.esc(x.student || ('×'+(x.count||1))) + '</b>'
+           + (x.class?'<br><small>' + this.esc(x.class) + '</small>':'') + '</td>'
+           + '<td><span class="badge">' + this.esc(x.kind||'') + '</span></td>'
+           + '<td style="text-align:left;font-size:.82rem">' + this.esc(x.issue||'') + '</td>'
+           + '<td style="text-align:left;font-size:.82rem;color:var(--gray-600)">' + this.esc(x.fix||'') + '</td></tr>').join('')
+       + '</tbody></table></div></details>';
+  }
+  const detail = (d.findings||[]).filter(x => /_detail$/.test(x.kind||''));
+  if (detail.length) {
+    h += '<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700;font-size:.88rem">'
+       + '🔍 Affected rows (' + detail.length + ')</summary>'
+       + '<div class="table-wrap" style="margin-top:8px"><table style="font-size:.84rem"><thead><tr><th>Student</th>'
+       + '<th>Detail</th><th>Amount</th><th style="text-align:left">What to do</th></tr></thead><tbody>'
+       + detail.slice(0,300).map(x => '<tr><td><b>' + this.esc(x.student||'') + '</b>'
+           + (x.class?'<br><small>' + this.esc(x.class) + '</small>':'') + '</td>'
+           + '<td>' + this.esc(x.day || x.references || '') + '</td>'
+           + '<td>' + (x.amount!=null ? this.money(x.amount) : '—') + '</td>'
+           + '<td style="text-align:left;font-size:.8rem;color:var(--gray-600)">' + this.esc(x.fix||'') + '</td></tr>').join('')
+       + '</tbody></table></div></details>';
+  }
+  h += '<p style="font-size:.82rem;color:var(--gray-500)">Fix a row in the table below (Edit/Delete) — the student\'s whole term recomputes automatically. Re-scan afterwards.</p>';
+  box.innerHTML = h;
+  if (window.App && App.logActivity) App.logActivity(heal?'fee-doctor-v2-heal':'fee-doctor-v2-scan','fee_payments', String(findings.length)+' finding(s)');
+};
+
+/* V12.62: inline handlers resolve through window — expose the controller. */
+window.FeeDoctor = FeeDoctor;
+
+/* =====================================================================
+   V12.67 — FeeInvoice: raise invoices, so a bill is RECORDED not inferred.
+   ===================================================================== */
+const FeeInvoice={
+  esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));},
+  money(n){return((window.SCHOOL&&SCHOOL.currency)||'₦')+Number(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});},
+  out(h){const b=document.getElementById('inv-out'); if(b) b.innerHTML=h;},
+  async init(){
+    try{
+      const {data}=await sb.from('students').select('class').limit(20000);
+      const cls=[...new Set((data||[]).map(x=>String(x.class||'').trim()).filter(Boolean))].sort();
+      const el=document.getElementById('inv-class');
+      if(el) cls.forEach(c=>{const o=document.createElement('option');o.value=c;o.textContent=c;el.appendChild(o);});
+      const {data:ap}=await sb.from('academic_periods').select('term,session,is_current').limit(200);
+      const tEl=document.getElementById('inv-term');
+      if(tEl) [...new Set((ap||[]).map(x=>x.term).filter(Boolean))].forEach(t=>{
+        const o=document.createElement('option');o.value=t;o.textContent=t;tEl.appendChild(o);});
+    }catch(_){}
+  },
+  async raise(priorTerms){
+    const cls=(document.getElementById('inv-class')||{}).value||'';
+    const term=(document.getElementById('inv-term')||{}).value||'';
+    if(priorTerms && !confirm(
+      'Raise invoices for EARLIER terms as well?\n\n'+
+      'Only continue if these learners really were billed for those terms. '+
+      'Each earlier term becomes a real invoice, which will then appear as previous-terms-owing. '+
+      'If in doubt, cancel: raising this term alone is the safe choice.')) return;
+    this.out('<span class="pulse">Raising invoices…</span>');
+    try{
+      const r=await sb.rpc('sc_fee_invoice_sync_all',{p_class:cls||null,p_term:term||null,p_session:null,p_prior_terms:!!priorTerms});
+      if(r.error) throw r.error;
+      const d=r.data||{}; if(d.ok===false) throw new Error(d.error||'Failed');
+      let h='<div class="notice notice-success"><b>✅ '+Number(d.raised||0)+' invoice(s) raised for '+this.esc(d.term||'')+' '+this.esc(d.session||'')+'.</b><br>'
+        + this.esc(d.message||'')+'</div>';
+      if(Number(d.kept_overrides||0)>0)
+        h+='<div class="notice" style="margin-top:8px">'+Number(d.kept_overrides)+' learner(s) have a figure set by hand for this term; the class structure did not replace it.</div>';
+      if(Number(d.unbilled||0)>0){
+        h+='<div class="notice notice-warning" style="margin-top:8px"><b>'+Number(d.unbilled)+' learner(s) could not be invoiced</b> — no fee structure exists for their class this term, so no bill was invented.<ul style="margin:6px 0 0 18px;font-size:.86rem">'
+          + (d.skipped||[]).slice(0,20).map(x=>'<li><b>'+this.esc(x.student||'')+'</b> · '+this.esc(x.class||'')+' — '+this.esc(x.reason||'')+'</li>').join('')
+          + '</ul></div>';
+      }
+      h+='<p style="font-size:.83rem;color:var(--gray-600);margin-top:10px">The dashboard, this table, every receipt and the parent portal now read these invoices. Re-running is safe — it updates, never duplicates.</p>';
+      this.out(h);
+      try{ FeeSegment.load(); }catch(_){}
+      try{ if(window.App&&App.loadDashFees) App.loadDashFees(); }catch(_){}
+    }catch(e){
+      const m=String(e.message||e);
+      this.out('<div class="notice notice-error">'+(/sc_fee_invoice|schema cache|does not exist/i.test(m)
+        ? 'Invoicing needs the V12.67 database pack — run <code>database/complete-schema.sql</code> in Supabase, then reload.'
+        : this.esc(m))+'</div>');
+    }
+  },
+  async migrate(dry){
+    /* V12.86 (item 6) — “stored” and “should be” were both showing up as wrong
+       in the same table, because the old repair rewrote EVERY receipt with one
+       inferred figure. It now compares, classifies and only touches what it can
+       prove. The table below says, row by row, which of the two numbers is the
+       record — and leaves anything unexplained exactly as it is. */
+    this.out('<span class="pulse">Reading every stored receipt total…</span>');
+    try{
+      const r=await sb.rpc('sc_fee_truth_migrate',{p_dry_run:!!dry});
+      if(r.error) throw r.error;
+      const d=r.data||{}; if(d.ok===false) throw new Error(d.error||'Failed');
+      const fix=Number(d.fixed||0), keep=Number(d.kept_correct||0), rev=Number(d.needs_review||0);
+      let h='<div class="notice '+(fix>0&&!dry?'notice-success':'notice-info')+'"><b>'
+        + (dry?'Check only — nothing has been changed.':'Repair finished.')+'</b><br>'
+        + Number(d.scanned||0)+' receipt row(s) examined · <b>'+keep+'</b> already correct · <b>'+fix+'</b> '
+        + (dry?'repairable safely':'repaired') + ' · <b>'+rev+'</b> left for a human decision.'
+        + '</div>';
+      h+='<div class="notice" style="font-size:.85rem"><b>Which number is the record?</b> '
+        + 'A receipt stores the term bill that was in force when it was issued, so the two columns can legitimately differ: '
+        + '<b>Stored</b> is what the school recorded on that day; <b>Should be</b> is the bill the school publishes today. '
+        + 'The verdict column says what happened: <span class="badge">correct</span> the two agree; '
+        + '<span class="badge">fix</span> the stored figure is provably a running total, an older bill or a mis-typed figure — it is rewritten; '
+        + '<span class="badge">keep</span> the difference cannot be explained from the records, so <b>it is left alone</b>; '
+        + '<span class="badge">review</span> there is no bill on record at all — raise invoices for that term first.</div>';
+      const s2=d.samples||[];
+      if(s2.length){
+        const badge=v=>({correct:'#166534',fix:'#b45309',keep:'#475569',review:'#7c3aed'}[v]||'#475569');
+        const why={invoice_is_the_recorded_bill:'the invoice for that term is the record — the receipt stored something else',
+          running_balance:'the receipt stored the running total, not the bill',
+          bill_increased:'the price list went up after this receipt was issued',
+          unexplained:'the difference cannot be explained from the records — for example a new learner billed without their new-student fees',
+          no_bill_on_record:'no invoice or price list says what was billed that term'};
+        h+='<div class="table-wrap" style="margin-top:10px"><table style="font-size:.85rem"><thead><tr><th>Student</th><th>Term</th>'
+          +'<th>Stored</th><th>Should be</th><th>Difference</th><th style="text-align:left">Verdict</th></tr></thead><tbody>'
+          + s2.map(x=>'<tr><td><b>'+this.esc(x.student||'')+'</b></td><td>'+this.esc((x.term||'')+' '+(x.session||''))+'</td>'
+            +'<td>'+this.money(x.stored)+'</td><td><b>'+this.money(x.correct)+'</b></td>'
+            +'<td'+(Number(x.difference)>0?' style="color:#b91c1c"':'')+'>'+(x.difference==null?'—':this.money(x.difference))+'</td>'
+            +'<td style="text-align:left"><b style="color:'+badge(x.verdict)+'">'+this.esc(x.verdict||'')+'</b><br>'
+            +'<small style="color:var(--gray-600)">'+this.esc(why[x.why]||x.why||'')+'</small></td></tr>').join('')
+          +'</tbody></table></div>';
+        if(!dry && fix>0) h+='<p style="font-size:.83rem;color:var(--gray-600);margin-top:8px">The rows marked <b>keep</b> were not touched. Most of them are new learners whose bill includes new-student-only fees: fix the price list for that class and term, then check again.</p>';
+      } else {
+        h+='<p style="color:#166534;font-weight:700;margin-top:10px">✅ Every stored receipt total already matches its bill.</p>';
+      }
+      this.out(h);
+      if(!dry){ try{ FeeSegment.load(); }catch(_){} try{ if(window.App&&App.loadDashFees) App.loadDashFees(); }catch(_){} }
+    }catch(e){
+      this.out('<div class="notice notice-error">'+this.esc(e.message||e)+'</div>');
+    }
+  },
+  async opening(dry){
+    this.out('<span class="pulse">Reading opening balances…</span>');
+    try{
+      const r=await sb.rpc('sc_fee_opening_to_invoice',{p_dry_run:!!dry});
+      if(r.error) throw r.error;
+      const d=r.data||{}; if(d.ok===false) throw new Error(d.error||'Failed');
+      let h='<div class="notice '+(Number(d.count||0)>0?'notice-info':'notice-success')+'"><b>'+this.esc(d.message||'')+'</b></div>';
+      const st=d.students||[];
+      if(st.length){
+        h+='<div class="table-wrap" style="margin-top:10px"><table style="font-size:.85rem"><thead><tr><th>Student</th><th>Balance</th><th>Note</th></tr></thead><tbody>'
+          + st.slice(0,100).map(x=>'<tr><td>'+this.esc(x.student||'')+'</td><td><b>'+this.money(x.amount)+'</b></td><td>'+this.esc(x.note||'')+'</td></tr>').join('')
+          + '</tbody></table></div>';
+      }
+      this.out(h);
+      if(!dry){ try{ FeeSegment.load(); }catch(_){} }
+    }catch(e){
+      this.out('<div class="notice notice-error">'+this.esc(e.message||e)+'</div>');
+    }
+  },
+  async list(){
+    this.out('<span class="pulse">Loading invoices…</span>');
+    try{
+      const cls=(document.getElementById('inv-class')||{}).value||'';
+      let q=sb.from('sc_fee_invoice').select('student_id_ref,class,term,session,amount,aid,net_amount,source,note').order('session').order('term').limit(2000);
+      if(cls) q=q.ilike('class',cls);
+      const {data,error}=await q;
+      if(error) throw error;
+      if(!(data||[]).length){ this.out('<div class="notice">No invoices yet. Press <b>Raise invoices for this term</b>.</div>'); return; }
+      this.out('<div class="table-wrap"><table style="font-size:.85rem"><thead><tr><th>Adm. No</th><th>Class</th><th>Term</th><th>Session</th><th>Billed</th><th>Aid</th><th>Net bill</th><th>Source</th><th>Note</th></tr></thead><tbody>'
+        + data.map(x=>'<tr><td>'+this.esc(x.student_id_ref||'')+'</td><td>'+this.esc(x.class||'')+'</td><td>'+this.esc(x.term||'')+'</td><td>'+this.esc(x.session||'')+'</td>'
+          +'<td>'+this.money(x.amount)+'</td><td>'+(Number(x.aid)>0?'−'+this.money(x.aid):'—')+'</td>'
+          +'<td><b>'+this.money(x.net_amount)+'</b></td><td><span class="badge">'+this.esc(x.source||'')+'</span></td>'
+          +'<td style="font-size:.8rem;color:var(--gray-600)">'+this.esc(x.note||'')+'</td></tr>').join('')
+        + '</tbody></table></div><p style="font-size:.8rem;color:var(--gray-500);margin-top:8px">'+data.length+' invoice(s). One per learner per term.</p>');
+    }catch(e){
+      this.out('<div class="notice notice-error">'+this.esc(e.message||e)+'</div>');
+    }
+  }
+};
+if(document.getElementById('inv-class')) document.addEventListener('DOMContentLoaded',()=>FeeInvoice.init());
+window.FeeInvoice = FeeInvoice;
+
+/* V12.66: the printable fee statement + reconciliation. */
+window.FeeTruth = FeeTruth;
+
+/* V12.62: inline handlers resolve through window — expose the controller. */
+window.FeeSegment = FeeSegment;
+
+/* V12.71 (item 5): the reports a board asks for — aged arrears, collection
+   summary, and the adjustments register. Every figure comes from
+   sc_fee_aged_arrears / sc_fee_collection_summary / sc_fee_adjustments, which
+   re-read the invoice and payment ledgers on every call. Nothing is cached, so
+   this panel cannot disagree with the Fees table above it. */
+const FeeReports = {
+  _data: null,
+  esc: s => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'),
+  money(n){ return ((window.SCHOOL && SCHOOL.currency) || '₦') + Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2}); },
+
+  async load(){
+    const out = document.getElementById('fr-out');
+    const st  = document.getElementById('fr-status');
+    if(!window.sb){ out.innerHTML = '<div class="notice notice-error">Not signed in.</div>'; return; }
+    out.innerHTML = '<div class="notice"><span class="pulse">Reading the invoice and payment ledgers…</span></div>';
+    try{
+      const [ag, cs, ad, cr] = await Promise.all([
+        sb.rpc('sc_fee_aged_arrears', { p_as_of: null, p_class: null, p_term: null, p_session: null }),
+        sb.rpc('sc_fee_collection_summary', { p_term: null, p_session: null }),
+        sb.rpc('sc_fee_adjustments', { p_term: null, p_session: null }),
+        sb.rpc('sc_fee_cash_reconciliation', { p_from: null, p_to: null })
+      ]);
+      for(const r of [ag, cs, ad, cr]){
+        if(r.error) throw r.error;
+        if(r.data && r.data.ok === false) throw new Error(r.data.error || 'Refused.');
+      }
+      this._data = { aged: ag.data, coll: cs.data, adj: ad.data, recon: cr.data };
+      if(st) st.textContent = 'Built ' + new Date().toLocaleTimeString() + ' · engine ' + ((ag.data && ag.data.engine) || 'v12.71');
+      document.getElementById('fr-csv').disabled = false;
+      this.render();
+    }catch(e){
+      const msg = String(e.message || e);
+      out.innerHTML = '<div class="notice notice-error"><b>The reports could not be built.</b><br>' + this.esc(msg)
+        + (/function|schema cache|does not exist/i.test(msg)
+            ? '<br>Run the latest <b>complete-schema.sql</b> — the financial report functions arrive with it.'
+            : '') + '</div>';
+    }
+  },
+
+  render(){
+    const d = this._data; if(!d) return;
+    const t = (d.aged && d.aged.totals) || {};
+    const g = (d.coll && d.coll.totals) || {};
+    const onlyOverdue = document.getElementById('fr-only-overdue');
+    const overdue = Number(t['0_30']||0) + Number(t['31_60']||0) + Number(t['61_90']||0) + Number(t['over_90']||0);
+
+    /* --- the four bands, each with the action it implies --- */
+    const band = (label, amount, meaning, colour) =>
+      '<div class="stat-card" style="border-left:4px solid ' + colour + '">'
+      + '<div class="stat-value">' + this.money(amount) + '</div>'
+      + '<div class="stat-label"><b>' + label + '</b><br><span style="font-size:.78rem;color:var(--gray-500)">' + meaning + '</span></div></div>';
+
+    let h = '<div class="stats-grid">'
+      + band('Not yet due', t.not_due, 'billed, but the family is not late', '#94a3b8')
+      + band('0–30 days overdue', t['0_30'], 'send the reminder now', '#fbbf24')
+      + band('31–60 days', t['31_60'], 'phone the family', '#f97316')
+      + band('61–90 days', t['61_90'], 'book a meeting', '#ef4444')
+      + band('Over 90 days', t['over_90'], 'written plan, or write it off', '#7f1d1d')
+      + '</div>';
+
+    h += '<div class="notice" style="font-size:.88rem">'
+      + '<b>' + this.money(overdue) + '</b> is money the school can already chase across <b>'
+      + (t.learners || 0) + ' learner(s)</b>. ' + this.esc((d.aged && d.aged.meaning) || '') + '</div>';
+
+    /* --- collection summary per class --- */
+    const coll = (d.coll && d.coll.rows) || [];
+    h += '<h4 style="margin:16px 0 6px">Collection by class</h4>';
+    if(!coll.length){
+      h += '<div class="notice">No invoices or payments are recorded yet, so there is nothing to summarise.</div>';
+    } else {
+      h += '<div class="table-wrap"><table style="font-size:.88rem"><thead><tr>'
+        + '<th style="text-align:left">Class</th><th>Invoices</th><th>Billed</th><th>Collected</th>'
+        + '<th>Outstanding</th><th>Collection rate</th></tr></thead><tbody>'
+        + coll.map(r => {
+            const rate = (r.rate == null) ? '—' : r.rate + '%';
+            const col = (r.rate != null && Number(r.rate) < 70) ? '#b91c1c' : (r.rate != null ? '#166534' : 'inherit');
+            return '<tr><td style="text-align:left"><b>' + this.esc(r.class || '(no class)') + '</b></td>'
+              + '<td>' + (r.invoices || 0) + '</td>'
+              + '<td>' + this.money(r.billed) + '</td>'
+              + '<td>' + this.money(r.collected) + '</td>'
+              + '<td>' + this.money(r.outstanding) + '</td>'
+              + '<td style="color:' + col + ';font-weight:600">' + rate + '</td></tr>';
+          }).join('')
+        + '<tr style="background:var(--gray-50,#f8fafc);font-weight:700"><td style="text-align:left">Whole school</td>'
+        + '<td></td><td>' + this.money(g.billed) + '</td><td>' + this.money(g.collected) + '</td>'
+        + '<td>' + this.money(g.outstanding) + '</td>'
+        + '<td>' + (g.rate == null ? '—' : g.rate + '%') + '</td></tr>'
+        + '</tbody></table></div>';
+      if(g.rate != null && Number(g.rate) < 70){
+        h += '<div class="notice" style="border-left:3px solid #f97316;font-size:.86rem;margin-top:8px">'
+          + 'A collection rate below 70% at this point in the term usually means invoices went out late, '
+          + 'or a class has no fee structure published. Check <b>Fee Doctor</b> above before chasing families.</div>';
+      }
+    }
+
+    /* --- the aged list itself --- */
+    let rows = (d.aged && d.aged.rows) || [];
+    if(onlyOverdue && onlyOverdue.checked) rows = rows.filter(r => r.band !== 'not_due');
+    h += '<h4 style="margin:16px 0 6px">Learners who owe money'
+       + (onlyOverdue && onlyOverdue.checked ? ' — overdue only' : ' — including money not yet due') + '</h4>';
+    if(!rows.length){
+      h += '<div class="notice notice-success" style="border-left:3px solid #16a34a">'
+         + (onlyOverdue && onlyOverdue.checked
+              ? 'Nothing is overdue. Every invoice is either paid or not yet payable.'
+              : 'No learner owes anything. Every invoice is fully paid.')
+         + '</div>';
+    } else {
+      const pill = b => ({
+        not_due:'background:#e2e8f0;color:#334155', '0_30':'background:#fef3c7;color:#92400e',
+        '31_60':'background:#ffedd5;color:#9a3412', '61_90':'background:#fee2e2;color:#991b1b',
+        over_90:'background:#7f1d1d;color:#fff'
+      }[b] || '');
+      const label = b => ({not_due:'not due','0_30':'0–30 days','31_60':'31–60 days',
+        '61_90':'61–90 days', over_90:'over 90 days'}[b] || b);
+      h += '<div class="table-wrap"><table style="font-size:.86rem"><thead><tr>'
+        + '<th style="text-align:left">Learner</th><th style="text-align:left">Class</th>'
+        + '<th>Outstanding</th><th>Days overdue</th><th>Age band</th></tr></thead><tbody>'
+        + rows.map(r => '<tr><td style="text-align:left"><b>' + this.esc(r.student || '')
+          + '</b><br><small>' + this.esc(r.admission_no || '') + '</small></td>'
+          + '<td style="text-align:left">' + this.esc(r.class || '') + '</td>'
+          + '<td><b>' + this.money(r.outstanding) + '</b></td>'
+          + '<td>' + (Number(r.days_overdue) || 0) + '</td>'
+          + '<td><span style="padding:2px 8px;border-radius:10px;font-size:.78rem;font-weight:600;' + pill(r.band) + '">'
+          + this.esc(label(r.band)) + '</span></td></tr>').join('')
+        + '</tbody></table></div>';
+    }
+
+    /* --- adjustments register --- */
+    const adj = (d.adj && d.adj.rows) || [];
+    h += '<h4 style="margin:16px 0 6px">Adjustments register — every credit, waiver and write-off</h4>';
+    if(!adj.length){
+      h += '<div class="notice" style="font-size:.86rem">No credit, waiver or write-off has been recorded. '
+         + 'When one is granted it appears here permanently, with the reason and the person who approved it — '
+         + 'this is the page a board reads when it questions a total.</div>';
+    } else {
+      h += '<div class="table-wrap"><table style="font-size:.84rem"><thead><tr>'
+        + '<th style="text-align:left">Learner</th><th style="text-align:left">Kind</th><th>Amount</th>'
+        + '<th style="text-align:left">Reason</th><th style="text-align:left">Approved by</th><th>When</th></tr></thead><tbody>'
+        + adj.map(a => '<tr><td style="text-align:left">' + this.esc(a.student || '')
+          + '<br><small>' + this.esc(a.admission_no || '') + '</small></td>'
+          + '<td style="text-align:left">' + this.esc(String(a.kind || '').replace('_',' ')) + '</td>'
+          + '<td>' + this.money(a.amount) + '</td>'
+          + '<td style="text-align:left">' + this.esc(a.reason || '') + '</td>'
+          + '<td style="text-align:left">' + this.esc(a.by || '') + '</td>'
+          + '<td>' + this.esc(a.at || '') + '</td></tr>').join('')
+        + '</tbody></table></div>';
+    }
+    /* --- month-end cash & bank reconciliation --- */
+    const rc = d.recon;
+    if(rc && rc.ok){
+      const rt = rc.totals || {};
+      h += '<h4 style="margin:16px 0 6px">🏦 Cash &amp; bank reconciliation — ' +
+           this.esc(rc.from || '') + ' to ' + this.esc(rc.to || '') + '</h4>';
+      const methods = rc.by_method || [];
+      if(!methods.length){
+        h += '<div class="notice" style="font-size:.86rem">No money was received in this period, so there is nothing to reconcile.</div>';
+      } else {
+        h += '<div class="table-wrap"><table style="font-size:.88rem"><thead><tr>'
+          + '<th style="text-align:left">Method</th><th>Receipts</th><th>Amount</th></tr></thead><tbody>'
+          + methods.map(m => '<tr><td style="text-align:left"><b>' + this.esc(m.method || 'unspecified') + '</b></td>'
+              + '<td>' + (m.receipts || 0) + '</td><td>' + this.money(m.amount) + '</td></tr>').join('')
+          + '<tr style="background:var(--gray-50,#f8fafc);font-weight:700"><td style="text-align:left">Cash</td><td></td>'
+          + '<td>' + this.money(rt.cash) + '</td></tr>'
+          + '<tr style="background:var(--gray-50,#f8fafc);font-weight:700"><td style="text-align:left">Bank</td><td></td>'
+          + '<td>' + this.money(rt.bank) + '</td></tr>'
+          + '<tr style="background:#ecfdf5;font-weight:700"><td style="text-align:left">Total received</td>'
+          + '<td>' + (rt.receipts || 0) + '</td><td>' + this.money(rt.total) + '</td></tr>'
+          + '</tbody></table></div>';
+
+        /* the three things that make money indefensible in an audit */
+        const flags = [];
+        if(Number(rt.no_reference) > 0) flags.push('<b>' + rt.no_reference + '</b> receipt(s) carry no reference number — you cannot trace them to a parent.');
+        if(Number(rt.unallocated) > 0)  flags.push('<b>' + rt.unallocated + '</b> receipt(s) are attached to no learner at all.');
+        if(Number(rt.zero_or_negative) > 0) flags.push('<b>' + rt.zero_or_negative + '</b> receipt(s) are zero or negative.');
+        h += '<div class="notice" style="font-size:.85rem;' + (flags.length ? 'border-left:3px solid #f97316' : 'border-left:3px solid #16a34a') + '">'
+          + (flags.length
+              ? 'Fix these before you sign the month off:<br>• ' + flags.join('<br>• ')
+              : 'Every receipt in this period has a reference, belongs to a learner, and carries a real amount.')
+          + '<br><span style="color:var(--gray-500)">' + this.esc(rc.how_to_use || '') + '</span></div>';
+      }
+    }
+
+    document.getElementById('fr-out').innerHTML = h;
+  },
+
+  scrollRecon(){
+    const out = document.getElementById('fr-out');
+    if(!out) return;
+    const h4 = [...out.querySelectorAll('h4')].find(e => /Cash & bank reconciliation|Cash &amp; bank reconciliation/.test(e.textContent));
+    if(h4) h4.scrollIntoView({behavior:'smooth', block:'center'});
+    else toast('Build the reports first — the reconciliation is part of the same sheet.','warning');
+  },
+
+  csv(){
+    const d = this._data; if(!d || !d.aged){ toast('Build the reports first.','warning'); return; }
+    let rows = d.aged.rows || [];
+    const only = document.getElementById('fr-only-overdue');
+    if(only && only.checked) rows = rows.filter(r => r.band !== 'not_due');
+    if(!rows.length){ toast('Nothing to export.','warning'); return; }
+    const keys = ['student','admission_no','class','outstanding','days_overdue','band'];
+    const body = [['Learner','Admission no','Class','Outstanding','Days overdue','Age band'].join(',')]
+      .concat(rows.map(r => keys.map(k => '"' + String(r[k] ?? '').replace(/"/g,'""') + '"').join(',')))
+      .join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([body], {type:'text/csv'}));
+    a.download = 'aged-arrears-' + scDay(new Date()) + '.csv';
+    a.click();
+  }
+};
+window.FeeReports = FeeReports;
+const _frLoad = document.getElementById('fr-load');
+if(_frLoad) _frLoad.addEventListener('click', () => FeeReports.load());
+const _frCsv = document.getElementById('fr-csv');
+if(_frCsv) _frCsv.addEventListener('click', () => FeeReports.csv());
+const _frOnly = document.getElementById('fr-only-overdue');
+if(_frOnly) _frOnly.addEventListener('change', () => { if(FeeReports._data) FeeReports.render(); });
+/* the reconciliation is part of the same build; this button takes you to it */
+const _frRecon = document.getElementById('fr-recon');
+if(_frRecon) _frRecon.addEventListener('click', () => {
+  if(!FeeReports._data){ FeeReports.load().then(()=>FeeReports.scrollRecon()); return; }
+  FeeReports.scrollRecon();
+});
+</script></body></html>

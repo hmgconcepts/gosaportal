@@ -1,0 +1,2080 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>/* School Connect V12.23 pre-paint theme — robust like Fleet Console + Adewale — runs synchronously before CSS to avoid FOUC */(function(){try{var m=null;try{m=localStorage.getItem('sc-theme');}catch(e){}if(!m){try{m=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}catch(e){m='light';}}m=(m==='dark'?'dark':'light');document.documentElement.setAttribute('data-theme',m);document.documentElement.dataset.theme=m;try{var c=JSON.parse(localStorage.getItem('sc-theme-colors')||'null');if(c&&c.primary){var r=document.documentElement.style;r.setProperty('--primary',c.primary);r.setProperty('--sc-primary',c.primary);if(c.accent){r.setProperty('--accent',c.accent);r.setProperty('--sc-accent',c.accent);r.setProperty('--gradient','linear-gradient(135deg,'+c.primary+' 0%,'+c.accent+' 100%)');}}}catch(e){}}catch(e){}})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Take Exam • School Portal</title>
+<meta name="description" content="Take an online CBT exam. Multi-subject support with subject tabs, anti-cheat monitoring, automatic grading, and printable certificates.">
+<meta name="keywords" content="CBT, online exam, multi-subject, UTME, school, HMG Concepts">
+<meta name="theme-color" content="#0506ae">
+<link rel="icon" type="image/png" href="assets/img/logo-512.jpg">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="assets/img/logo-512.jpg">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Take Exam • School Portal">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+:root{--sc-primary:#0506ae;--sc-accent:#964eec;--primary:#0506ae;--accent:#964eec}
+body{font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;background:#f8fafc;margin:0;padding:0;color:#0f172a;min-height:100vh}
+.login-shell{min-height:100vh;background:linear-gradient(135deg,#eef2ff 0%,#f5f3ff 100%);padding:24px}
+.login-shell .card{background:white;border-radius:18px;box-shadow:0 4px 24px rgba(15,23,42,.08);padding:24px;max-width:840px;margin:0 auto}
+.login-shell .hero-card{text-align:center;margin-bottom:18px;background:linear-gradient(135deg,var(--sc-primary),var(--sc-accent));color:white;padding:24px}
+.exam-school-head{display:grid;grid-template-columns:78px minmax(0,1fr);gap:16px;align-items:center;text-align:left;max-width:720px;margin:0 auto}
+.login-shell .hero-card img{width:72px;height:72px;border-radius:14px;object-fit:contain;background:white;padding:7px;box-sizing:border-box;box-shadow:0 3px 12px rgba(0,0,0,.18)}
+.login-shell h1{display:block!important;margin:0!important;font-size:1.45rem!important;font-weight:900!important;line-height:1.2!important;color:#fff!important;opacity:1!important;visibility:visible!important}
+.exam-school-name-banner{display:block;margin:0 0 10px;padding:8px 12px;border:1px solid rgba(255,255,255,.38);border-radius:10px;background:rgba(0,0,0,.16);color:#fff;font-size:1.05rem;font-weight:900;text-align:center}
+.exam-school-motto{margin:5px 0 0;font-size:.84rem;font-weight:700;opacity:.96}
+.exam-school-contact{margin:5px 0 0;font-size:.76rem;line-height:1.5;opacity:.92}
+.exam-portal-label{margin:10px 0 0;padding-top:9px;border-top:1px solid rgba(255,255,255,.3);font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;font-weight:900;text-align:center}
+.exam-context{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:7px;margin-bottom:12px;padding:10px;border:1px solid #dbeafe;background:#eff6ff;border-radius:12px;font-size:.78rem}
+.exam-context span{display:block;color:#475569}.exam-context b{display:block;color:#0f172a;margin-top:2px}
+@media(max-width:560px){.exam-school-head{grid-template-columns:58px minmax(0,1fr);gap:10px}.login-shell .hero-card img{width:58px;height:58px}.login-shell h1{font-size:1.14rem}.exam-school-contact{font-size:.69rem}}
+.login-shell h2{margin:0 0 8px;font-size:1.15rem;font-weight:800;color:#0f172a}
+.login-shell .form-group{margin-bottom:12px}
+.login-shell .form-group label{display:block;font-weight:600;font-size:.85rem;color:#475569;margin-bottom:5px}
+.login-shell .form-input{width:100%;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;font-size:.92rem;font-family:inherit;box-sizing:border-box;background:white}
+.login-shell .form-input:focus{outline:0;border-color:#0506ae;box-shadow:0 0 0 3px rgba(28,114,231,.15)}
+.login-shell .btn{padding:10px 18px;border-radius:10px;font-weight:700;font-size:.9rem;border:0;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.login-shell .btn-primary{background:linear-gradient(135deg,#0506ae,#964eec);color:white}
+.login-shell .btn-outline{background:transparent;border:1px solid #0506ae;color:#0506ae}
+.login-shell .btn:disabled{opacity:.5;cursor:not-allowed}
+.cbt-subject-tabs{position:sticky;top:0;z-index:20;background:white;display:flex;gap:8px;flex-wrap:wrap;margin:-4px -4px 14px;padding:10px 4px;border-bottom:2px solid #e2e8f0}
+.cbt-subject-tabs .btn{font-weight:800}
+.cbt-subject-tabs .btn-primary{background:linear-gradient(135deg,#0506ae,#964eec);color:white;border:0}
+.pulse{display:inline-block;animation:pulse 1.4s ease-in-out infinite;color:#94a3b8}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+#exam-root .card{border-radius:18px;border:1px solid #e2e8f0;background:white;padding:20px;margin-bottom:14px;box-shadow:0 2px 8px rgba(15,23,42,.04)}
+.q-palette{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.q-palette button{width:34px;height:34px;border-radius:6px;border:1px solid #e2e8f0;background:white;font-weight:700;cursor:pointer;font-size:.82rem}
+.q-palette button.current{background:#0506ae;color:white;border-color:#0506ae}
+.q-palette button.answered{background:#dcfce7;border-color:#86efac}
+.q-palette button.flagged{background:#fef08a;border-color:#fde047}
+.q-palette .label{font-size:.75rem;color:#64748b;width:100%;margin-bottom:4px}
+.clock{font-weight:800;font-size:1.05rem;color:#0506ae}
+.clock.urgent{color:#dc2626;animation:pulse 1s ease-in-out infinite}
+.viol{color:#dc2626;margin-left:10px;font-size:.85rem;font-weight:700}
+.option-label{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;margin:6px 0;cursor:pointer;transition:all .15s}
+.option-label:hover{background:#f1f5f9;border-color:#cbd5e1}
+.option-label.selected{background:linear-gradient(135deg,rgba(28,114,231,.08),rgba(94,33,116,.08));border-color:#0506ae}
+.option-letter{width:28px;height:28px;border-radius:50%;background:#0506ae;color:white;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.85rem;flex-shrink:0}
+.option-label.selected .option-letter{background:#964eec}
+.option-text{flex:1;line-height:1.5}
+textarea.form-input{min-height:80px;resize:vertical}
+.score-circle{width:120px;height:120px;border-radius:50%;background:linear-gradient(135deg,#0506ae,#964eec);color:white;display:flex;flex-direction:column;align-items:center;justify-content:center;margin:0 auto 16px;font-weight:900}
+.score-circle .pct{font-size:2.4rem;line-height:1}
+.score-circle .lbl{font-size:.7rem;letter-spacing:.1em;opacity:.9;text-transform:uppercase}
+#exam-root .actions{display:flex;justify-content:space-between;margin-top:14px;gap:8px;flex-wrap:wrap}
+#exam-root .actions .btn-outline{background:white;border:1px solid #e2e8f0;color:#0f172a}
+#exam-root .actions .btn-primary{background:linear-gradient(135deg,#0506ae,#964eec);color:white;border:0}
+.notice{background:#fef3c7;border:1px solid #fcd34d;border-radius:10px;padding:10px 14px;font-size:.88rem;color:#92400e;margin:10px 0}
+.notice-error{background:#fee2e2;border-color:#fca5a5;color:#991b1b}
+</style>
+
+    <meta name="description" content="Take an online CBT exam. Multi-subject support with subject tabs, anti-cheat monitoring, automatic grading, and printable certificates.">
+    <meta name="keywords" content="CBT, online exam, multi-subject, UTME, school, HMG Concepts">
+    <meta name="author" content="HMG Concepts">
+    <meta name="robots" content="index, follow">
+    <link rel="canonical" href="./cbt-exam.html">
+    <meta property="og:title" content="Take Exam • School Portal">
+    <meta property="og:description" content="Take an online CBT exam. Multi-subject support with subject tabs, anti-cheat monitoring, automatic grading, and printable certificates.">
+    <meta property="og:url" content="./cbt-exam.html">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="School Connect v5 — God of Seed Academy">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Take Exam • School Portal">
+    <meta name="twitter:description" content="Take an online CBT exam. Multi-subject support with subject tabs, anti-cheat monitoring, automatic grading, and printable certificates.">
+    <link rel="alternate" href="https://hmgconcepts.pages.dev/" title="HMG Concepts Ecosystem">
+  </head>
+<body>
+<main class="login-shell">
+  <div style="max-width:840px;margin:0 auto">
+    <header class="card hero-card" aria-label="School examination identity">
+      <div class="exam-school-name-banner" id="exam-school-name-banner">School</div>
+      <div class="exam-school-head">
+        <img id="exam-school-logo" src="assets/img/logo.svg" alt="School logo">
+        <div>
+          <h1 id="exam-school-name">School</h1>
+          <p class="exam-school-motto" id="exam-school-motto">Excellence in Education</p>
+          <p class="exam-school-contact" id="exam-school-contact">Official school CBT examination portal</p>
+        </div>
+      </div>
+      <p class="exam-portal-label">Official Computer-Based Examination Portal</p>
+    </header>
+    <div id="exam-root">
+      <div class="card"><span class="pulse">Initialising exam system…</span></div>
+    </div>
+    <p style="text-align:center;margin-top:20px;font-size:.78rem;color:#64748b">
+      Powered by <a href="https://hmgconcepts.pages.dev/" target="_blank" rel="noopener" style="color:#0506ae">HMG Concepts</a> ·
+      <a href="cbt.html" style="color:#0506ae">Back to CBT Manager</a>
+    </p>
+  </div>
+</main>
+
+<script src="assets/vendor/supabase-js-2.58.0.js"></script>
+<script src="assets/js/net-resilience.js"></script>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/theme-manager.js"></script>
+<script src="assets/js/legibility.js"></script>
+<script src="assets/js/cbt-engine.js"></script>
+<script src="assets/js/cbt-types.js"></script>
+<script src="assets/js/cbt-richtext.js"></script>
+<script src="assets/js/cbt-speech.js"></script>
+<script src="assets/js/proctor.js"></script>
+<script src="assets/js/keepalive-layers.js"></script>
+<script src="assets/js/cbt-practice.js"></script>
+<script src="assets/js/study-log.js"></script>
+<script src="assets/js/ics-export.js"></script>
+<script src="assets/js/learner-portfolio.js"></script>
+<script>
+/* ===================================================================
+   CBT Exam Runner v15 — Final Stable
+   - Multi-subject tabs (UTME-style) always appear when the question
+     bank contains per-question section/subject metadata
+   - Per-subject progress counters (answered/total)
+   - Subject-aware previous/next within current subject
+   - Defensive against missing fields, bad question banks, lost Supabase
+     - Anonymous + registered candidates
+     - Anti-cheat with watermark, focus loss, copy/paste blocks
+     - Robust submit with 6 retries and a pending-queue fallback
+   =================================================================== */
+(function(){
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  const FREE_TYPES_NO_OPTIONS = ['short','short_answer','numeric','essay','code','cloze','multinumeric','fill_blank','math_equation','fill'];
+
+  function toast(m, t, ms) {
+    if (window.toast) return window.toast(m, t, ms);
+    // Fallback: use the global toast from app.js if loaded
+    if (window.Notifications && window.Notifications.showInApp) { window.Notifications.showInApp(m, '', t); return; }
+    if (t === 'danger' || t === 'warning') console.warn('[toast]', m);
+  }
+
+  function openModal(){}
+  function closeModal(){}
+
+  /* School identity is available before login from generated config.js. The
+     public exam RPC may return a newer, safe subset from school_settings; those
+     values win without exposing any private configuration. */
+  function applySchoolIdentity(remoteSchool){
+    const cfg = window.SCHOOL || {};
+    const db = remoteSchool && typeof remoteSchool === 'object' ? remoteSchool : {};
+    const dbName=String(db.name||db.school_name||'').trim(),usableDbName=dbName&&!/^(my school|school|school portal)$/i.test(dbName)?dbName:'';
+    const school = {
+      name: usableDbName || cfg.name || dbName || 'School',
+      motto: db.motto || cfg.motto || 'Excellence in Education',
+      address: db.address || cfg.address || '',
+      phone: db.phone || cfg.phone || '',
+      email: db.email || cfg.email || '',
+      logo: db.logo_url || cfg.logoUrl || cfg.logo_url || ('assets/img/logo.' + (cfg.logoExt || 'svg')),
+      primary: (cfg.theme && cfg.theme.primary) || cfg.primary || '#0506ae',
+      accent: (cfg.theme && cfg.theme.accent) || cfg.accent || '#964eec'
+    };
+    document.documentElement.style.setProperty('--sc-primary', school.primary);
+    document.documentElement.style.setProperty('--sc-accent', school.accent);
+    const set = (id, value) => { const el=$(id); if(el) el.textContent=value; };
+    set('exam-school-name', school.name);
+    set('exam-school-name-banner', school.name);
+    set('exam-school-motto', school.motto);
+    const contact = [school.address, school.phone ? 'Tel: '+school.phone : '', school.email].filter(Boolean).join(' · ');
+    set('exam-school-contact', contact || 'Official school CBT examination portal');
+    const logo=$('exam-school-logo');
+    if(logo){
+      logo.onerror=function(){ if(!this.dataset.fallback){this.dataset.fallback='1';this.src='assets/img/logo.svg';}else{this.style.display='none';} };
+      logo.src=school.logo;
+      logo.alt=school.name+' logo';
+    }
+    document.title='Take Exam • '+school.name;
+    return school;
+  }
+  applySchoolIdentity();
+
+  /* ---------- State ---------- */
+  const Exam = {
+  /* V12.72 (item 4) — an honest countdown. It is derived from the server's
+     own start time, so a learner who changes their device clock gains nothing. */
+  countdownText(ms){
+    if(!(ms>0)) return 'Opening now…';
+    const s=Math.floor(ms/1000), d=Math.floor(s/86400), h=Math.floor((s%86400)/3600),
+          m=Math.floor((s%3600)/60), sec=s%60;
+    if(d>0) return d+'d '+h+'h '+m+'m';
+    if(h>0) return h+'h '+m+'m '+sec+'s';
+    if(m>0) return m+'m '+sec+'s';
+    return sec+'s';
+  },
+  startCountdown(ms){
+    if(this._cdTimer) clearInterval(this._cdTimer);
+    const started=Date.now();
+    this._cdTimer=setInterval(()=>{
+      const left=ms-(Date.now()-started);
+      const el=document.getElementById('cbt-countdown');
+      if(!el){ clearInterval(this._cdTimer); this._cdTimer=null; return; }
+      if(left<=0){
+        clearInterval(this._cdTimer); this._cdTimer=null;
+        el.textContent='Opening now…';
+        /* unlock by itself — the learner does not have to know to reload */
+        this.reload();
+        return;
+      }
+      el.textContent=this.countdownText(left);
+    },1000);
+  },
+  reload(){
+    if(this._cdTimer){ clearInterval(this._cdTimer); this._cdTimer=null; }
+    try{
+      const code=new URLSearchParams(location.search).get('code')||'';
+      if(code) location.href='./cbt-exam.html?code='+encodeURIComponent(code);
+      else location.reload();
+    }catch(_){ location.reload(); }
+  },
+    data: null,
+    answers: [],
+    idx: 0,
+    timer: null,
+    deadline: 0,
+    /* V12.84 — a phone call is not a submission. While the page is away the
+       countdown is paused, the answers are written to the device, and the time
+       the interruption took is handed back when the candidate returns. */
+    pausedAt: 0,
+    /* V12.84 — THE PHONE'S CLOCK IS NOT THE SCHOOL'S CLOCK.
+       A paper taken at home is timed by whatever clock the device has, and a
+       phone that is four minutes fast closes a ninety-minute paper four minutes
+       early. The exam reader already returns `server_now`; we anchor to it once
+       at the start of the sitting and use it for every deadline calculation. */
+    serverSkew: 0,
+    interruptTotalMs: 0,
+    interruptLog: [],
+    _awayFlagged: false,
+    _timeUpShown: false,
+    monitor: null,
+    flags: {},
+    startTs: 0,
+    violations: 0,
+    violationLog: [],
+    student: null,
+    clientRef: '',
+    school: null,
+    _done: false,
+  };
+
+  /* V12.60 — a flag can carry a one-line reason. It is optional; a plain
+     tap still records the flag so the tutor sees the question in the
+     review queue. */
+  Exam.toggleFlag = function(i){
+    i = Number(i);
+    this.flags = this.flags || {}; this.flagNotes = this.flagNotes || {};
+    const next = !this.flags[i];
+    this.flags[i] = next;
+    if (!next) { delete this.flagNotes[i]; this.render(); return; }
+    const q = this.qs()[i] || {};
+    const label = 'Q' + (i + 1) + (q.subject || q.section ? ' · ' + (q.subject || q.section) : '');
+    let note = '';
+    try {
+      note = window.prompt(label + ' — why are you flagging this question?\n(e.g. "two correct options", "image did not load", "typo", "not in the syllabus")\n\nLeave blank to flag without a note.', '') || '';
+    } catch (_) { note = ''; }
+    if (note.trim()) this.flagNotes[i] = note.trim().slice(0, 240);
+    this.render();
+    if (window.toast) toast('🚩 Flagged for your tutor' + (note.trim() ? ' — "' + note.trim().slice(0,60) + '"' : '') + '. Keep answering; flagged questions are reviewed after marking.', 'success', 5000);
+  };
+  Exam.qs = function(){ return (this.data && (this.data._questions || this.data.questions || this.data.csv_data)) || []; };
+  Exam.param = function(){
+    const u = new URLSearchParams(location.search);
+    return (u.get('code') || u.get('exam') || u.get('c') || '').toUpperCase().trim();
+  };
+  Exam.root = function(){ return document.getElementById('exam-root'); };
+
+  // ENTERPRISE V13 / V5: robust UTME-style multi-subject experience.
+  /* ---------- Subject tab logic ---------- */
+  Exam.subjectOf=function(q){
+
+    if (!q) return 'General';
+    if (q.section) return String(q.section);
+    if (q.subject) return String(q.subject);
+    if (q.subject_section) return String(q.subject_section);
+    if (q.exam_subject) return String(q.exam_subject);
+    // Fall back to subject_breakdown metadata
+    const bd = ((this.data && this.data.anti_cheat_config && this.data.anti_cheat_config.subject_breakdown) || []);
+    const oi = Number(q && q._orig_index != null ? q._orig_index : -1);
+    if (oi >= 0 && bd.length > 1) {
+      for (const b of bd) {
+        const start = Number(b.start) || 0;
+        const end = b.end != null ? Number(b.end) : (start + (Number(b.count) || 0) - 1);
+        if (oi >= start && oi <= end) return b.name || 'General';
+      }
+    }
+    return 'General';
+  };
+
+  Exam.sections=function(){
+    const seen = []; const add = (s) => { const v = String(s || '').trim(); if (v && !seen.includes(v)) seen.push(v); };
+    const bd = ((this.data && this.data.anti_cheat_config && this.data.anti_cheat_config.subject_breakdown) || []);
+    if (Array.isArray(bd) && bd.length > 1) bd.forEach(b => add(b.name));
+    this.qs().forEach(q => add(this.subjectOf(q)));
+    return seen.length ? seen : ['General'];
+  };
+
+  Exam.currentSubject=function(){
+    const q = this.qs()[this.idx];
+    return this.subjectOf(q || { section: 'General' });
+  };
+
+  Exam.indexesForSubject=function(sec){
+    const out = [];
+    this.qs().forEach((q, i) => { if (this.subjectOf(q) === sec) out.push(i); });
+    return out;
+  };
+
+  /* V10.3: array/structured answers (matching, ordering, grids…) must count
+     as "answered" — String([]).trim() !== '' was true for ['',''] and false
+     for a real [] pick list, so meters miscounted. One shared checker now. */
+  Exam.hasAnswer=function(v){
+    if (window.CBTTypes && CBTTypes.isBlank) return !CBTTypes.isBlank(v);
+    return v != null && String(v).trim() !== '';
+  };
+
+  Exam.sectionStats=function(sec){
+    let t = 0, a = 0;
+    this.qs().forEach((q, i) => {
+      if (this.subjectOf(q) === sec) {
+        t++;
+        if (this.hasAnswer(this.answers[i])) a++;
+      }
+    });
+    return { t, a };
+  };
+
+  /* V10.3: refresh tab counters + palette states WITHOUT re-rendering the
+     whole card. A full render would rebuild the drag list / chips under the
+     candidate's finger on every keystroke. */
+  Exam.refreshMeters=function(){
+    const current = this.currentSubject();
+    this.root().querySelectorAll('.cbt-subject-tabs button').forEach(btn => {
+      const sec = decodeURIComponent(btn.dataset.sec || '');
+      const st = this.sectionStats(sec);
+      const span = btn.querySelector('span');
+      if (span) span.textContent = '(' + st.a + '/' + st.t + ')';
+    });
+    this.root().querySelectorAll('.q-palette button').forEach(btn => {
+      const i = Number(btn.dataset.i);
+      btn.className = i === this.idx ? 'current' : (this.hasAnswer(this.answers[i]) ? 'answered' : (this.flags[i] ? 'flagged' : ''));
+    });
+  };
+
+  Exam.goSubject=function(sec){
+    const i = this.qs().findIndex(q => this.subjectOf(q) === sec);
+    if (i >= 0) { this.idx = i; this.render(); }
+  };
+
+  Exam.nextInSubject=function(){
+    const list = this.indexesForSubject(this.currentSubject());
+    const p = list.indexOf(this.idx);
+    if (p >= 0 && p < list.length - 1) { this.idx = list[p + 1]; this.render(); }
+  };
+  Exam.prevInSubject=function(){
+    const list = this.indexesForSubject(this.currentSubject());
+    const p = list.indexOf(this.idx);
+    if (p > 0) { this.idx = list[p - 1]; this.render(); }
+  };
+
+  // v2: renderTabs=function — multi-subject CBT tab renderer
+  Exam.renderTabs=function(current){
+    const secs = this.sections();
+    if (secs.length <= 1) return '';
+    return '<div class="cbt-subject-tabs">' + secs.map(sec => {
+      const st = this.sectionStats(sec);
+      const key = encodeURIComponent(sec);
+      const isActive = sec === current;
+      return '<button type="button" class="btn ' + (isActive ? 'btn-primary' : 'btn-outline') + '" data-sec="' + esc(key) + '" style="font-weight:800;background:' + (isActive ? 'linear-gradient(135deg,#0506ae,#964eec);color:white;border:0' : 'white;color:#0506ae;border:1px solid #0506ae') + '">' + esc(sec) + ' <span style="font-size:.68rem;opacity:.85">(' + st.a + '/' + st.t + ')</span></button>';
+    }).join('') + '</div>';
+  };
+
+  Exam.renderPalette=function(current){
+    let localNo = 0;
+    return '<div class="q-palette"><div class="label">' + esc(current) + ' — question map</div>' + this.qs().map((qq, i) => {
+      if (this.subjectOf(qq) !==current) return '';
+      localNo++;
+      const cls = i === this.idx ? 'current' : (this.hasAnswer(this.answers[i]) ? 'answered' : (this.flags[i] ? 'flagged' : ''));
+      return '<button type="button" class="' + cls + '" data-i="' + i + '" title="' + esc(current) + ' question ' + localNo + '">' + localNo + '</button>';
+    }).join('') + '</div>';
+  };
+
+  Exam.render=function(){
+    const FREE_TYPES_NO_OPTIONS = ['short','short_answer','numeric','essay','code','cloze','multinumeric','fill_blank','math_equation','fill'];
+    const q = this.qs()[this.idx];
+    if (!q) return;
+    const current = this.currentSubject();
+    const subjectIndexes = this.indexesForSubject(current);
+    const localPos = subjectIndexes.indexOf(this.idx);
+    const localNo = localPos + 1;
+    const qType = String(q.type || 'mcq').toLowerCase();
+    /* V10.3 (Tutoring Connect parity): structured question types — matching,
+       ordering, sort-into-groups, grid, hot-text, multi-part numeric,
+       multi-blank cloze, plus purpose-built numeric / short-answer / essay /
+       code controls — render through the advanced engine in cbt-types.js.
+       Everything else keeps the original letter-card / textarea path, so no
+       existing paper changes behaviour. */
+    const advanced = !!(window.CBTTypes && CBTTypes.handles && CBTTypes.handles(q));
+    const advName = 'scq-' + this.idx;
+    const advHTML = advanced ? CBTTypes.render(q, advName) : '';
+    const hasOptions = !advanced && (q.options || []).length > 0 && !FREE_TYPES_NO_OPTIONS.includes(qType);
+    const isMultiSelect = qType === 'multi_select';
+    const selectedValues = Array.isArray(this.answers[this.idx]) ? this.answers[this.idx] : (this.answers[this.idx] == null ? [] : [String(this.answers[this.idx])]);
+
+    const opts = hasOptions ? (q.options || []).map((o, i) => {
+      const L = String.fromCharCode(65 + i);
+      const checked = selectedValues.includes(L);
+      return '<label class="option-label' + (checked ? ' selected' : '') + '" data-option="' + L + '"><input type="' + (isMultiSelect ? 'checkbox' : 'radio') + '" name="opt" value="' + L + '" ' + (checked ? 'checked' : '') + ' style="display:none"><span class="option-letter">' + L + '</span><span class="option-text">' + (window.CBTRich ? CBTRich.html(o) : esc(o)) + '</span></label>';
+    }).join('') : '';
+
+    const existingText = Array.isArray(this.answers[this.idx]) ? this.answers[this.idx].join(', ') : (this.answers[this.idx] || '');
+    const free = (!hasOptions && !advanced) ? '<textarea class="form-input" rows="3" placeholder="Type your answer here">' + esc(existingText) + '</textarea>' : '';
+    /* Assertion/Reason stems (kept on the classic option-card path) show the
+       assertion + reason briefing block above the options. */
+    const arBlock = (!advanced && window.CBTTypes && ['assertion_reason','ar'].includes(qType.replace(/[\s\/\\-]+/g,'_'))) ? CBTTypes.arBlock(q) : '';
+    const passage = q.passage ? '<div class="notice" style="background:#f8fafc;border-color:#cbd5e1;color:#334155"><strong>Passage / Case:</strong><br>' + (window.CBTRich ? CBTRich.html(q.passage) : esc(q.passage)) + '</div>' : '';
+    const media = q.media_url ? (/\.(mp3|wav|ogg|m4a)(\?|$)/i.test(q.media_url) ? '<audio controls style="width:100%;margin:8px 0" src="'+esc(q.media_url)+'"></audio>' : (/\.(mp4|webm|mov)(\?|$)/i.test(q.media_url) ? '<video controls style="max-width:100%;max-height:360px;margin:8px auto;display:block" src="'+esc(q.media_url)+'"></video>' : '<img src="'+esc(q.media_url)+'" alt="Question media" style="max-width:100%;max-height:360px;object-fit:contain;margin:8px auto;display:block" referrerpolicy="no-referrer">')) : '';
+    const m = Math.floor(this.remaining / 60), ss = this.remaining % 60;
+    const urgent = this.remaining <= 60;
+
+    const html = '<div class="card">' +
+      '<div class="exam-context" aria-label="Current examination details">' +
+        '<span>Examination<b>'+esc((this.data&&this.data.title)||'CBT Examination')+'</b></span>' +
+        '<span>Candidate<b>'+esc((this.student&&this.student.name)||'Anonymous')+'</b></span>' +
+        '<span>Class<b>'+esc((this.student&&this.student.class)||(this.data&&this.data.class)||'—')+'</b></span>' +
+        '<span>Term / Session<b>'+esc([this.data&&this.data.term,this.data&&this.data.session].filter(Boolean).join(' · ')||'—')+'</b></span>' +
+      '</div>' +
+      this.renderTabs(current) +
+      (Number(this.data&&this.data.negative_mark)>0 ? '<div class="notice" style="background:#fff7ed;border-color:#fed7aa;color:#92400e;margin-bottom:10px"><b>⚠️ Negative marking:</b> -'+Number(this.data.negative_mark)+' per wrong answer — unanswered counts as 0, not negative. Choose carefully.</div>' : '') +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap">' +
+        '<strong>' + esc(current) + ' · Q ' + localNo + ' / ' + subjectIndexes.length + ' <span style="color:#64748b;font-weight:600">(overall ' + (this.idx + 1) + ' / ' + this.qs().length + ')</span></strong>' +
+        '<div style="text-align:right"><span class="clock' + (urgent ? ' urgent' : '') + '" id="clock">' + m + ':' + String(ss).padStart(2, '0') + '</span> <span id="viol" class="viol"></span>'
+          + '<div id="clock-note" style="font-size:.72rem;color:#64748b;margin-top:2px">' + this.esc(this.clockNote()) + '</div></div>' +
+      '</div>' +
+      passage + media + arBlock +
+      ((advanced && window.CBTTypes && CBTTypes.canonical(q.type) === 'cloze')
+        ? '<p style="font-size:.85rem;color:#64748b;margin:0 0 8px">Fill the gaps below' + (q.mark ? ' <span style="color:#64748b;font-size:.85rem">[' + q.mark + ' mark' + (q.mark > 1 ? 's' : '') + ']</span>' : '') + '</p>'
+        : '<p style="font-size:1.05rem;margin:0 0 12px;line-height:1.5">' + (window.CBTRich ? CBTRich.html(q.question || '(no question text)') : esc(q.question || '(no question text)')) + (q.mark ? ' <span style="color:#64748b;font-size:.85rem">[' + q.mark + ' mark' + (q.mark > 1 ? 's' : '') + ']</span>' : '') + '</p>') +
+      (isMultiSelect && !advanced ? '<p style="font-size:.78rem;color:#475569;margin:-4px 0 8px">Select every correct option.</p>' : '') +
+      (advanced ? '<div id="scq-holder">' + advHTML + '</div>' : opts + free) +
+      '<div class="actions">' +
+        '<button type="button" class="btn btn-outline" data-act="prev-in" ' + (localPos <= 0 ? 'disabled' : '') + '>← Prev in ' + esc(current) + '</button>' +
+        '<button type="button" class="btn btn-outline" data-act="flag">' + (this.flags[this.idx] ? '🚩 Unflag' : '🚩 Flag') + '</button>' +
+        (window.CBTTypes ? '<button type="button" class="btn btn-outline" data-act="legend" title="How each question style works — does not use exam time">❓ How to answer</button>' : '') +
+        (localPos < subjectIndexes.length - 1
+          ? '<button type="button" class="btn btn-primary" data-act="next-in">Next in ' + esc(current) + ' →</button>'
+          : '<button type="button" class="btn btn-outline" disabled>End of ' + esc(current) + '</button>') +
+        '<button type="button" class="btn btn-primary" data-act="submit">Submit Exam ✓</button>' +
+      '</div>' +
+      this.renderPalette(current) +
+    '</div>';
+
+    this.root().innerHTML = html;
+    // V12.42: Bind floating toolbar only during actual CBT (not entry), respecting per-exam toggles
+    try{ if(this.data && this.qs().length && !this._done) CBT.bindFloatingToolbar(); else CBT.destroyFloatingToolbar(); }catch(_){}
+
+    /* V10.8 (#3): READ-ALOUD (Adewale Classroom parity + Nigerian languages).
+       A 🔊 Read-aloud bar mounts under the exam header: candidate-initiated,
+       per-question, reads question + options via the device's free Web
+       Speech voices (never the answer key), auto-cancels on question change/
+       submit/tab-blur. School Connect extension: Yorùbá, Igbo and Hausa
+       papers are DETECTED from their orthography and read with a matching
+       device voice (or the closest African-English voice, with a tip to
+       install the language pack). Maths is spoken via CBTRich.plain so
+       \\frac{3x+6}{9} reads naturally. */
+    try {
+      if (window.CBTSpeech && CBTSpeech.available()) {
+        CBTSpeech.stop();                       // never let audio leak across questions
+        const card = this.root().querySelector('.card');
+        const anchorEl = card ? card.querySelector('.actions') : null;
+        if (card) {
+          const host = document.createElement('div');
+          host.className = 'sc-speech-host';
+          if (anchorEl) card.insertBefore(host, anchorEl); else card.appendChild(host);
+          CBTSpeech.mount(host, { getQuestion: () => this.qs()[this.idx] });
+        }
+      }
+    } catch(_) {}
+
+    /* V10.3: wire the advanced control — restore any saved answer, activate
+       drag/chips/word-count behaviour, and stream every change into the
+       standard answer store so drafts, palettes and submission all keep
+       working identically. */
+    if (advanced && window.CBTTypes) {
+      try { CBTTypes.injectStyles(); } catch(_) {}
+      const holder = this.root().querySelector('#scq-holder');
+      if (holder) {
+        CBTTypes.restore(q, advName, holder, this.answers[this.idx]);
+        CBTTypes.activate(holder, () => {
+          const v = CBTTypes.collect(q, advName, holder);
+          this.answers[this.idx] = CBTTypes.isBlank(v) ? null : v;
+          this.saveDraft();
+          this.refreshMeters();
+        });
+      }
+    }
+
+    // Wire up the buttons
+    if (this.root().querySelectorAll) this.root().querySelectorAll('.option-label').forEach((label) => {
+      label.addEventListener('click', (event) => {
+        event.preventDefault();
+        const L = label.dataset.option;
+        if (isMultiSelect) {
+          const next = Array.isArray(this.answers[this.idx]) ? this.answers[this.idx].slice() : [];
+          const at = next.indexOf(L); if (at >= 0) next.splice(at, 1); else next.push(L);
+          next.sort(); this.answer(next);
+        } else this.answer(L);
+        // Re-render to update selected state and the per-subject progress badge.
+        this.render();
+      });
+    });
+    if (this.root().querySelectorAll) {
+      this.root().querySelectorAll('.q-palette button').forEach(btn => {
+        btn.addEventListener('click', () => { this.idx = Number(btn.dataset.i); this.render(); });
+      });
+      this.root().querySelectorAll('.cbt-subject-tabs button').forEach(btn => {
+        btn.addEventListener('click', () => { this.goSubject(decodeURIComponent(btn.dataset.sec)); });
+      });
+      this.root().querySelectorAll('[data-act]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const a = btn.dataset.act;
+          if (a === 'prev-in') this.prevInSubject();
+          else if (a === 'next-in') this.nextInSubject();
+          else if (a === 'flag') { this.toggleFlag(this.idx); }
+          else if (a === 'legend') this.showLegend();
+          else if (a === 'submit') this.confirmSubmit();
+        });
+      });
+      const ta = this.root().querySelector('textarea');
+      if (ta) ta.addEventListener('input', () => this.answer(ta.value));
+    }
+    // V12.17: JAMB-style keyboard shortcuts A-D, N, P, arrow keys, R, S (from hmgacademycbtsystem)
+    // Robust, all-inclusive, self-contained, seamless — speed practice for UTME
+    try{
+      if(!this._keysBound){
+        this._keysBound=true;
+        const keyHandler=(e)=>{
+          if(this._done) return;
+          const active=document.activeElement;
+          if(active && (active.tagName==='INPUT' || active.tagName==='TEXTAREA' || active.isContentEditable)) return;
+          const key=String(e.key||'').toUpperCase();
+          if(['A','B','C','D'].includes(key)){
+            const labels=this.root().querySelectorAll('.option-label');
+            const idx=['A','B','C','D'].indexOf(key);
+            if(labels[idx]){
+              labels[idx].click();
+              e.preventDefault();
+            }
+          }else if(key==='N' || e.key==='ArrowRight'){
+            const btn=this.root().querySelector('[data-act="next-in"]');
+            if(btn && !btn.disabled){ this.nextInSubject(); e.preventDefault(); }
+          }else if(key==='P' || e.key==='ArrowLeft'){
+            const btn=this.root().querySelector('[data-act="prev-in"]');
+            if(btn && !btn.disabled){ this.prevInSubject(); e.preventDefault(); }
+          }else if(key==='R'){
+            this.toggleFlag(this.idx);
+            this.render();
+            e.preventDefault();
+          }else if(key==='S'){
+            if(confirm('Submit exam now? (S shortcut)')) this.confirmSubmit();
+            e.preventDefault();
+          }
+        };
+        document.addEventListener('keydown', keyHandler);
+        this._keyHandler=keyHandler;
+      }
+    }catch(_){}
+  };
+
+  /* V12.88 (item 8) — "at 20 minutes it says time up, but the student keeps
+     answering". The clock stopped and the banner appeared, yet every option was
+     still live: the paper had no concept of being CLOSED. A mark written after
+     time-up is not the candidate's timed performance, and it also means the
+     attempt that is finally submitted can differ from the attempt the clock
+     ended — the worst of both worlds.
+     Once time is up the paper is frozen: answers are snapshotted at that instant,
+     further changes are refused with a plain explanation, and the snapshot is
+     what gets sent. Navigation stays open so the candidate can still review what
+     they wrote before pressing Send. */
+  Exam.answer = function(v){
+    if(this.timeIsUp && this.timeIsUp()){
+      try{ toast('\u23f1 Time is up — this paper is closed for answers. Your last answer is saved; press Send.','warning',6000); }catch(_){}
+      try{ this.render(); }catch(_){}
+      return;
+    }
+    this.answers[this.idx] = v;
+    this.saveDraft();
+  };
+  Exam.timeIsUp = function(){
+    if(this._timeUpShown) return true;
+    if(!this.deadline) return false;
+    return this.remaining<=0 || (this.deadline - this.now())<=0;
+  };
+  /* the exact answers that existed when the clock reached zero */
+  Exam.freezePaper = function(){
+    try{ this.frozenAnswers = this.answers.slice(); }catch(_){ this.frozenAnswers=null; }
+    try{ this.frozenAt = new Date().toISOString(); }catch(_){}
+    try{ document.querySelectorAll('.option-label').forEach(el=>{
+      el.style.pointerEvents='none'; el.style.opacity='.62'; el.style.cursor='not-allowed';
+    }); }catch(_){}
+    try{ document.querySelectorAll('textarea, input').forEach(el=>{ el.setAttribute('readonly','readonly'); el.style.background='#f8fafc'; }); }catch(_){}
+    try{ document.querySelectorAll('.q-palette button, .cbt-subject-tabs button').forEach(el=>{ el.disabled=false; }); }catch(_){}
+  };
+  /* what the candidate actually answered, honouring the freeze */
+  Exam.answersToSend = function(){
+    return (this.frozenAnswers || this.answers || []).slice();
+  };
+
+  /* V10.3: the "❓ How to answer" legend — every question style explained in
+     student language, openable at any time without costing exam time. */
+  Exam.showLegend = function(){
+    if (!window.CBTTypes) return;
+    try { CBTTypes.injectStyles(); } catch(_) {}
+    let overlay = document.getElementById('scq-legend-overlay');
+    if (overlay) { overlay.remove(); return; }
+    overlay = document.createElement('div');
+    overlay.id = 'scq-legend-overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:10050;display:flex;align-items:center;justify-content:center;padding:20px';
+    overlay.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:760px;width:100%;max-height:88vh;overflow:auto;padding:20px 22px">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px">' +
+      '<h2 style="margin:0;font-size:1.1rem">❓ How each question style works</h2>' +
+      '<button type="button" class="btn btn-sm btn-outline" id="scq-legend-close">× Close</button></div>' +
+      CBTTypes.legendHTML() + '</div>';
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+    document.body.appendChild(overlay);
+    const c = document.getElementById('scq-legend-close');
+    if (c) c.addEventListener('click', () => overlay.remove());
+  };
+
+  Exam.saveDraft = function(){
+    try {
+      const keyed = this.qs().map((q,i) => ({ index:(q._orig_index != null ? q._orig_index : i), answer:this.answers[i] }));
+      const current = this.qs()[this.idx] || {};
+      // V12.37: draft per student (CODE + admission) to prevent cross-student leakage on shared laptop
+      const draftKey = 'cbt-draft-' + String(this.data && this.data.code || '').toUpperCase().replace(/[^A-Z0-9]/g,'') + '-' + this.identityRef();
+      localStorage.setItem(draftKey, JSON.stringify({ version:2, answers:keyed, index:(current._orig_index != null ? current._orig_index : this.idx), client_ref:this.clientRef, student_ref: this.student && this.student.id_ref || '', t:Date.now() }));
+      // Also keep legacy key for backward compat (will be cleaned on submit)
+      try{ localStorage.setItem('cbt-draft-' + (this.data && this.data.code), JSON.stringify({ version:2, answers:keyed, index:(current._orig_index != null ? current._orig_index : this.idx), client_ref:this.clientRef, t:Date.now() })); }catch(_){}
+      /* V12.84 — a full or blocked device store used to fail in silence, and the
+         learner discovered it only when a call cost them their answers. */
+      this._draftSavedAt = Date.now();
+      /* V12.86 — the heartbeat that lets a rebooted page know how long it was gone. */
+      try { localStorage.setItem(this.deadlineKey() + '-hb', String(Date.now())); } catch(_) {}
+      /* V12.88 — and the sitting itself, so a second learner on this device can
+         prove the saved clock is not theirs. */
+      try { this.saveSitting(); } catch(_) {}
+    } catch(e) {
+      if (!this._storageWarned) {
+        this._storageWarned = true;
+        try { toast('⚠ This device will not let the page save your answers locally (storage full or blocked). Keep this page open until you press Send — do not switch apps for long, and ask the exam officer for help if the phone is short of space.', 'danger', 20000); } catch(_) {}
+      }
+    }
+  };
+
+  /* V12.84 — ONE SITTING PER DEVICE.
+     Two tabs of the same paper on one phone (a very common accident: the learner
+     taps the link twice) both run a clock and both submit, so the second attempt
+     overwrites the first and an honest candidate can be recorded with a worse
+     score than they earned. A heartbeat in localStorage is enough to notice. */
+  Exam.lockKey = function(){
+    const c = String((this.data && this.data.code) || '').toUpperCase().replace(/[^A-Z0-9]/g,'');
+    return 'cbt-active-' + c + '-' + this.identityRef();
+  };
+  Exam.takeSitting = function(){
+    try {
+      const key = this.lockKey(), now = Date.now();
+      const mine = this._sittingId || (this._sittingId = Math.random().toString(36).slice(2) + now.toString(36));
+      let held = null;
+      try { held = JSON.parse(localStorage.getItem(key) || 'null'); } catch(_) {}
+      const alive = held && held.id !== mine && (now - Number(held.at || 0)) < 12000;
+      if (alive) return { held: true, by: held.id };
+      localStorage.setItem(key, JSON.stringify({ id: mine, at: now }));
+      if (this._beat) clearInterval(this._beat);
+      this._beat = setInterval(() => { try { localStorage.setItem(key, JSON.stringify({ id: mine, at: Date.now() })); } catch(_) {} }, 4000);
+      return { held: false };
+    } catch(_) { return { held: false }; }
+  };
+  Exam.forceSitting = function(){
+    try { localStorage.removeItem(this.lockKey()); } catch(_) {}
+    this.takeSitting();
+    this.load(true);
+  };
+  Exam.releaseSitting = function(){
+    try { if (this._beat) { clearInterval(this._beat); this._beat = null; } } catch(_) {}
+    try {
+      const key = this.lockKey();
+      const held = JSON.parse(localStorage.getItem(key) || 'null');
+      if (!held || held.id === this._sittingId) localStorage.removeItem(key);
+    } catch(_) {}
+  };
+
+  Exam.confirmSubmit = function(){
+    const unanswered = this.qs().map((q,i)=>this.answers[i]).filter(a => !this.hasAnswer(a)).length;
+    if (unanswered > 0 && !confirm(unanswered + ' question(s) unanswered. Submit anyway?')) return;
+    /* V12.89 — the candidate's own send is never dropped by a bad connection:
+       it queues, and the banner says when it lands */
+    this.sendPaper();
+  };
+
+  /* ---------- Lifecycle ---------- */
+  Exam.start = function(){
+    const code = this.param();
+    this.codeEntry(code || '');
+  };
+
+  Exam.codeEntry = function(prefill){
+    this._identityReady=false;this._pendingCode='';this.root().innerHTML='<div class="card"><h2>📝 Find your examination</h2><p style="margin:0 0 6px;color:var(--sc-primary);font-weight:900">School: '+esc((window.SCHOOL&&SCHOOL.name)||'School')+'</p><p style="color:#64748b">Enter the exam code first. The platform will show the correct identity form for Registered or Open mode.</p><div class="form-group"><label>Exam code *</label><input class="form-input" id="e-code" value="'+esc(prefill)+'" placeholder="e.g. ABC123" autofocus></div><button type="button" class="btn btn-primary" id="e-start">Continue →</button></div>';
+    $('e-start').addEventListener('click',()=>Exam.load(false));
+  };
+  Exam.identityEntry=function(data,code,message){this._pendingCode=code;this._identityReady=true;applySchoolIdentity(data&&data.school||null);const registered=String(data&&data.exam_mode||data&&data.identity_mode||'').toLowerCase()==='registered';
+    this.root().innerHTML='<div class="card"><h2>'+(registered?'🪪 Registered student verification':'🌐 Open examination identity')+'</h2><p><b>'+esc(data&&data.title||'Examination')+'</b> · '+esc(data&&data.class||'')+' · '+esc(data&&data.term||'')+' '+esc(data&&data.session||'')+'</p>'+(message?'<div class="notice notice-error">'+esc(message)+(data.error==='wrong_class'?' <br><small>Your class: '+esc(data.student_class||'')+' · Exam class: '+esc(data.exam_class||'')+'</small>':'')+'</div>':'')+(data.error==='wrong_class'?'<div class="notice" style="background:#fef3c7;border-color:#fcd34d;color:#92400e;margin-top:8px"><b>🚫 Class-restricted exam:</b> Registered CBTs can only be taken by students in the assigned class. This attempt is blocked on the server — roster, retake or resitting will not bypass it. Contact your teacher if your class is incorrect.</div>':'')+(registered?'<div class="notice" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a8a">Enter only your admission number. Your official name and class will be loaded from the school register; there is no editable name field.</div><div class="form-group"><label>Admission number *</label><input class="form-input" id="e-admission" placeholder="e.g. GOSA/2024/001" autofocus></div><button class="btn btn-primary" id="e-identity-start">Verify and start exam</button>':'<p>Registered students may enter an admission number to load their official identity. Other candidates can enter a display name.</p><div class="form-group"><label>Admission number (optional)</label><input class="form-input" id="e-admission" placeholder="Registered students only"></div><div class="form-group"><label>Candidate name *</label><input class="form-input" id="e-open-name" placeholder="Your full name"></div><div class="form-group"><label>Class / category (optional)</label><input class="form-input" id="e-open-class" placeholder="e.g. JSS 1A or External"></div><button class="btn btn-primary" id="e-identity-start">Start open exam</button> <button class="btn btn-outline" id="e-guest">Continue anonymously</button>')+' <button class="btn btn-outline" id="e-back-code">Change code</button></div>';
+    $('e-identity-start').addEventListener('click',()=>Exam.load(false));if($('e-guest'))$('e-guest').addEventListener('click',()=>Exam.load(true));$('e-back-code').addEventListener('click',()=>Exam.codeEntry(code));
+  };
+
+  Exam.load = async function(anon){
+    if (!window.sb) {
+      this.root().innerHTML = '<div class="card"><div class="notice notice-error">⚠ Database not configured. Open <code>assets/js/config.js</code> and add your Supabase URL and anon key.</div></div>';
+      return;
+    }
+    let code = (($('e-code')||{}).value||this._pendingCode||'').toUpperCase().trim();
+    /* V12.60 — LEGACY-LINK SELF-HEAL.
+       Old Take-Assignment links, WhatsApp forwards and printed QR codes carry
+       the exam UUID instead of the 6-character code. Resolve it to the real
+       code here so the candidate never sees "exam_not_found". */
+    if (/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/.test(code) || /^[0-9A-F]{32}$/.test(code)) {
+      try {
+        const r = await window.sb.rpc('sc_cbt_resolve_code', { p_ref: code });
+        const resolved = String((r && r.data) || '').trim();
+        if (resolved) {
+          code = resolved.toUpperCase();
+          const fld = $('e-code'); if (fld) fld.value = code;
+          try { history.replaceState(null, '', '?code=' + encodeURIComponent(code)); } catch (_) {}
+          toast('Recovered exam code ' + code + ' from an old link.', 'success', 5000);
+        }
+      } catch (_) { /* fall through — the server-side v7 getter also resolves ids */ }
+    }
+    const canonicalCode=code.replace(/[^A-Z0-9]/g,''),admission=(($('e-admission')||{}).value||'').trim();
+    let nm=(($('e-open-name')||{}).value||'').trim();if(anon&&!nm)nm='Anonymous-'+Math.random().toString(36).slice(2,7).toUpperCase();
+    this.student={name:nm,id_ref:admission,class:(($('e-open-class')||{}).value||'').trim(),anonymous:!!anon};
+    if(!code){toast('Enter the exam code.','warning');return;}
+
+    // Network-first with an offline fallback. The former cache-first flow kept a
+    // repaired multi-subject exam stale for ten minutes, which made “Repair
+    // Tabs” appear ineffective on candidate devices.
+    let data = null, error = null, cached = null;
+    const cacheKey = 'cbt-exam-cache-' + canonicalCode;
+    try {
+      const c = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+      if (c && (Date.now() - Number(c.at||0)) < 86400000) cached = c.exam;
+    } catch (_) {}
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        const r = await window.sb.rpc('cbt_get_public_exam_v7', { p_code: canonicalCode, p_admission_no: admission });
+        data = r.data; error = r.error;
+        /* v7 is an optional wrapper — older installs simply do not have it. */
+        if (error && /could not find the function|does not exist|schema cache/i.test(String(error.message || error))) {
+          const r6 = await window.sb.rpc('cbt_get_public_exam_v6', { p_code: canonicalCode, p_admission_no: admission });
+          data = r6.data; error = r6.error;
+        }
+      } catch (e) { error = e; }
+      if (data && !error) break; // includes explicit not-open/not-found diagnostics
+      if(error && /cbt_get_public_exam_v6|schema cache|function/i.test(String(error.message||error))) break;
+      const wait = Math.min(6000, (400 * Math.pow(2, attempt))) + Math.floor(Math.random() * 500);
+      if (attempt < 4) toast('Network busy — retrying (' + (attempt + 1) + '/5)…', 'info', 1500);
+      await new Promise(r => setTimeout(r, wait));
+    }
+    const cachedIsV5=cached&&cached.ok!==false&&String(cached.engine_version||'').startsWith('v5.1');
+    if ((!data || error) && cachedIsV5 && !(error&&/cbt_get_public_exam_v6|schema cache|function/i.test(String(error.message||error)))) { data=cached; error=null; toast('Network unavailable — using the latest verified saved exam copy on this device.','warning',5000); }
+    if (data && !error && data.ok!==false && !data.wait && !data.closed) {
+      try { localStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), exam: data })); } catch (_) {}
+    }
+
+    if (error || !data) {
+      const missingRpc=error&&/cbt_get_public_exam_v6|schema cache|function/i.test(String(error.message||error));
+      const msg=missingRpc?'The registered/open V5.5 exam reader is not installed in Supabase. The administrator must run database/complete-schema.sql.':('Could not contact the exam service. '+esc(error&&error.message||''));
+      this.root().innerHTML = '<div class="card"><div class="notice notice-error"><h2 style="margin-top:0">❌ Exam service unavailable</h2><p>'+msg+'</p><p><b>Code entered:</b> '+esc(code)+'</p></div>' + this.codeEntryHTML(code) + '</div>';
+      return;
+    }
+    if(data&&['admission_required','invalid_admission','not_on_roster','wrong_class'].includes(data.error)){this.identityEntry(data,code,data.error==='admission_required'?'':data.message);return;}
+    if(data&&data.ok===true&&String(data.exam_mode||'').toLowerCase()==='open'&&!this._identityReady){this.identityEntry(data,code,'');return;}
+    if(data.ok===false && !data.wait && !data.closed){
+      const hints={exam_not_found:'Confirm the code in CBT Manager and use Share to copy it.',not_open:'CBT Manager → locate the exam → click Open. Refresh the candidate page afterward.',archived:'Unarchive or recreate this exam.',not_started:'Wait until the configured start time.',closed:'The exam officer must extend the close time or reopen a new attempt.',wrong_class:'This exam is for a different class. Only students in '+esc(data.exam_class||data.class||'the assigned class')+' can take it. Check your class or contact the exam officer.',not_on_roster:'You are not on this exam\'s roster — the exam officer must add your admission number to the roster in CBT Manager.',attempts_exhausted:'You have already taken this CBT ('+(data.taken||'?')+' of '+(data.attempt_limit||'?')+' attempts). Attempt limit reached — contact your teacher to allow a retake if this was a malfunction.'};
+      this.root().innerHTML='<div class="card"><div class="notice notice-error"><h2 style="margin-top:0">❌ '+esc(data.message||'Exam unavailable')+'</h2><p><b>Code entered:</b> '+esc(code)+' &nbsp; <b>Matched code:</b> '+esc(data.code||'—')+'</p><p>'+esc(hints[data.error]||'Ask the exam officer to check the exam status and schedule.')+'</p><small>Diagnostic: '+esc(data.error||'unknown')+' · Engine '+esc(data.engine_version||'unknown')+'</small></div>'+this.codeEntryHTML(code)+'</div>';
+      return;
+    }
+    if (data.wait) {
+      /* V12.72 (item 4) — a learner should not have to guess when to come back.
+         Show the exact opening moment AND a live countdown to it. */
+      const _opens = window.fmtDMYT ? fmtDMYT(data.start_at) : new Date(data.start_at).toLocaleString();
+      /* V12.81 — the countdown runs on the SERVER's clock. A phone whose clock
+         is wrong used to show a countdown that never reached zero (or reached
+         it an hour early); the paper still opened on the server's word, so the
+         learner saw the two disagree. */
+      const _skew = data.server_now ? (new Date(data.server_now).getTime() - Date.now()) : 0;
+      const _ms = data.start_at ? (new Date(data.start_at).getTime() - (Date.now() + _skew)) : 0;
+      this.root().innerHTML = '<div class="card"><h2>⏳ Not open yet</h2>'
+        + '<p>'+esc(data.message||'This exam has not started yet.')+'</p>'
+        + '<p>Opens at <strong>'+esc(_opens)+'</strong>'+(data.closes_at?' and closes at <strong>'+esc(window.fmtDMYT?fmtDMYT(data.closes_at):new Date(data.closes_at).toLocaleString())+'</strong>':'')+'.</p>'
+        + '<div id="cbt-countdown" style="font-size:1.5rem;font-weight:700;color:#1e3a8a;margin:10px 0">'+this.countdownText(_ms)+'</div>'
+        + '<p style="font-size:.88rem;color:#475569">Keep this page open — it will unlock by itself the moment the test opens. Do not reload.</p>'
+        + '<button class="btn btn-outline" onclick="Exam.reload()">🔄 Check again now</button></div>';
+      this.startCountdown(_ms);
+      return;
+    }
+    if (data.closed) {
+      this.root().innerHTML = '<div class="card"><h2>🚫 Closed</h2><p>'+esc(data.message||'This exam is no longer accepting submissions.')+'</p></div>';
+      return;
+    }
+    if(!String(data.engine_version||'').startsWith('v5.1')){
+      this.root().innerHTML='<div class="card"><div class="notice notice-error"><h2 style="margin-top:0">⚠️ Exam temporarily unavailable</h2><p>This database is still using an obsolete CBT grading engine that can record incorrect zero marks. The exam has been stopped before you begin.</p><p><strong>Administrator:</strong> back up Supabase, then run the latest <code>database/complete-schema.sql</code>. Confirm the final message says CBT V5.1 is installed, then reload this page.</p></div></div>';
+      return;
+    }
+    if(String(data.exam_mode||'').toLowerCase()==='registered'){
+      if(!data.candidate){this.identityEntry(data,code,'Admission number verification is required.');return;}
+      this.student={name:data.candidate.full_name,id_ref:data.candidate.admission_no,class:data.candidate.class,id:data.candidate.id,anonymous:false};
+    }else if(data.candidate){this.student={name:data.candidate.full_name,id_ref:data.candidate.admission_no,class:data.candidate.class,id:data.candidate.id,anonymous:false};}
+    else {if(!this.student.name&&!anon){this.identityEntry(data,code,'Enter a candidate name or choose Continue anonymously.');return;}this.student.name=this.student.name||('Anonymous-'+Math.random().toString(36).slice(2,7).toUpperCase());}
+    this.data = data;
+    this.school = applySchoolIdentity(data.school || null);
+    /* V12.77 — the candidate is part of the seed, so that the sixty questions
+       drawn for this student are the SAME sixty on a refresh, on a resume and
+       when the paper is re-marked — while another student gets another sixty. */
+    this.data._student_id = (this.student && (this.student.id || this.student.id_ref || this.student.name)) || '';
+    if (window.CBT && typeof window.CBT.prepareForStudent === 'function') window.CBT.prepareForStudent(this.data);
+    if (!this.qs().length) {
+      this.root().innerHTML = '<div class="card"><h2>No questions</h2><p>This CBT exam has no valid questions. Ask your teacher to re-upload the CSV question bank. Make sure the CSV has a header row and at least one data row.</p></div>';
+      return;
+    }
+    this.answers = new Array(this.qs().length).fill(null);
+    this.flags = {};
+    this.flagNotes = {};
+    this._done = false;
+    this.clientRef = (window.crypto && typeof window.crypto.randomUUID === 'function') ? window.crypto.randomUUID() : ('cbt-'+Date.now()+'-'+Math.random().toString(36).slice(2,10));
+    // Restore a recent draft by ORIGINAL question index, so randomisation and
+    // multi-subject grouping cannot attach an answer to the wrong question.
+    try {
+      // V12.37: load draft per student (CODE + admission) first, fallback to legacy CODE only if student matches
+      const draftKey = 'cbt-draft-' + String(data.code||'').toUpperCase().replace(/[^A-Z0-9]/g,'') + '-' + this.identityRef();
+      let draft = JSON.parse(localStorage.getItem(draftKey) || 'null');
+      // Fallback to legacy global draft only if it belongs to same student (check student_ref)
+      if (!draft) {
+        const legacy = JSON.parse(localStorage.getItem('cbt-draft-' + data.code) || 'null');
+        if (legacy && String(legacy.student_ref||'').toUpperCase().replace(/[^A-Z0-9]/g,'') === String(this.student && this.student.id_ref||'').toUpperCase().replace(/[^A-Z0-9]/g,'') && (Date.now() - Number(legacy.t||0)) < 86400000) {
+          draft = legacy;
+        }
+      }
+      if (draft && (Date.now() - Number(draft.t||0)) < 86400000) {
+        // Only restore if draft's student_ref matches current student (prevent cross-student leakage)
+        const draftStudent = String(draft.student_ref||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+        const currStudent = this.identityRef();
+        if (draftStudent && currStudent && draftStudent !== currStudent) {
+          // Different student, ignore draft (do not restore answers or client_ref)
+          console.log('[CBT] Ignoring draft for different student:', draftStudent, 'vs', currStudent);
+        } else {
+          if (Array.isArray(draft.answers)) {
+            const byIndex = new Map(draft.answers.map(x => [Number(x.index), x.answer]));
+            this.qs().forEach((q,i) => { const oi=Number(q._orig_index != null?q._orig_index:i); if(byIndex.has(oi)) this.answers[i]=byIndex.get(oi); });
+            const wanted=Number(draft.index); const at=this.qs().findIndex((q,i)=>Number(q._orig_index!=null?q._orig_index:i)===wanted); if(at>=0)this.idx=at;
+          } else if (Array.isArray(draft.a) && draft.a.length === this.answers.length) { this.answers=draft.a; this.idx=Math.max(0,Math.min(Number(draft.i)||0,this.answers.length-1)); }
+          // V12.37: Do NOT restore client_ref from draft of different student (prevents duplicate client_ref score leakage)
+          // Only restore client_ref if draft's student matches current
+          if (draft.client_ref && (!draftStudent || draftStudent===currStudent)) this.clientRef=String(draft.client_ref);
+        }
+      }
+    } catch(_) {}
+    if (data.instructions) {
+      if (!confirm('Instructions:\n\n' + data.instructions + '\n\nClick OK to begin. You cannot pause the timer once started.')) {
+        this.codeEntry(code);
+        return;
+      }
+    }
+
+    // V12.48: Mandatory proctor permission must finish BEFORE timer/render starts.
+    // If a required camera is denied/unavailable, beginMonitor returns false and exam never begins.
+    const monitoringReady = await this.beginMonitor();
+    if (monitoringReady === false) return;
+    /* V12.84 — one sitting per device: a second tab must not run a second clock
+       and post a second attempt over the first. */
+    const _sitting = this.takeSitting();
+    if (_sitting && _sitting.held) {
+      this.root().innerHTML = '<div class="card"><div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f">'
+        + '<h2 style="margin-top:0">📱 This paper is already open in another tab</h2>'
+        + '<p>Only one tab of this paper can run at a time on this device, so that two clocks cannot send two attempts over each other. '
+        + 'Close the other tab and reload this one — or continue here, which will end the sitting in the other tab.</p>'
+        + '<button class="btn btn-primary" onclick="Exam.forceSitting()">Continue in this tab</button> '
+        + '<button class="btn btn-outline" onclick="location.reload()">Reload</button></div></div>';
+      return;
+    }
+    this.startTs = this.now();
+    // Timer starts only after identity, instructions and required proctor permission are complete.
+    const _deadlineKey=this.deadlineKey(data.code||canonicalCode);
+    /* V12.84 — anchor the whole sitting to the server's clock. */
+    this.serverSkew = data.server_now ? (new Date(data.server_now).getTime() - Date.now()) : 0;
+    try { localStorage.setItem(_deadlineKey + '-skew', String(this.serverSkew)); } catch(_){}
+    /* V12.90 (item 2) — ONE DECISION, ONE PLACE.
+       A restored deadline must belong to THIS learner, THIS paper and THIS
+       duration, and it may never be earlier than the time this learner actually
+       earned (start + length + minutes handed back). `claimClock` owns that rule
+       and is the only thing that decides when this paper ends. */
+    this.claimClock(_deadlineKey);
+    /* a device clock that disagrees with the server by more than ten minutes is
+       not trusted to measure an exam: the anchor above came from the server. */
+    if(this.serverSkew && Math.abs(this.serverSkew) > 10*60*1000){
+      try{ toast('This device\u2019s clock is ' + Math.round(Math.abs(this.serverSkew)/60000) + ' minute(s) away from the school\u2019s clock. The paper is timed by the school\u2019s clock.','info',12000); }catch(_){}
+    }
+    this.remaining = Math.max(0, Math.ceil((this.deadline - this.now()) / 1000));
+    /* V12.86 (item 4) — A CALL KILLS THE PAGE, NOT JUST THE CLOCK.
+       A page that is merely hidden is handled by pauseForInterruption. But a
+       phone under memory pressure closes the tab outright: no visibilitychange,
+       no pagehide, nothing. The learner comes back, the page reboots, and the
+       countdown has charged them for every minute the phone was in their pocket
+       — and if the paper was near its end, the next tick submits with the
+       answers they had not reached. The heartbeat below is written every ten
+       seconds while the paper runs; on boot the gap between the last heartbeat
+       and now is handed back (capped at 30 minutes over the whole sitting, and
+       written into the interruption log that travels with the attempt). */
+    try {
+      const hb = Number(localStorage.getItem(this.deadlineKey() + '-hb') || 0);
+      const gap = hb ? (Date.now() - hb) : 0;
+      const already = this.interruptTotalMs || 0;
+      const capTotal = 30 * 60 * 1000;
+      if (gap > 45000) {
+        const credit = Math.max(0, Math.min(gap, capTotal - already));
+        if (credit > 0) {
+          this.deadline += credit;
+          this.interruptTotalMs = already + credit;
+          (this.interruptLog = this.interruptLog || []).push({ away_ms: gap, credited_ms: credit, at: new Date().toISOString(), why: 'page_closed' });
+          try { localStorage.setItem(_deadlineKey, String(this.deadline)); } catch(_) {}
+          try { toast('⏸ This paper was closed while you were away — ' + Math.round(credit/1000) + ' second(s) handed back to you. Your answers are still here.', 'info', 12000); } catch(_) {}
+        }
+      }
+    } catch(_) {}
+    this.remaining = Math.max(0, Math.ceil((this.deadline - this.now()) / 1000));
+    /* V12.89 — a paper that was queued before a reload sends itself now */
+    try {
+      const rec = JSON.parse(localStorage.getItem(this.outboxKey()) || 'null');
+      if (rec && rec.code === (this.data && this.data.code)) {
+        this.delivery.state = 'queued';
+        this.sayDelivery('<b>Your paper from earlier is still on this device and has not been delivered yet.</b> It is being sent now — keep this page open.', 'warn');
+        setTimeout(() => { try { this.flushOutbox(); } catch(_) {} }, 1500);
+      }
+    } catch(_) {}
+    this.tick();
+    this.render();
+  };
+
+  Exam.codeEntryHTML = function(code) {
+    return '<div style="margin-top:12px"><a class="btn btn-outline" href="cbt-exam.html">Try a different code</a></div>';
+  };
+
+  Exam.beginMonitor = async function(){
+    const cfg = (this.data && this.data.anti_cheat_config) || {};
+    // V12.45 ENFORCE: If pictoring required and not allowed, BLOCK exam — robust, no bypass
+    // Enhanced with face gate, liveness, virtual cam detection, screen share block
+    if (window.Proctor && (cfg.camera || cfg.audio_monitor)) {
+      try {
+        const proctorRes = await Proctor.start(cfg, (this.data && this.data.code) || 'exam', (this.student && this.student.name) || 'candidate', (type, detail) => {
+          try {
+            this.violationLog = this.violationLog || [];
+            this.violationLog.push({ type: type, detail: detail, at: new Date().toISOString() });
+            if (type === 'audio_noise') { this.violations = (this.violations || 0) + 1; const v = document.getElementById('viol'); if (v) v.textContent = '⚠ ' + this.violations + ' integrity flag(s)'; }
+            if (type === 'proctor_started' && typeof toast === 'function') toast('🔒 Exam monitoring is ON for this assessment: ' + detail + '. Work alone and stay in view of the camera.', 'info', 8000);
+            if (type === 'proctor_blocked') { /* Handled via proctorRes.blocked below */ }
+          } catch (_) {}
+        });
+        // V12.50: register one-use server proctor session only AFTER getUserMedia succeeds.
+        // cbt_results BEFORE INSERT trigger rejects camera-required submissions with no active session.
+        if(cfg.camera===true && proctorRes && !proctorRes.blocked && this.data && this.student){
+          let gate=null;
+          try{ gate=await window.sb.rpc('cbt_proctor_register',{p_exam_id:this.data.id,p_client_ref:this.clientRef,p_student_id_ref:this.student.id_ref||''}); }catch(e){ gate={error:e}; }
+          if(!gate || gate.error || !gate.data || gate.data.ok!==true){
+            const why=(gate&&gate.data&&gate.data.error)||(gate&&gate.error&&gate.error.message)||'Proctor registration failed';
+            this.root().innerHTML='<div class="card"><div class="notice notice-error"><h2>📸 Exam security could not be verified</h2><p>'+esc(why)+'</p><p>This camera-required exam has not started and no timer has been used. Retry while online or contact the exam officer.</p><button class="btn btn-primary" onclick="location.reload()">Retry</button></div></div>';
+            try{Proctor.stop();}catch(_){}
+            return false;
+          }
+          this.proctorSessionId=gate.data.session_id;
+        }
+        // V12.45 ENFORCE: Block exam if pictoring required but declined/blocked
+        if(proctorRes && proctorRes.blocked){
+          this._proctorBlocked = true;
+          // Stop any anti-cheat that may have started, clear timer, show blocking modal
+          try{ if(this.monitor) this.monitor.stop(); }catch(_){}
+          try{ clearInterval(this.timer); this.timer=null; }catch(_){}
+          const retryHtml = '<div style=\"text-align:center;padding:20px\"><div style=\"font-size:3rem;margin-bottom:12px\">📸</div><h2 style=\"color:#991b1b\">Camera Required</h2><p style=\"color:#991b1b;font-weight:600\">'+(proctorRes.reason||'Camera is required for this exam.')+'</p><p style=\"font-size:.85rem;color:#64748b\">This exam was set by your tutor to require picturing to prevent impersonation. You cannot bypass this security.</p><div style=\"display:flex;gap:8px;justify-content:center;margin-top:16px;flex-wrap:wrap\"><button class=\"btn btn-primary\" onclick=\"location.reload()\">🔄 Retry Allow Camera</button><button class=\"btn btn-outline\" onclick=\"history.back()\">← Back</button></div><p style=\"font-size:.75rem;color:#64748b;margin-top:12px\">Tip: When browser asks \'Allow camera?\' choose <b>Allow</b>. If using iPhone, use Safari, not Chrome. Ensure no other app is using camera.</p></div>';
+          this.root().innerHTML = '<div class="card">'+retryHtml+'</div>';
+          if(typeof toast==='function') toast('📸 Camera required — exam blocked. Allow camera to continue.', 'danger', 10000);
+          return false; // V12.48 hard block: caller awaits and must not start timer/exam
+        }
+      } catch (e) {
+        console.warn('[Proctor] start failed:', e.message || e);
+        if(cfg.camera===true){
+          this.root().innerHTML='<div class="card"><div class="notice notice-error"><h2>📸 Camera Required</h2><p>Camera permission could not be checked. This exam requires camera access. Check your browser/site camera permission, then retry.</p><button class="btn btn-primary" onclick="location.reload()">Retry</button></div></div>';
+          return false;
+        }
+      }
+      if(cfg.camera===true && (!window.Proctor || !Proctor.active)){
+        this.root().innerHTML='<div class="card"><div class="notice notice-error"><h2>📸 Camera Required</h2><p>Monitoring did not start. This exam requires camera access; the exam has not started and no time has been used.</p><button class="btn btn-primary" onclick="location.reload()">Retry after allowing camera</button></div></div>';
+        return false;
+      }
+    }
+    if(cfg.camera===true && !window.Proctor){
+      this.root().innerHTML='<div class="card"><div class="notice notice-error"><h2>📸 Camera Required</h2><p>The exam requires camera-based proctoring, but the proctoring module did not load. The exam has not started. Refresh the page or contact the exam officer.</p><button class="btn btn-primary" onclick="location.reload()">Retry</button></div></div>';
+      return false;
+    }
+    if (window.CBT && typeof window.CBT.startAntiCheat === 'function') {
+      this.monitor = window.CBT.startAntiCheat(cfg, (type, n) => this.onViolation(type, n));
+    }
+    return true;
+  };
+
+  /* V12.84 — ONE KEY, ONE PLACE. The deadline used to be stored under a key
+     built inline in three different places; a screen that pauses the clock has
+     to write the NEW deadline back to the same key, or a reload resurrects the
+     old one and charges the candidate for the call. */
+  /* the school's clock, not the device's */
+  /* the school's clock, not the device's — and a clock that cannot be NaN */
+  Exam.now = function(){
+    const sk = Number(this.serverSkew);
+    return Date.now() + (Number.isFinite(sk) ? sk : 0);
+  };
+
+  /* ==================================================================
+     V12.90 (item 2) — THE CLOCK
+     ------------------------------------------------------------------
+     Every question about time on this page is answered here and nowhere
+     else, so the header, the tick, the resync and the freeze can never
+     disagree about how long a paper is or when it ends.
+     ================================================================== */
+
+  /* who this sitting belongs to. NEVER 'anon': two open-paper candidates on one
+     laptop must not share a key. */
+  Exam.identityRef = function(){
+    const st = this.student || {};
+    const raw = String(st.id_ref || '').trim() || String(st.name || '').trim() || 'guest';
+    return raw.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,14) || 'GUEST';
+  };
+
+  /* the paper's own length, in milliseconds.
+     A multi-subject paper can carry per-subject minutes; when it does, the
+     sitting is their sum so that EVERY subject gets its own time. When it does
+     not (the normal case) every subject shares the paper's one clock. */
+  Exam.durationMs = function(){
+    const d = this.data || {};
+    try {
+      const map = d.subject_minutes || d.subject_times || null;
+      if (map && typeof map === 'object' && !Array.isArray(map)) {
+        const vals = Object.keys(map).map(k => Number(map[k])).filter(n => Number.isFinite(n) && n > 0);
+        if (vals.length) return Math.round(vals.reduce((a,b) => a+b, 0) * 60000);
+      }
+      if (Array.isArray(d.sections) && d.sections.length) {
+        const mins = d.sections.map(s => Number(s && (s.minutes != null ? s.minutes : s.duration)));
+        if (mins.every(n => Number.isFinite(n) && n > 0)) return Math.round(mins.reduce((a,b) => a+b, 0) * 60000);
+      }
+    } catch(_) {}
+    let m = Number(d.duration_min || d.duration || 0);
+    if (!Number.isFinite(m) || m <= 0) m = 45;
+    if (m > 24*60) m = m/60;            /* a duration typed in seconds (1500) is 25 minutes */
+    return Math.round(m * 60000);
+  };
+
+  /* the only end this page may never cross: a closing time the SCHOOL typed.
+     A closing time the server merely derives from start + duration is not a
+     clamp on a candidate who arrived late — it is when new entries stop. */
+  Exam.hardCloseAt = function(){
+    const raw = (this.data && (this.data.close_at || this.data.closes_at_explicit)) || null;
+    if (!raw) return 0;
+    const t = new Date(raw).getTime();
+    return Number.isFinite(t) ? t : 0;
+  };
+
+  Exam.creditCapMs = function(){ return 30 * 60 * 1000; };
+
+  Exam.remainingMs = function(){
+    const d = Number(this.deadline || 0);
+    if (!Number.isFinite(d) || !d) return this.durationMs();
+    return Math.max(0, d - this.now());
+  };
+
+  /* persist the one number, in the one place */
+  Exam.writeDeadline = function(){
+    try { localStorage.setItem(this.deadlineKey(), String(this.deadline)); } catch(_) {}
+    try { this.saveSitting(); } catch(_) {}
+  };
+
+  /* move the end by an amount — the ONLY way the clock changes after it starts.
+     Never negative in practice: every caller passes a credit or a skew delta. */
+  Exam.shiftDeadline = function(deltaMs){
+    const dt = Number(deltaMs);
+    if (!Number.isFinite(dt) || !dt) return 0;
+    const was = Number(this.deadline || 0);
+    if (!Number.isFinite(was) || !was) { this.deadline = this.now() + this.durationMs(); }
+    else this.deadline = was + dt;
+    this.remaining = Math.max(0, Math.ceil(this.remainingMs()/1000));
+    this.writeDeadline();
+    return dt;
+  };
+
+  /* DECIDE THE CLOCK FOR THIS SITTING — once, at start.
+     A saved sitting is honoured only when it provably belongs to this learner,
+     this paper and this duration; and even then the end it advertises is never
+     allowed to be EARLIER than the time this learner had actually earned
+     (start + length + handed-back minutes). That single rule is what un-sticks a
+     device whose clock was shortened by the old resync bug. */
+  Exam.claimClock = function(key){
+    const dur = this.durationMs();
+    this._paperDurationMs = dur;
+    const hard = this.hardCloseAt();
+    const now = this.now();
+    const cap = this.creditCapMs();
+    const saved = this.savedSitting(key || this.deadlineKey());
+    let deadline = 0, startedAt = 0, credits = 0;
+    if (saved) {
+      const sd = Number(saved.deadline || 0);
+      startedAt = Number(saved.started_at || 0);
+      credits = Number(saved.credits || 0);
+      /* A record that provably belongs to this learner and this paper IS this
+         sitting — even when its end has already passed. Honouring only the
+         future ones handed anyone a full fresh paper by reloading after their
+         time had run out; the old bug did exactly that in reverse. */
+      if (sd > 0 && (sd - now) <= dur + cap) {
+        deadline = sd;
+        /* self-heal: what this learner had EARNED by then */
+        if (startedAt > 0) {
+          const earned = startedAt + dur + Math.min(credits, cap);
+          if (earned > deadline) deadline = earned;
+        }
+      }
+    }
+    if (!deadline) {
+      deadline = now + dur;
+      startedAt = now;
+      credits = 0;
+      try { localStorage.removeItem(key + '-state'); } catch(_) {}
+      try { localStorage.removeItem(key + '-hb'); } catch(_) {}
+    }
+    if (hard && hard > 0 && hard > now && deadline > hard) deadline = hard;
+    this.deadline = deadline;
+    this.startTs = startedAt || (deadline - dur);
+    this._paperCreditsMs = credits;
+    this.interruptTotalMs = credits;
+    this.remaining = Math.max(0, Math.ceil((deadline - now)/1000));
+    this.writeDeadline();
+    return { deadline, startedAt: this.startTs, durationMs: dur, credits };
+  };
+
+  /* the three facts an invigilator needs, in the header */
+  Exam.clockNote = function(){
+    const dur = Math.round(this.durationMs()/60000);
+    const st = this.startTs || (this.deadline - this.durationMs());
+    const end = Number(this.deadline || 0);
+    const hhmm = (t) => {
+      if (!Number.isFinite(t) || !t) return '—';
+      try {
+        const d = new Date(t);
+        return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+      } catch(_) { return '—'; }
+    };
+    const subs = (this.subjectList ? this.subjectList() : []).length;
+    /* before the clock is claimed the note still states the length and the end
+       it WILL have, so the invigilator never reads a dash where a time belongs */
+    const startShown = st || this.now();
+    const endShown = end || (startShown + dur * 60000);
+    return (subs > 1 ? subs + ' subjects · one clock · ' : '')
+      + dur + ' min · started ' + hhmm(startShown) + ' · ends ' + hhmm(endShown) + ' (school time)';
+  };
+
+  /* the subjects in this paper, in order — used for the clock note and for the
+     "every subject gets its own time" statement */
+  Exam.subjectList = function(){
+    const out = [];
+    (this.qs() || []).forEach(q => {
+      const s = String((q && (q.section || q.subject)) || 'General').trim() || 'General';
+      if (!out.includes(s)) out.push(s);
+    });
+    return out;
+  };
+
+  /* A PAPER THAT FINDS ITSELF AT 00:00 WITH TIME LEFT IS RELEASED.
+     Nothing about a bad line, a closed lid, a resync or a second learner on the
+     device may end a paper that still has time on it. */
+  Exam.recoverClock = function(why){
+    if (this._done) return false;
+    /* FIRST, heal a clock that was shortened, from the only evidence that can
+       prove it: the moment this learner started, the paper's length and the
+       minutes handed back to them. If that sum is still in the future, the
+       paper has time on it no matter what the stored number says. */
+    try {
+      const dur = this.durationMs();
+      const cap = this.creditCapMs();
+      const saved = (typeof this.savedSitting === 'function') ? this.savedSitting(this.deadlineKey()) : null;
+      const started = Number((saved && saved.started_at) || this.startTs || 0);
+      const credits = Math.min(Number((saved && saved.credits) || this.interruptTotalMs || 0), cap);
+      if (started > 0) {
+        const earned = started + dur + credits;
+        if (earned > this.now() && earned > Number(this.deadline || 0) + 1500) {
+          this.deadline = earned;
+          this.remaining = Math.max(0, Math.ceil(this.remainingMs() / 1000));
+          try { this.writeDeadline(); } catch(_) {}
+          (this.interruptLog = this.interruptLog || []).push({
+            at: new Date().toISOString(), why: 'clock_healed',
+            detail: 'the stored end was earlier than the time this learner had earned',
+            restored_ms: Math.round(earned - this.now())
+          });
+        }
+      }
+    } catch (_) {}
+    const left = this.remainingMs();
+    const grace = 1500;
+    if (left <= grace) return false;
+    const wasFrozen = !!this._timeUpShown;
+    this.remaining = Math.max(0, Math.ceil(left/1000));
+    if (wasFrozen) {
+      this._timeUpShown = false;
+      this.frozenAnswers = null;
+      this.frozenAt = null;
+      try { const o = document.getElementById('sc-timeup'); if (o) o.remove(); } catch(_) {}
+      try {
+        document.querySelectorAll('.option-label').forEach(el => {
+          el.style.pointerEvents = ''; el.style.opacity = ''; el.style.cursor = '';
+        });
+        document.querySelectorAll('textarea, input').forEach(el => {
+          el.removeAttribute('readonly'); el.style.background = '';
+        });
+      } catch(_) {}
+      (this.interruptLog = this.interruptLog || []).push({
+        at: new Date().toISOString(), why: 'clock_recovered',
+        detail: String(why || 'the paper still had time'), restored_ms: Math.round(left)
+      });
+      try { toast('⏱ Your clock was corrected — you still have ' + Math.ceil(left/60000) + ' minute(s). The paper is open again.', 'success', 12000); } catch(_) {}
+      try { this.tick(); } catch(_) {}
+    }
+    return wasFrozen;
+  };
+
+
+
+  /* V12.88 (item 8) — "when the next student logs into the same system, the
+     duration is ambiguous". A deadline used to be restored from localStorage on
+     the strength of the exam CODE alone (plus a fallback identity of 'anon'),
+     so:
+       · the next candidate on the same device could inherit the paper's
+         REMAINING time instead of its full duration, and
+       · a paper whose duration a teacher had since changed from 20 to 25
+         minutes kept the old 20-minute deadline, so "time up" arrived five
+         minutes early on a fresh sitting.
+     A saved sitting is now only honoured when it provably belongs to THIS
+     learner, THIS paper and THIS duration. Anything else starts a clean clock at
+     the duration the exam says today. */
+  Exam.sittingStamp = function(){
+    return {
+      student: this.identityRef(),
+      exam: String((this.data && this.data.id) || '').trim(),
+      duration: Math.round(this.durationMs() / 60000),
+      client: String(this.clientRef || '')
+    };
+  };
+  Exam.savedSitting = function(key){
+    try{
+      const raw = localStorage.getItem(key + '-state');
+      if(!raw) return null;
+      const st = JSON.parse(raw);
+      if(!st || !st.deadline) return null;
+      const now = this.sittingStamp();
+      if(String(st.exam||'') !== String(now.exam||'')) return null;          /* a different paper */
+      if(String(st.student||'') !== String(now.student||'')) return null;    /* a different learner — always disqualifying now */
+      if(Number(st.duration||0) && Number(now.duration||0) && Number(st.duration)!==Number(now.duration)) return null; /* duration changed */
+      if(!st.student && !st.client) return null;                              /* nobody we can name */
+      return st;
+    }catch(_){ return null; }
+  };
+  Exam.saveSitting = function(){
+    try{
+      const st = this.sittingStamp();
+      st.deadline = this.deadline;
+      st.started_at = this.startTs || 0;
+      st.credits = this.interruptTotalMs || 0;
+      st.duration_ms = this.durationMs();
+      st.saved_at = Date.now();
+      localStorage.setItem(this.deadlineKey() + '-state', JSON.stringify(st));
+    }catch(_){}
+  };
+  Exam.deadlineKey = function(code){
+    const c = String(code || (this.data && this.data.code) || '').toUpperCase().replace(/[^A-Z0-9]/g,'');
+    /* V12.90 — keyed on the LEARNER. The old fallback was `clientRef || 'anon'`,
+       and for an open paper with no admission number typed that meant every
+       candidate on the device shared one saved clock (and one draft, and one
+       submission reference). */
+    return 'cbt-deadline-' + c + '-' + this.identityRef();
+  };
+
+  /* ---- THE INTERRUPTION POLICY (V12.84) -------------------------------
+     A call, a notification, a locked screen or a browser that is put away all
+     look the same to a web page: the document becomes hidden and JavaScript is
+     throttled or frozen. Two things used to go wrong, and both of them cost the
+     candidate the paper they had already answered:
+
+       1. the wall clock kept running while the page was frozen, so the first
+          tick after the call found `remaining = 0` and submitted instantly;
+       2. every blur was counted as a fresh integrity violation, so a call that
+          produced blur + hidden + return could reach `max_violations` and
+          submit on its own.
+
+     Now: the clock pauses while the page is away, the time away is given back
+     (capped, and logged), at most ONE integrity flag is counted per away
+     period, and nothing is ever submitted while the page is not in front of
+     the candidate. The interruption log travels with the attempt, so the exam
+     officer can see exactly what happened rather than inferring it. */
+  /* V12.84 — THE INTEGRITY RECORD, DECIDED IN ONE PLACE.
+     A phone call used to fire `window_blur`, then `visibilitychange`, then a
+     focus loss on return: three integrity flags for one ring, and at the fifth
+     the paper submitted itself. Now at most ONE flag is recorded per away
+     period, and nothing escalates to a submission while the page is not in
+     front of the candidate — the escalation is held until they come back, so
+     it is never a surprise they never saw. */
+  Exam.onViolation = function(type, n){
+    this.violations = n;
+    try { this.violationLog = (this.monitor && this.monitor.log) || this.violationLog || []; } catch(_) {}
+    const intr = ['window_blur','tab_switch','visibility_hidden','hidden','blur'];
+    if (intr.indexOf(String(type)) >= 0) {
+      if (this._awayFlagged) return;
+      this._awayFlagged = true;
+    }
+    const v = document.getElementById('viol');
+    if (v) v.textContent = '⚠ ' + n + ' integrity flag(s)';
+    const cfg = (this.data && this.data.anti_cheat_config) || {};
+    const max = cfg.max_violations || 5;
+    if (max && n >= max) {
+      if (this.pausedAt || (typeof document !== 'undefined' && document.hidden)) {
+        this._pendingSubmit = true;
+        toast('Integrity limit reached. Your paper will be sent as soon as you return to this page — nothing has been sent yet.', 'danger', 30000);
+        return;
+      }
+      toast('Too many integrity violations — sending your paper.', 'danger');
+      this.sendPaper();
+    }
+  };
+
+  Exam.pauseForInterruption = function(why){
+    if (this._done || this.pausedAt) return;
+    this.pausedAt = Date.now();
+    this._awayFlagged = false;
+    try { this.saveDraft(); } catch(_) {}
+    try { const c = document.getElementById('clock'); if (c) { c.classList.remove('urgent'); c.textContent = '⏸ paused'; } } catch(_) {}
+  };
+
+  Exam.resumeFromInterruption = function(){
+    if (!this.pausedAt || this._done) { this.pausedAt = 0; return; }
+    const away = Math.max(0, Date.now() - this.pausedAt);
+    this.pausedAt = 0;
+    this._awayFlagged = false;
+    /* a learner may not park the paper for a day and come back to a full clock */
+    const cap = 30 * 60 * 1000;
+    const credit = Math.min(away, cap);
+    this.deadline += credit;
+    this.interruptTotalMs = (this.interruptTotalMs || 0) + credit;
+    (this.interruptLog = this.interruptLog || []).push({ away_ms: away, credited_ms: credit, at: new Date().toISOString() });
+    try { localStorage.setItem(this.deadlineKey(), String(this.deadline)); } catch(_) {}
+    try { this.saveDraft(); } catch(_) {}
+    try {
+      if (away > 3000) {
+        const left = Math.max(0, Math.ceil((this.deadline - this.now()) / 60000));
+        toast('⏸ Your paper was paused while you were away — ' + Math.round(credit / 1000) + 's handed back.'
+          + ' ' + left + ' minute(s) left. Your answers are saved on this device.', 'info', 12000);
+      }
+    } catch(_) {}
+    if (this._pendingSubmit && !this._done) {
+      this._pendingSubmit = false;
+      if (typeof window !== 'undefined' && window.confirm) {
+        if (window.confirm('The integrity limit was reached while you were away. Your answers are saved. Send the paper now?')) this.sendPaper();
+      } else { this.sendPaper(); }
+      return;
+    }
+    if (!this._timeUpShown) this.tick();
+  };
+
+  /* time is up — but the candidate is the one who presses Send */
+  Exam.timeUp = function(reason){
+    if (this._done || this._timeUpShown) return;
+    /* V12.90 — a paper is only ever closed by TIME, or by the SCHOOL closing it.
+       If there is still time on this candidate's own clock, the clock is
+       corrected instead of the paper being taken away. */
+    if (reason !== 'server_closed' && this.recoverClock('time_up_guard')) return;
+    this._timeUpShown = true;
+    this._timeUpReason = String(reason || 'time_elapsed');
+    /* V12.88 (item 8) — zero the counter as well as the label, snapshot the
+       paper and shut it: from this instant nothing the candidate types can
+       change what is sent. */
+    this.remaining = 0;
+    try { this.freezePaper(); } catch(_) {}
+    try { this.saveDraft(); } catch(_) {}
+    /* the honest end: this sitting is over, and the record says why */
+    try { localStorage.setItem(this.deadlineKey(), String(this.now())); } catch(_) {}
+    try { this.saveSitting(); } catch(_) {}
+    const btn = '<button class="btn btn-primary" style="font-size:1.05rem;padding:14px 22px" id="sc-timeup-send">Send my answers now</button>';
+    const t = document.getElementById('clock'); if (t) { t.textContent = '0:00'; t.classList.add('urgent'); }
+    const host = this.root();
+    if (host) host.insertAdjacentHTML('afterbegin',
+      '<div id="sc-timeup" class="card" style="border-left:5px solid #b91c1c;background:#fef2f2;position:sticky;top:0;z-index:60">'
+      + '<h3 style="margin:0 0 6px;color:#b91c1c">⏱ Time is up</h3>'
+      + '<p style="margin:0 0 10px;color:#7f1d1d;font-size:.9rem"><b>The paper is now closed for answers</b> — what you had written at 0:00 is what will be marked, and you can still review it. '
+      + 'Nothing has been sent yet: press the button so the paper is submitted under your name. It will be sent automatically in 2 minutes, or as soon as you come back if you step away.</p>'
+      + btn + '</div>');
+    /* V12.89 — never send into a dead network: queue it, keep trying, and say so */
+    const send = () => {
+      try { document.getElementById('sc-timeup').remove(); } catch(_) {}
+      try { this.sendPaper(); } catch(_) { try { this.queuePaper('send failed'); } catch(__) {} }
+    };
+    const el = document.getElementById('sc-timeup-send'); if (el) el.addEventListener('click', send);
+    /* a visible, attended page submits itself after a grace period; a page that
+       is hidden waits — being on a call must never send the paper for you */
+    /* V12.86 (item 4) — a single 120-second timer fired once and gave up: if the
+       candidate happened to be on a call at that exact moment the paper was
+       never sent, and if they were in front of the screen the send happened
+       while they were reading. It now re-arms every 20 seconds and only sends
+       when the page is visible AND the candidate has been idle for two minutes,
+       so being interrupted can neither steal the paper nor send it unseen. */
+    clearInterval(this._timeUpTimer);
+    this._timeUpIdleSince = Date.now();
+    const bump = () => { this._timeUpIdleSince = Date.now(); };
+    ['click','keydown','touchstart','scroll'].forEach(ev => document.addEventListener(ev, bump, { passive: true }));
+    this._timeUpTimer = setInterval(() => {
+      if (this._done || !this._timeUpShown) { clearInterval(this._timeUpTimer); return; }
+      if (document.hidden || navigator.onLine === false || (this.isOffline && this.isOffline())) return;  /* never while away or offline */
+      if (Date.now() - this._timeUpIdleSince < 120000) return;             /* let them re-read */
+      send();
+    }, 20000);
+  };
+
+  /* ==================================================================
+     V12.89 (item 6) — THE DELIVERY STATE MACHINE
+     ------------------------------------------------------------------
+     A paper is only "sent" when the server has confirmed it. Until then the
+     paper is frozen (no more marks can change), the answers live in a durable
+     outbox on this device, and the page keeps trying — on a timer, when the
+     connection returns, when the tab comes back, and on the next boot.
+     Nothing about a poor connection can lose the paper, and nothing about a
+     poor connection can submit it on the candidate's behalf.
+     ================================================================== */
+  Exam.esc = function(x){ return String(x==null?'':x).replace(/[&<>"']/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]); }); };
+  Exam.delivery = { state:'draft', attempts:0, lastAt:0, ref:'', error:'' };
+  /* V12.90 — the delivery block must never assume the clock block ran first.
+     Without an identity the outbox key collapsed to one row per paper, so the
+     second learner on a machine inherited the first learner's unsent paper. */
+  if (typeof Exam.identityRef !== 'function') {
+    Exam.identityRef = function(){
+      const st = this.student || {};
+      const raw = String(st.id_ref || '').trim() || String(st.name || '').trim() || 'guest';
+      return raw.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,14) || 'GUEST';
+    };
+  }
+  Exam.outboxKey = function(){
+    const code = String((this.data && this.data.code) || '').toUpperCase().replace(/[^A-Z0-9]/g,'');
+    return 'cbt-outbox-' + code + '-' + this.identityRef();
+  };
+  /* offline = the device says so, OR the last send failed within two minutes
+     (a connected Wi-Fi with no internet reports onLine true — which is how the
+     grace timer fired into a dead network) */
+  Exam.isOffline = function(){
+    try { if (typeof navigator !== 'undefined' && navigator.onLine === false) return true; } catch(_) {}
+    const d = this.delivery || {};
+    return d.state === 'queued' && d.lastAt && (Date.now() - d.lastAt) < 120000;
+  };
+  Exam.sayDelivery = function(msg, tone){
+    this.delivery = this.delivery || {};
+    try {
+      let host = document.getElementById('sc-delivery');
+      if (!host && this.root && this.root() && this.root().parentNode) {
+        /* the banner lives NEXT to the paper, not inside it — render() replaces
+           the paper wholesale, and a delivery notice must survive that */
+        host = document.createElement('div');
+        host.id = 'sc-delivery';
+        host.setAttribute('role', 'status');
+        host.setAttribute('aria-live', 'polite');
+        this.root().parentNode.insertBefore(host, this.root());
+      }
+      if (host) {
+        host.style.display = '';
+        host.className = 'card';
+        host.style.cssText = 'position:sticky;top:0;z-index:60;border-left:5px solid '
+          + ({ok:'#16a34a', warn:'#d97706', bad:'#b91c1c', info:'#0284c7'}[tone] || '#0284c7')
+          + ';background:' + ({ok:'#f0fdf4', warn:'#fffbeb', bad:'#fef2f2', info:'#f0f9ff'}[tone] || '#f0f9ff') + ';margin:0 0 10px';
+        host.innerHTML = '<div style="font-size:.9rem">' + msg + '</div>';
+      }
+    } catch(_) {}
+  };
+  Exam.queuePaper = function(why){
+    /* the frozen paper, safely on this device */
+    let payload = null;
+    try { payload = this.buildPayload ? this.buildPayload() : null; } catch(_) { payload = null; }
+    this.delivery.state = 'queued';
+    this.delivery.lastAt = Date.now();
+    this.delivery.error = String(why || '');
+    try {
+      const rec = { at: Date.now(), why: String(why || ''), code: (this.data && this.data.code) || '',
+        student: (this.student && this.student.id_ref) || '', exam: (this.data && this.data.id) || '',
+        answers: (this.frozenAnswers || this.answers || []).slice(), client_ref: this.clientRef,
+        deadline: this.deadline || 0, duration: (this.data && (this.data.duration_min || this.data.duration)) || 0,
+        payload: payload };
+      localStorage.setItem(this.outboxKey(), JSON.stringify(rec));
+      if (payload) {
+        const q = JSON.parse(localStorage.getItem('cbt-pending-queue') || '[]');
+        if (!q.some(x => (x.client_ref || '') === (payload.client_ref || ''))) q.push(payload);
+        localStorage.setItem('cbt-pending-queue', JSON.stringify(q.slice(-10)));
+      }
+    } catch(_) {}
+    this.sayDelivery('<b>Your answers are saved on this device.</b> The connection dropped, so the paper has not been sent yet — '
+      + 'it will send itself the moment the connection returns, and it will keep trying. <b>Do not close this page.</b> '
+      + (why ? '<span style="color:#64748b">(' + String(why) + ')</span>' : ''), 'warn');
+    /* try again shortly — and on every event that suggests the network changed */
+    clearInterval(this._outboxTimer);
+    this._outboxTimer = setInterval(() => { try { this.flushOutbox(); } catch(_){} }, 20000);
+    return { queued: true };
+  };
+  Exam.buildPayload = function(){
+    /* the same payload submit() builds, from the frozen paper, so a queued send
+       is byte-for-byte the send that would have happened */
+    const graded = (window.CBT && window.CBT.gradeSubmission) ? window.CBT.gradeSubmission(this.data, this.answersToSend()) : { score:0,total:0,percent:0,grade:'F',correct:0,wrong:0,skipped:0 };
+    return {
+      exam_id: this.data.id, student_id: (this.student && this.student.id) || null,
+      student_name: this.student && this.student.name, student_class: this.student && this.student.class,
+      student_id_ref: this.student && this.student.id_ref, student_type: this.data.exam_mode,
+      client_ref: this.clientRef, client_engine: 'v5.1',
+      score: graded.score, total: graded.total, percent: graded.percent,
+      correct_count: graded.correct, wrong_count: graded.wrong, skipped_count: graded.skipped,
+      time_taken: Math.round((this.now() - (this.startTs || this.now())) / 1000),
+      violations: this.violations || 0, violation_log: this.violationLog || [],
+      interruptions: (this.interruptLog || []).length, interruption_ms: this.interruptTotalMs || 0,
+      interruption_log: (this.interruptLog || []).slice(-20), paused_clock: (this.interruptTotalMs || 0) > 0,
+      answers_data: this.qs().map((q, i) => ({ index: (q._orig_index != null ? q._orig_index : i),
+        subject: (q.section || q.subject || 'General'), answer: (this.frozenAnswers || this.answers || [])[i] })),
+      flagged_questions: [], flag_notes: (this.flagNotes || {})
+    };
+  };
+  /* the ONLY way the paper is sent from now on */
+  Exam.sendPaper = function(opts){
+    const o = opts || {};
+    if (this.delivery && this.delivery.state === 'delivered') return Promise.resolve({ already: true });
+    if (this.isOffline() && !o.force) return Promise.resolve(this.queuePaper('no connection'));
+    this.delivery.state = 'sending';
+    this.delivery.attempts = (this.delivery.attempts || 0) + 1;
+    this.delivery.lastAt = Date.now();
+    this.sayDelivery('<b>Sending your paper…</b> Please keep this page open until it says <i>delivered</i>.', 'info');
+    return Promise.resolve(this.submit()).then(() => {
+      if (this.delivery.state === 'sending') {
+        /* submit() failed to get an acknowledgement — queue, never lie */
+        return this.queuePaper('the server did not confirm it');
+      }
+      return this.delivery;
+    });
+  };
+  Exam.markDelivered = function(ref){
+    this.delivery.state = 'delivered';
+    this.delivery.ref = String(ref || '');
+    this.delivery.lastAt = Date.now();
+    clearInterval(this._outboxTimer);
+    try { localStorage.removeItem(this.outboxKey()); } catch(_) {}
+    /* V12.90 — the sitting is finished and delivered: release its clock record,
+       or a legitimate retake on the same device would open at 00:00. */
+    try { localStorage.removeItem(this.deadlineKey() + '-state'); } catch(_) {}
+    this.sayDelivery('✅ <b>Delivered.</b> The school has your paper'
+      + (ref ? ' (reference <code>' + String(ref).slice(0,18) + '</code>)' : '')
+      + '. You may close this page.', 'ok');
+  };
+  Exam.flushOutbox = async function(){
+    if (this.delivery && this.delivery.state === 'delivered') return { delivered: true };
+    let rec = null;
+    try { rec = JSON.parse(localStorage.getItem(this.outboxKey()) || 'null'); } catch(_) { rec = null; }
+    if (!rec) return { empty: true };
+    /* the retry path trusts only the device's own signal: "the last attempt
+       failed" must not stop a retry, or a short outage would delay the paper by
+       two minutes after the connection had already returned */
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return { waiting: true };
+    this.delivery.state = 'sending';
+    try {
+      const r = await this.sendPaper({ force: true });
+      return r;
+    } catch (e) {
+      this.queuePaper(String(e.message || e));
+      return { queued: true };
+    }
+  };
+  /* time lost to an outage is given back — bounded, and written to the log */
+  Exam.creditOutage = function(ms){
+    const cap = 10 * 60 * 1000;                    /* at most ten minutes per outage */
+    const totalCap = 30 * 60 * 1000;               /* and thirty minutes per sitting */
+    const already = this.interruptTotalMs || 0;
+    const credit = Math.max(0, Math.min(Number(ms) || 0, cap, totalCap - already));
+    if (credit > 0) {
+      this.deadline = (this.deadline || this.now()) + credit;
+      this.interruptTotalMs = already + credit;
+      (this.interruptLog = this.interruptLog || []).push({ away_ms: Number(ms) || 0, credited_ms: credit, at: new Date().toISOString(), why: 'network_outage' });
+      try { localStorage.setItem(this.deadlineKey(), String(this.deadline)); } catch(_) {}
+      this.remaining = Math.max(0, Math.ceil((this.deadline - this.now()) / 1000));
+      try { toast('📶 The connection dropped for ' + Math.round(credit/1000) + ' second(s) — that time is added back to your paper.', 'info', 10000); } catch(_) {}
+    }
+    return credit;
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('offline', () => {
+      Exam._offlineFrom = Date.now();
+      if (!Exam._done) Exam.sayDelivery('<b>The connection has dropped.</b> Keep answering — your paper is saved on this device as you go, and it will not be sent until the connection returns.', 'warn');
+    });
+    window.addEventListener('online', () => {
+      const from = Exam._offlineFrom || 0;
+      Exam._offlineFrom = 0;
+      if (from) { try { Exam.creditOutage(Date.now() - from); } catch(_) {} }
+      try { Exam.delivery.lastAt = 0; Exam.flushOutbox(); } catch(_) {}
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) { try { Exam.flushOutbox(); } catch(_) {} }
+    });
+  }
+
+  Exam.tick = function(){
+    if (this.timer) clearInterval(this.timer);
+    const update = () => {
+      this.remaining = Math.max(0, Math.ceil((this.deadline - this.now()) / 1000));
+      const t = document.getElementById('clock');
+      if (t) {
+        const m = Math.floor(this.remaining / 60), ss = this.remaining % 60;
+        t.textContent = m + ':' + String(ss).padStart(2, '0');
+        if (this.remaining <= 60) t.classList.add('urgent');
+      }
+      if (this.remaining <= 0) {
+        clearInterval(this.timer); this.timer = null;
+        /* never submit on behalf of a candidate who is not looking at the page */
+        if (this.pausedAt || (typeof document !== 'undefined' && document.hidden)) return;
+        /* V12.90 — a zero on the screen is a claim; verify it against the one
+           number before taking the paper away. If there is time left, the paper
+           is released instead of closed. */
+        if (this.recoverClock('tick')) return;
+        toast('Time up.', 'warning');
+        this.timeUp();
+      }
+    };
+    update();
+    this.timer = setInterval(update, 1000);
+  };
+
+  Exam.submit = async function(){
+    if (this._done) return;
+    this._done = true;
+    try { this.releaseSitting(); } catch(_) {}   /* the sitting is over: free the device */
+    clearInterval(this.timer);
+    try { if (window.CBTSpeech) CBTSpeech.stop(); } catch(_) {}   /* V10.8: audio never outlives the exam */
+    if (this.monitor) try { this.monitor.stop(); } catch (e) {}
+    if (window.Proctor && Proctor.active) try { Proctor.stop(); } catch (e) {}
+    /* V12.88 (item 8) — grade and send the paper as it stood when the clock hit
+       zero, not the paper as it stands now. A late write must never reach the
+       marker. */
+    const finalAnswers = this.answersToSend();
+    const graded = (window.CBT && window.CBT.gradeSubmission) ? window.CBT.gradeSubmission(this.data, finalAnswers) : { score: 0, total: 0, percent: 0, grade: 'F', correct: 0, wrong: 0, skipped: 0 };
+    /* V12.84 — the same clock that set the deadline measures the time taken. */
+    const timeTaken = Math.round((this.now() - this.startTs) / 1000);
+    const payload = {
+      exam_id: this.data.id,
+      student_id: this.student.id || null,
+      student_name: this.student.name,
+      student_class: this.student.class,
+      student_id_ref: this.student.id_ref,
+      student_type: this.data.exam_mode,
+      client_ref: this.clientRef,
+      client_engine: 'v5.1',
+      // Client grading is only a resilience preview. The canonical RPC ignores
+      // these values and re-grades against the private server-side answer key.
+      score: graded.score, total: graded.total, percent: graded.percent,
+      correct_count: graded.correct, wrong_count: graded.wrong, skipped_count: graded.skipped,
+      time_taken: timeTaken, violations: this.violations || 0, violation_log: this.violationLog || [],
+      /* V12.84 — what the connection and the phone did to this sitting travels
+         with the attempt: how long the page was away, how much was credited
+         back, and how many interruptions there were. A tutor marking a paper
+         that was paused for a call can see it instead of guessing. */
+      interruptions: (this.interruptLog || []).length,
+      interruption_ms: this.interruptTotalMs || 0,
+      interruption_log: (this.interruptLog || []).slice(-20),
+      paused_clock: (this.interruptTotalMs || 0) > 0,
+      answers_data: this.qs().map((q, i) => ({
+        index: (q._orig_index != null ? q._orig_index : i),
+        subject: (q.section || q.subject || 'General'),
+        answer: finalAnswers[i]
+      })),
+      /* V12.60: question flags travel WITH the submission. Previously they
+         lived only in memory, so a tutor could never see which question a
+         candidate had trouble with. `flagged_questions` is the ORIGINAL
+         question index list; `flag_notes` carries the candidate's reason. */
+      flagged_questions: Object.keys(this.flags || {})
+        .filter(k => this.flags[k])
+        .map(k => { const q = this.qs()[Number(k)]; return (q && q._orig_index != null) ? q._orig_index : Number(k); })
+        .filter(n => Number.isFinite(n)),
+      flag_notes: (this.flagNotes || {})
+    };
+    /* V12.82 — the sitting tells the shell to be quiet: while a paper is
+       running the notification bell, the chat badge and the licence check all
+       stand down, so the only traffic on the connection is the paper itself. */
+    try { if (window.SCNet && SCNet.examMode) SCNet.examMode(true); } catch(_) {}
+    let resp = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try { resp = await window.sb.rpc('cbt_submit_with_wal', { p_payload: payload }); if(resp.error) throw resp.error; } catch (e) { try{ resp = await window.sb.rpc('cbt_submit_v6', { p_payload: payload }); } catch(e2){ resp = { error: e2 }; } }
+      if (resp && !resp.error && resp.data && resp.data.saved && String(resp.data.engine_version||'').startsWith('v5.1')) break;
+      if (resp && !resp.error && resp.data && ['closed','not_started','attempts_exhausted','exam_not_found','answer_key_missing','question_bank_empty','wrong_class','not_on_roster','invalid_admission','admission_required'].includes(resp.data.error)) break;
+      if(resp && resp.error && /cbt_submit_v6|schema cache|function/i.test(String(resp.error.message||resp.error))) break;
+      const wait = Math.min(8000, (500 * Math.pow(2, attempt))) + Math.floor(Math.random() * 600);
+      this.root().insertAdjacentHTML('beforeend', '<p style="text-align:center;color:#64748b">Submitting… retry ' + (attempt + 1) + ' of 6</p>');
+      await new Promise(r => setTimeout(r, wait));
+    }
+    const confirmed=!!(resp&&!resp.error&&resp.data&&resp.data.saved&&String(resp.data.engine_version||'').startsWith('v5.1'));
+    /* V12.60: push the candidate's question flags to the server as soon as the
+       attempt is confirmed, so tutors see them in the review queue. */
+    if (confirmed && Object.keys(this.flags||{}).some(k=>this.flags[k])) {
+      try {
+        await window.sb.rpc('sc_cbt_save_flags', {
+          p_exam_id: this.data.id, p_client_ref: this.clientRef,
+          p_flagged: payload.flagged_questions || [],
+          p_notes: payload.flag_notes || {},
+          p_admission_no: payload.student_id_ref || ''
+        });
+      } catch (e) { console.warn('Flag sync queued locally:', e && e.message || e); }
+    }
+    const terminalError=resp&&resp.data&&['closed','not_started','attempts_exhausted','exam_not_found','answer_key_missing','question_bank_empty','wrong_class','not_on_roster','invalid_admission','admission_required'].includes(resp.data.error);
+    if (!confirmed && !terminalError) {
+      try { const q = JSON.parse(localStorage.getItem('cbt-pending-queue') || '[]'); q.push(payload); localStorage.setItem('cbt-pending-queue', JSON.stringify(q.slice(-10))); } catch (_) {}
+      /* V12.82 — a paper that could not be sent is QUEUED, not lost: the same
+         payload is handed to the resilience layer, which retries it on its own
+         schedule and again the moment the connection returns. The learner is
+         told plainly what is happening instead of being shown a failure. */
+      try {
+        if (window.SCNet && SCNet.enqueue) {
+          SCNet.enqueue({ kind: 'cbt-submit', key: 'cbt:' + (payload.client_ref || payload.exam_id),
+                          payload: Object.assign({ client_engine: 'v5.5' }, payload),
+                          label: 'answers for ' + (this.data.code || 'the paper') });
+          SCNet.examMode(false);
+          SCNet.flush(window.sb, async function (item, sb) {
+            var r = null;
+            try { r = await sb.rpc('cbt_submit_with_wal', { p_payload: item.payload }); if (r.error) throw r.error; }
+            catch (_) { r = await sb.rpc('cbt_submit_v6', { p_payload: item.payload }); }
+            if (r && r.error) throw r.error;
+            var d = (r && r.data) || {};
+            if (!(d.saved && String(d.engine_version || '').startsWith('v5.1'))) {
+              /* a real refusal (closed / exhausted) is final: stop retrying it */
+              if (d.error) return d;
+              throw new Error('not confirmed yet');
+            }
+            try { const q = JSON.parse(localStorage.getItem('cbt-pending-queue') || '[]')
+              .filter(function (x) { return (x.client_ref || '') !== (item.payload.client_ref || ''); });
+              localStorage.setItem('cbt-pending-queue', JSON.stringify(q)); } catch (_) {}
+            return d;
+          });
+        }
+      } catch (_) {}
+      // V12.39: also store to server pending (device-independent, tutor can flush via cbt_flush_pending_server)
+      try { if(window.sb) window.sb.rpc('cbt_store_pending',{p_payload: payload}).then(()=>console.log('[CBT] Stored to server pending')).catch(()=>{}); } catch(_){}
+    } else if (confirmed) {
+      try {
+        // V12.37: clear per-student draft and deadline, plus global, to prevent next student on same laptop getting previous score/timer
+        const codeNorm = String(this.data && this.data.code || '').toUpperCase().replace(/[^A-Z0-9]/g,'');
+        const stuNorm = this.identityRef();   /* V12.90 — the same key the sitting was written under */
+        localStorage.removeItem('cbt-pending-queue');
+        localStorage.removeItem('cbt-draft-' + (this.data && this.data.code));
+        localStorage.removeItem('cbt-draft-' + codeNorm + '-' + stuNorm);
+        localStorage.removeItem('cbt-draft-' + codeNorm + '-' + String(this.clientRef||'').slice(0,12).toUpperCase().replace(/[^A-Z0-9]/g,''));
+        localStorage.removeItem('cbt-deadline-' + codeNorm + '-' + stuNorm);
+        localStorage.removeItem('cbt-deadline-' + codeNorm + '-' + String(this.clientRef||'').slice(0,12).toUpperCase().replace(/[^A-Z0-9]/g,''));
+        localStorage.removeItem('cbt-exam-cache-' + codeNorm);
+      } catch (_) {}
+    }
+    /* V12.89 — the state machine is told the truth, and only the truth */
+    try {
+      if (confirmed) {
+        this.markDelivered((resp && resp.data && (resp.data.result_id || resp.data.attempt_id || resp.data.id)) || this.clientRef);
+      } else if (!terminalError) {
+        this.delivery.state = 'queued';
+        this.delivery.error = 'not acknowledged';
+        try { this.queuePaper('the server did not confirm it'); } catch(_) {}
+      } else {
+        this.delivery.state = 'refused';
+        this.delivery.error = String((resp && resp.data && resp.data.error) || 'refused');
+        this.sayDelivery('⚠️ The school refused this paper: <b>' + this.esc(String(this.delivery.error)) + '</b>. '
+          + 'Your answers are saved on this device — show this screen to the invigilator.', 'bad');
+      }
+    } catch(_) {}
+    if (!confirmed) {
+      const blob = new Blob([JSON.stringify({ payload, graded }, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const rpcMissing=resp&&resp.error&&/cbt_submit_v6|schema cache|function/i.test(String(resp.error.message||resp.error));
+      const offline = (typeof navigator!=='undefined' && navigator.onLine===false) || (resp&&resp.error && window.SCNet && SCNet.transient && SCNet.transient(resp.error));
+      const message= offline
+        ? 'The connection dropped before the paper reached the server, so your answers are saved on THIS device and will be sent automatically the moment the signal returns. Do not close this browser tab. You can also download a copy as proof.'
+        : (rpcMissing?'The V5.1 grading engine is not installed in this database. An administrator must run the latest database/complete-schema.sql before results can be accepted.':((resp&&resp.data&&(resp.data.message||resp.data.error))||'The server could not confirm this submission.'));
+      this.root().innerHTML =
+        '<div class="card"><h2>'+(offline?'⏳ Saved on this device — waiting for the network':'⚠️ Submission not confirmed')+'</h2>' +
+        '<p>'+esc(message)+'</p><p>Your answers remain saved locally. If your teacher asks for proof, download the encrypted-safe answer payload below; it contains no answer key.</p>' +
+        '<p><button type="button" class="btn btn-outline" onclick="try{if(window.SCNet){SCNet.note(\'manual-retry\');SCNet.flush(window.sb,async function(i,sb){var r=await sb.rpc(\'cbt_submit_with_wal\',{p_payload:i.payload});if(r.error)throw r.error;return r.data;});toast(\'Trying again…\',\'info\')}}catch(_){}">↻ Try sending again now</button></p>' +
+        '<a class="btn btn-primary" href="' + url + '" download="exam-backup-' + this.data.code + '.json">⬇ Download backup</a> <a class="btn btn-outline" href="cbt-exam.html">Return</a></div>';
+      return;
+    }
+    const d = resp.data;
+    // V12.43: Tutor can toggle score display per exam (show_score_on_submit) — if false, hide score even if release_results true (for entrance/mock)
+    const showScore = (d.show_score_on_submit !== false) && (d.enable_score_display !== false) && (d.show_score !== false);
+    if (d.release_results === false || !showScore) {
+      this.root().innerHTML =
+        '<div class="card" style="text-align:center;padding:40px">' +
+        '<div style="font-size:3rem;margin-bottom:12px">✅</div>' +
+        '<h2>Submission Received</h2>' +
+        '<p style="color:#64748b">Your answers were recorded. Results will be released by your teacher.</p>' +
+        '<p style="margin-top:20px"><a class="btn btn-outline" href="cbt.html">Back to CBT Manager</a></p>' +
+        '</div>';
+      return;
+    }
+    const pct = d.percent != null ? d.percent : graded.percent;
+    const gradeColor = pct >= 75 ? '#0506ae' : (pct >= 50 ? '#059669' : (pct >= 40 ? '#f59e0b' : '#dc2626'));
+    const subjectSummary = d.subject_scores && Object.keys(d.subject_scores).length > 1 ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;max-width:620px;margin:16px auto 0">'+Object.entries(d.subject_scores).map(([name,s])=>{const sp=Number(s.total)>0?Math.round(Number(s.score||0)/Number(s.total)*10000)/100:0;return '<div style="padding:10px;background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px"><b>'+esc(name)+'</b><div style="font-size:1.2rem;font-weight:900;color:var(--sc-primary)">'+sp+'%</div><small>'+Number(s.score||0)+' / '+Number(s.total||0)+' · '+Number(s.correct||0)+' correct</small></div>';}).join('')+'</div>' : '';
+    this.root().innerHTML =
+      '<div class="card" style="text-align:center;padding:40px">' +
+      '<div class="score-circle" style="background:linear-gradient(135deg,' + gradeColor + ',var(--sc-accent))"><div class="pct">' + (pct || 0) + '%</div><div class="lbl">Grade ' + (d.grade || graded.grade || 'F') + '</div></div>' +
+      '<h2 style="margin:0 0 8px">🎉 Exam Complete</h2>' +
+      '<p style="color:#64748b;margin:0 0 6px">' + esc(this.student.name) + ' · ' + esc(this.data.title || 'Exam') + '</p>' +
+      '<p style="color:#16a34a;font-size:.72rem;font-weight:800;margin:0 0 16px">SERVER VERIFIED · GRADING ENGINE '+esc(d.engine_version||'v5.1')+'</p>' +
+      '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:520px;margin:0 auto">' +
+      '<div style="padding:10px;background:#f8fafc;border-radius:10px"><div style="font-size:1.4rem;font-weight:900">' + (d.score != null ? d.score : graded.score) + '</div><div style="font-size:.7rem;color:#64748b;text-transform:uppercase">Score</div></div>' +
+      '<div style="padding:10px;background:#f8fafc;border-radius:10px"><div style="font-size:1.4rem;font-weight:900">' + (d.correct_count != null ? d.correct_count : graded.correct) + '</div><div style="font-size:.7rem;color:#64748b;text-transform:uppercase">Correct</div></div>' +
+      '<div style="padding:10px;background:#f8fafc;border-radius:10px"><div style="font-size:1.4rem;font-weight:900">' + (d.wrong_count != null ? d.wrong_count : graded.wrong) + '</div><div style="font-size:.7rem;color:#64748b;text-transform:uppercase">Wrong</div></div>' +
+      '<div style="padding:10px;background:#f8fafc;border-radius:10px"><div style="font-size:1.4rem;font-weight:900">' + (d.skipped_count != null ? d.skipped_count : graded.skipped) + '</div><div style="font-size:.7rem;color:#64748b;text-transform:uppercase">Skipped</div></div>' +
+      '</div>' + subjectSummary +
+      (d.cert_code ? '<p style="margin-top:20px">Certificate code: <strong style="font-size:1.1rem;color:#0506ae">' + esc(d.cert_code) + '</strong></p>' : '') +
+      (d.report_column ? '<p style="color:#64748b;font-size:.88rem">This result was added to the <strong>' + esc(d.report_column) + '</strong> column of your report card.</p>' : '') +
+      '<p style="margin-top:20px"><a class="btn btn-primary" href="cbt.html">Back to CBT Manager</a> <a class="btn btn-outline" href="verify-certificate.html">Verify Certificate</a></p>' +
+      '<p style="margin-top:14px"><a class="btn btn-outline" href=\'#\' onclick="try{CBT.destroyFloatingToolbar(); sessionStorage.setItem(\'sc_next_student\',\'1\'); location.replace(\'cbt-exam.html\');}catch(_){} return false;" style="background:#f0fdf4;border-color:#86efac;color:#166534">🔄 Next Student — Take Another Exam</a> <button class="btn btn-outline" onclick="try{navigator.clipboard.writeText(location.origin+location.pathname+\'?code=\'+encodeURIComponent(Exam.data.code)); toast(\'📋 Public link copied — share via WhatsApp\',\'success\')}catch(_){prompt(\'Copy link:\', location.origin+location.pathname+\'?code=\'+Exam.data.code)}">📋 Copy Public Link</button></p>' +
+      '<p style="margin-top:8px;font-size:.78rem;color:#64748b">Share <b>'+esc(location.origin+location.pathname+'?code='+this.data.code)+'</b> — students just enter exam code + student ID, no login needed. On shared lab computers, tap <b>Next Student</b> to clear previous score/timer and let the next student enter their code/ID.</p>' +
+      '</div>';
+    // V12.45 Privacy: auto-hide score after 10s (faster for shared lab) + history.replaceState + Clear-Site-Data meta
+    try{ history.replaceState(null,'',location.href); const m=document.createElement('meta'); m.httpEquiv='Clear-Site-Data'; m.content='cache'; document.head.appendChild(m); }catch(_){}
+    setTimeout(function(){ try{ if(Exam && Exam._done){ var r=document.getElementById('exam-root'); if(r && r.innerHTML.includes('Exam Complete')){ r.innerHTML='<div class=\'card\' style=\'text-align:center;padding:40px\'><p>🔒 Score hidden for privacy. Next student can now take their exam.</p><a class=\'btn btn-primary\' href=\'cbt-exam.html\'>Take Another Exam</a></div>'; try{CBT.destroyFloatingToolbar(); history.replaceState(null,'',location.href);}catch(_){} } } }catch(_){} }, 10000);
+  };
+
+  // ENTERPRISE V8: flush any queued (failed) submissions from a previous session
+  /* Flush any queued (failed) submissions from a previous session */
+  (async function flushPending() {
+    try {
+      const q = JSON.parse(localStorage.getItem('cbt-pending-queue') || '[]');
+      if (q.length && window.sb) {
+        const rest = [];
+        for (const p of q) {
+          try {
+            let r=null; try{ r = await window.sb.rpc('cbt_submit_with_wal', { p_payload: Object.assign({client_engine:'v5.5'},p) }); if(r.error) throw r.error; }catch(_){ r = await window.sb.rpc('cbt_submit_v6', { p_payload: Object.assign({client_engine:'v5.5'},p) }); }
+            if (!(r && !r.error && r.data && r.data.saved && String(r.data.engine_version||'').startsWith('v5.1'))) rest.push(p);
+          } catch (_) { rest.push(p); }
+        }
+        localStorage.setItem('cbt-pending-queue', JSON.stringify(rest));
+        if (q.length !== rest.length) {
+          const msg = (q.length - rest.length) + ' queued submission(s) delivered.';
+          if (window.toast) window.toast(msg, 'success');
+        }
+      }
+    } catch (_) {}
+  })();
+
+  // V12.33 draft persistence on browser close (expert fix 4g)
+  window.addEventListener('beforeunload', ()=>{ try{ Exam.saveDraft(); if(Exam.deadline){ try{ localStorage.setItem(Exam.deadlineKey(), String(Exam.deadline)); }catch(_){} } }catch(_){} });
+  /* V12.84 — THE PHONE CALL.
+     `visibilitychange` is the only signal every mobile browser gives reliably
+     for "a call came in", "the screen locked", "the candidate switched apps".
+     It is also fired by a plain tab switch, so it is treated as an
+     INTERRUPTION (pause the clock, save the answers, hand the time back), never
+     as a reason to submit. The integrity monitor still records one flag per
+     away period — see beginMonitor — so the record is honest without the paper
+     being taken away from a candidate whose phone simply rang. */
+  document.addEventListener('visibilitychange', ()=>{
+    try {
+      if (!Exam.data || Exam._done) return;
+      if (document.hidden) Exam.pauseForInterruption('hidden');
+      else Exam.resumeFromInterruption();
+    } catch(_) {}
+  });
+  window.addEventListener('pagehide', ()=>{ try { if (Exam.data && !Exam._done) Exam.pauseForInterruption('pagehide'); } catch(_) {} });
+  window.addEventListener('pageshow', (e)=>{ try { if (Exam.data && !Exam._done && Exam.pausedAt) Exam.resumeFromInterruption(); } catch(_) {} });
+  window.addEventListener('focus', ()=>{ try { if (!document.hidden && Exam.pausedAt) Exam.resumeFromInterruption(); } catch(_) {} });
+
+  /* ===================================================================
+     V12.85 (round 30, item 4) — THE SIGNAL DROPS IN THE MIDDLE OF THE PAPER.
+     -------------------------------------------------------------------
+     A learner sitting a prep paper at home on mobile data does not lose their
+     answers when the network goes — the draft is written to the device on every
+     change — but until now nothing on the screen told them that, and the clock
+     kept counting from a `serverSkew` measured when the paper loaded. Two
+     minutes of a dead connection could therefore leave the countdown quietly
+     wrong, and a learner who reconnected was never told the paper had closed
+     while they were away.
+
+     This adds the missing half of the story:
+       · an OFFLINE banner, spoken in plain words, that says the answers are
+         safe on this device and nothing has been lost;
+       · an ONLINE recovery path that asks the DATABASE for the truth
+         (sc_cbt_window_state: server time, seconds left, open/expired) and
+         re-bases the countdown on it — the phone's clock is never trusted;
+       · a re-flush of anything queued for sending (SCNet), so a submission
+         that failed on a dead connection goes out by itself;
+       · an honest ending: if the paper closed while the connection was down,
+         the learner is shown the same "time is up — send my answers" door they
+         would have seen had they been connected. Nothing is submitted silently.
+     =================================================================== */
+  Exam.netBanner = function (state, msg) {
+    let el = document.getElementById('sc-net-banner');
+    if (state === 'ok') { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'sc-net-banner';
+      el.style.cssText = 'position:sticky;top:0;z-index:70;padding:10px 14px;font-size:.9rem;'
+        + 'border-left:5px solid ' + (state === 'off' ? '#b91c1c' : '#0369a1') + ';'
+        + 'background:' + (state === 'off' ? '#fef2f2' : '#eff6ff') + ';margin-bottom:8px';
+      const host = (this.root && this.root()) || document.body;
+      try { host.insertBefore(el, host.firstChild); } catch (_) { document.body.insertBefore(el, document.body.firstChild); }
+    }
+    el.textContent = msg;
+  };
+  Exam.netState = function () {
+    const nav = (typeof navigator !== 'undefined') ? navigator : {};
+    const c = nav.connection || nav.mozConnection || nav.webkitConnection || null;
+    /* navigator.onLine === false is trustworthy; === true only means "there is an
+       interface", so it is never used to promise the server is reachable. */
+    return { online: nav.onLine !== false, type: c && c.effectiveType ? String(c.effectiveType) : '', down: c && c.downlink ? Number(c.downlink) : null };
+  };
+  Exam.resyncClock = async function () {
+    if (!this.data || this._done || !this.data.id) return null;
+    const st = this.netState();
+    if (!st.online) return null;
+    let state = null;
+    try {
+      const r = await window.sb.rpc('sc_cbt_window_state', { p_exam_id: this.data.id });
+      if (r && !r.error && r.data) state = r.data;
+    } catch (_) { return null; }
+    if (!state) return null;
+    /* re-base the clock on the database's own instant */
+    if (state.server_now) {
+      const t = new Date(state.server_now).getTime();
+      if (Number.isFinite(t)) {
+        const prev = Number.isFinite(Number(this.serverSkew)) ? Number(this.serverSkew) : 0;
+        const next = t - Date.now();
+        /* V12.90 — the deadline is an instant on the SCHOOL's clock. When the
+           skew is corrected the instant must be corrected with it, or the
+           candidate silently loses (or gains) exactly the correction. */
+        const delta = next - prev;
+        this.serverSkew = next;
+        if (delta && this.deadline) { try { this.shiftDeadline(delta); } catch(_) {} }
+        try { localStorage.setItem(this.deadlineKey() + '-skew', String(this.serverSkew)); } catch (_) {}
+      }
+    }
+    /* V12.90 — WHICH close is it?
+       The school can close a paper two ways, and they mean different things to a
+       candidate who is already sitting it:
+         · a CLOSING TIME THE TUTOR TYPED (`close_at`) — the school's decision,
+           it stops everyone, today;
+         · a close the server merely DERIVED from `start + duration` — that is
+           when new candidates may no longer open the paper. A candidate who
+           started inside the window gets their own full duration; cutting them
+           short at the window's end is exactly the "time up at 20 minutes on a
+           25-minute paper" complaint. */
+    const _explicit = state.close_at ? new Date(state.close_at).getTime() : 0;
+    const _hardClosed = (state.state === 'archived' || state.state === 'closed'
+      || state.state === 'closed_by_teacher'
+      || (state.state === 'expired' && Number.isFinite(_explicit) && _explicit > 0));
+    if (_hardClosed) {
+      this.netBanner('off', '⛔ This paper closed while your connection was down ('
+        + (state.message || 'the school closed it') + '). Your answers are still on this device — send them now and your tutor will see them.');
+      if (typeof this.timeUp === 'function') { try { this.timeUp('server_closed'); } catch (_) {} }
+      return state;
+    }
+    if (state.state === 'expired') {
+      /* the window has passed for NEW entries; this sitting keeps its own clock */
+      this.netBanner('on', '⏱ The paper\u2019s entry window has closed, but your own '
+        + Math.max(1, Math.round(this.remainingMs()/60000)) + ' minute(s) continue. Nothing has been taken from you.');
+      try { this.recoverClock('window_passed'); } catch (_) {}
+      try { this.tick(); } catch (_) {}
+      return state;
+    }
+    /* ==============================================================
+       V12.89 and earlier did this here:
+
+           this.deadline = this.now() + Number(state.seconds_left || 0) * 1000;
+
+       `seconds_left` is when the PAPER closes, not when this candidate's
+       time runs out — and it is null on a paper with no closing time, so
+       `Number(null || 0)` collapsed the clock to NOW. Resync runs on every
+       online event, every connection change and every return to the tab,
+       which is why a 25-minute paper died at 20 minutes, and why a fresh
+       learner on a used device found a dead 00:00 waiting for them.
+
+       It is now used for exactly what it means: a closing time the SCHOOL
+       typed. If the sitting is inside it, the candidate's own clock stands.
+       ============================================================== */
+    const hard = this.hardCloseAt();
+    if (hard && hard > 0 && this.now() > hard) {
+      this.netBanner('off', '⛔ This paper closed at the time the school set. Your answers are still on this device — send them now.');
+      try { this.timeUp('server_closed'); } catch (_) {}
+      return state;
+    }
+    /* and a paper that finds itself out of time with time left is released */
+    try { this.recoverClock('resync'); } catch (_) {}
+    try { this.tick(); } catch (_) {}
+    try {
+      if (window.SCNet && SCNet.flush) {
+        SCNet.flush(window.sb, async function (item, sb) {
+          let r = null;
+          try { r = await sb.rpc('cbt_submit_with_wal', { p_payload: item.payload }); if (r.error) throw r.error; }
+          catch (_) { r = await sb.rpc('cbt_submit_v6', { p_payload: item.payload }); if (r.error) throw r.error; }
+          return (r && r.data) || null;
+        });
+      }
+    } catch (_) {}
+    this.netBanner('ok');
+    return state;
+  };
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('offline', () => {
+      try {
+        if (!Exam.data || Exam._done) return;
+        Exam.netBanner('off', '📴 You are offline. Your answers are being saved on THIS device after every question, '
+          + 'so nothing is lost. The clock shown is school time and will be corrected the moment you reconnect — '
+          + 'do not close this tab.');
+      } catch (_) {}
+    });
+    window.addEventListener('online', () => {
+      try {
+        if (!Exam.data || Exam._done) return;
+        Exam.netBanner('on', '📶 Back online — checking the school clock and sending anything that was waiting…');
+        Exam.resyncClock();
+      } catch (_) {}
+    });
+    /* a connection that changes shape (4G → 2G → no service) without ever going
+       "offline" is the common case on a phone; watch the hint too */
+    try {
+      const nav = navigator;
+      const c = nav.connection || nav.mozConnection || nav.webkitConnection;
+      if (c && c.addEventListener) c.addEventListener('change', () => {
+        try { if (Exam.data && !Exam._done && Exam.netState().online) Exam.resyncClock(); } catch (_) {}
+        try {
+          if (Exam.data && !Exam._done && String(c.effectiveType || '').indexOf('2g') === 0) {
+            Exam.netBanner('on', '🐢 The network is slow (' + c.effectiveType + '). Your answers are saved on this device as you type — '
+              + 'send as soon as you can, and keep this tab open.');
+          }
+        } catch (_) {}
+      });
+    } catch (_) {}
+    /* and one silent re-check when the learner comes back to the tab */
+    document.addEventListener('visibilitychange', () => {
+      try { if (!document.hidden && Exam.data && !Exam._done) Exam.resyncClock(); } catch (_) {}
+    });
+  }
+
+  // Exposed for accessibility tooling, automated regression tests and the
+  // manager's safe preview—not for grading (grading remains server-authoritative).
+  window.Exam = Exam;
+
+  // Start the exam
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => Exam.start());
+  else Exam.start();
+})();
+</script>
+</body>
+</html>

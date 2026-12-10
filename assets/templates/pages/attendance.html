@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>/* School Connect V12.23 pre-paint theme — robust like Fleet Console + Adewale — runs synchronously before CSS to avoid FOUC */(function(){try{var m=null;try{m=localStorage.getItem('sc-theme');}catch(e){}if(!m){try{m=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}catch(e){m='light';}}m=(m==='dark'?'dark':'light');document.documentElement.setAttribute('data-theme',m);document.documentElement.dataset.theme=m;try{var c=JSON.parse(localStorage.getItem('sc-theme-colors')||'null');if(c&&c.primary){var r=document.documentElement.style;r.setProperty('--primary',c.primary);r.setProperty('--sc-primary',c.primary);if(c.accent){r.setProperty('--accent',c.accent);r.setProperty('--sc-accent',c.accent);r.setProperty('--gradient','linear-gradient(135deg,'+c.primary+' 0%,'+c.accent+' 100%)');}}}catch(e){}}catch(e){}})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Attendance • School Connect Demo School</title>
+<meta name="description" content="School Connect Demo School — Attendance. Comprehensive school management platform.">
+<meta name="keywords" content="School Connect Demo School, school management, SCD, HMG Concepts">
+<meta name="theme-color" content="#0506ae">
+<link rel="icon" type="image/png" href="assets/img/logo-512.jpg">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="assets/img/logo-512.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+<meta property="og:title" content="Attendance • School Connect Demo School">
+<meta property="og:description" content="School Connect Demo School — Free school management by HMG Concepts">
+<meta property="og:image" content="assets/img/logo-512.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+/* === Critical app-shell CSS (inlined as a safety net) ===
+   Final UI/UX repair: stable, professional navigation for every layout.
+   Prevents scattered icons/labels, fixes unsupported layout IDs, and keeps
+   large module lists readable on desktop and mobile. */
+:root{--primary:#0506ae;--primary-dark:#0506ae;--primary-light:#964eec;--accent:#964eec;--gradient:linear-gradient(135deg,#0506ae,#964eec);--gradient-dark:linear-gradient(135deg,#0506ae,#964eec);--font:'Plus Jakarta Sans',system-ui,sans-serif;--sc-primary:#0506ae;--sc-accent:#964eec}
+body{font-family:var(--font)!important;background:#f8fafc}
+.app-layout{display:flex;min-height:100vh;background:#f8fafc;color:#0f172a}
+.app-sidebar{width:286px;flex-shrink:0;background:rgba(255,255,255,.98);border-right:1px solid #e2e8f0;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;overflow:hidden;z-index:40;box-shadow:0 10px 25px rgba(15,23,42,.04)}
+.app-brand{display:flex;align-items:center;gap:12px;padding:18px 16px;border-bottom:1px solid #e2e8f0;min-height:78px}
+.app-brand img{width:44px;height:44px;border-radius:12px;object-fit:contain;flex-shrink:0;background:#f8fafc;border:1px solid #e2e8f0}
+.app-brand strong{display:block;font-size:.98rem;font-weight:900;color:#0f172a;line-height:1.2;max-width:190px;white-space:normal}
+.app-nav{display:flex;flex-direction:column;gap:4px;padding:12px 10px 18px;flex:1;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+.app-nav a{display:grid;grid-template-columns:32px minmax(0,1fr);align-items:center;gap:10px;min-height:42px;padding:8px 10px;border-radius:12px;color:#475569;text-decoration:none;font-size:.875rem;font-weight:700;line-height:1.2;white-space:normal;word-break:normal;transition:background .18s ease,color .18s ease,transform .18s ease}
+.app-nav a:hover{background:#f1f5f9;color:var(--primary);transform:translateX(2px)}
+.app-nav a.active{background:var(--gradient);color:#fff;box-shadow:0 8px 20px rgba(79,70,229,.22)}
+body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!important}.app-nav a[style*="display: none"]{display:none!important}
+.app-nav a.nav-locked{opacity:.62}.app-nav a.nav-locked .app-nav-icon{filter:grayscale(.35)}.app-nav a.nav-locked::after{content:'🔒';font-size:.72rem;opacity:.65;justify-self:end}.app-nav a.nav-locked.active{opacity:1}
+.app-nav-icon{width:32px;height:32px;min-width:32px;display:inline-flex;align-items:center;justify-content:center;font-size:1.05rem;line-height:1;border-radius:10px;background:rgba(79,70,229,.09);color:var(--primary);flex-shrink:0;overflow:hidden}
+.app-nav a.active .app-nav-icon{background:rgba(255,255,255,.22);color:#fff}
+.app-nav a span:last-child{overflow:hidden;text-overflow:ellipsis;display:block}
+.app-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.app-topbar{display:flex;align-items:center;gap:14px;padding:13px 22px;background:rgba(255,255,255,.96);backdrop-filter:blur(10px);border-bottom:1px solid #e2e8f0;position:sticky;top:0;z-index:30;box-shadow:0 4px 18px rgba(15,23,42,.035)}
+.app-page-title{font-size:1.2rem;font-weight:900;color:#0f172a;margin:0;letter-spacing:-.01em}
+.app-content{padding:24px;flex:1;max-width:1400px;width:100%;margin:0 auto}
+.card{border-radius:18px!important;border:1px solid #e2e8f0!important;box-shadow:0 8px 24px rgba(15,23,42,.06)!important}
+.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin-bottom:18px}.stat-card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:18px;box-shadow:0 6px 18px rgba(15,23,42,.05)}.stat-value{font-size:1.8rem;font-weight:900;color:var(--primary)}.stat-label{font-size:.78rem;text-transform:uppercase;letter-spacing:.08em;color:#64748b;font-weight:800}
+/* Stable variants for all builder layout choices. Unsupported visual ideas are
+   expressed as professional variations, not broken experimental layouts. */
+.app-layout.topnav,.app-layout.cardhub,.app-layout.mega-menu,.app-layout.tabbed,.app-layout.dashboard-pro{flex-direction:column}
+.app-layout.topnav .app-sidebar,.app-layout.cardhub .app-sidebar,.app-layout.mega-menu .app-sidebar,.app-layout.tabbed .app-sidebar,.app-layout.dashboard-pro .app-sidebar{width:100%;height:auto;max-height:210px;position:sticky;top:0;flex-direction:row;align-items:stretch;overflow:hidden;border-right:none;border-bottom:1px solid #e2e8f0}
+.app-layout.topnav .app-brand,.app-layout.cardhub .app-brand,.app-layout.mega-menu .app-brand,.app-layout.tabbed .app-brand,.app-layout.dashboard-pro .app-brand{width:260px;min-width:260px;border-bottom:none;border-right:1px solid #e2e8f0}
+.app-layout.topnav .app-nav,.app-layout.cardhub .app-nav,.app-layout.mega-menu .app-nav,.app-layout.tabbed .app-nav,.app-layout.dashboard-pro .app-nav{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(116px,150px);overflow-x:auto;overflow-y:hidden;padding:10px;align-items:center}
+.app-layout.topnav .app-nav a,.app-layout.cardhub .app-nav a,.app-layout.mega-menu .app-nav a,.app-layout.tabbed .app-nav a,.app-layout.dashboard-pro .app-nav a{grid-template-columns:1fr;text-align:center;justify-items:center;gap:4px;min-height:68px;padding:8px 10px;font-size:.75rem}
+.app-layout.topnav .app-nav-icon,.app-layout.cardhub .app-nav-icon,.app-layout.mega-menu .app-nav-icon,.app-layout.tabbed .app-nav-icon,.app-layout.dashboard-pro .app-nav-icon{margin:auto}
+.app-layout.compact .app-sidebar,.app-layout.dock .app-sidebar{width:224px}.app-layout.compact .app-nav a,.app-layout.dock .app-nav a{font-size:.8rem;grid-template-columns:28px minmax(0,1fr)}.app-layout.compact .app-nav-icon,.app-layout.dock .app-nav-icon{width:28px;height:28px;min-width:28px}
+.app-layout.expanded .app-sidebar{width:330px}.app-layout.minimalist .app-sidebar{box-shadow:none}.app-layout.floating .app-sidebar{margin:14px;border-radius:22px;height:calc(100vh - 28px);border:1px solid #e2e8f0}.app-layout.split-view .app-content,.app-layout.grid-master .app-content,.app-layout.masonry .app-content{max-width:1500px}
+@media(max-width:900px){.app-sidebar,.app-layout.floating .app-sidebar{position:fixed!important;left:0;top:0;bottom:0;width:min(86vw,310px)!important;height:100vh!important;margin:0!important;border-radius:0!important;transform:translateX(-100%);transition:transform .25s ease;box-shadow:0 20px 40px rgba(0,0,0,.22);z-index:100}.app-sidebar.open{transform:translateX(0)}.app-layout.topnav .app-sidebar,.app-layout.cardhub .app-sidebar,.app-layout.mega-menu .app-sidebar,.app-layout.tabbed .app-sidebar,.app-layout.dashboard-pro .app-sidebar{flex-direction:column;align-items:stretch}.app-layout.topnav .app-brand,.app-layout.cardhub .app-brand,.app-layout.mega-menu .app-brand,.app-layout.tabbed .app-brand,.app-layout.dashboard-pro .app-brand{width:auto;min-width:0;border-right:none;border-bottom:1px solid #e2e8f0}.app-layout.topnav .app-nav,.app-layout.cardhub .app-nav,.app-layout.mega-menu .app-nav,.app-layout.tabbed .app-nav,.app-layout.dashboard-pro .app-nav{display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden}.app-layout.topnav .app-nav a,.app-layout.cardhub .app-nav a,.app-layout.mega-menu .app-nav a,.app-layout.tabbed .app-nav a,.app-layout.dashboard-pro .app-nav a{display:grid;grid-template-columns:32px minmax(0,1fr);justify-items:stretch;text-align:left;min-height:42px;font-size:.875rem}.app-content{padding:16px}.app-topbar{padding:12px 14px;gap:10px}.app-topbar .mobile-toggle{display:inline-flex;align-items:center;justify-content:center;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:10px;width:40px;height:40px;font-size:1.2rem;cursor:pointer}.user-chip{max-width:150px;overflow:hidden}.user-chip strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+@media(min-width:901px){.app-topbar .mobile-toggle{display:none}}
+</style>
+
+    <meta name="description" content="School Connect Demo School — Attendance. Comprehensive school management platform.">
+    <meta name="keywords" content="School Connect Demo School, school management, SCD, HMG Concepts">
+    <meta name="author" content="HMG Concepts">
+    <meta name="robots" content="index, follow">
+    <link rel="canonical" href="./attendance.html">
+    <meta property="og:title" content="Attendance • School Connect Demo School">
+    <meta property="og:description" content="School Connect Demo School — Attendance. Comprehensive school management platform.">
+    <meta property="og:url" content="./attendance.html">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="School Connect v5 — School Connect Demo School">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Attendance • School Connect Demo School">
+    <meta name="twitter:description" content="School Connect Demo School — Attendance. Comprehensive school management platform.">
+    <link rel="alternate" href="https://hmgconcepts.pages.dev/" title="HMG Concepts Ecosystem">
+  </head>
+<body data-theme="theme15" data-school="School Connect Demo School" data-font="plusjakarta">
+
+<div id="notif-bell" class="notif-bell" title="Notifications" data-chatbot>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+  <span id="notif-badge" class="notif-badge" style="display:none">0</span>
+  <div id="notif-dropdown" class="notif-dropdown">
+    <div style="padding:16px 20px;border-bottom:1px solid var(--gray-200);display:flex;justify-content:space-between;align-items:center">
+      <strong style="color:var(--dark)">Notifications</strong>
+      <button class="btn btn-sm btn-outline" onclick="Notifications.markAllRead()">Mark all read</button>
+    </div>
+    <div id="notif-list"><div class="toast-msg" style="padding:24px;text-align:center">Loading…</div></div>
+  </div>
+</div>
+
+<div id="pwa-install-banner" class="pwa-install">
+  <div class="pwa-install-header">
+    <img src="assets/img/logo-512.png" alt="" class="pwa-install-icon">
+    <div style="flex:1">
+      <div class="pwa-install-title">📲 Install School Connect</div>
+      <div class="pwa-install-msg">Get push notifications for messages, broadcasts, polls and result slips — even when the app is closed.</div>
+    </div>
+    <button class="modal-close" data-pwa-action="dismiss" title="Dismiss">×</button>
+  </div>
+  <div class="pwa-install-actions">
+    <button class="btn btn-outline btn-sm" data-pwa-action="never">Not now</button>
+    <button class="btn btn-primary btn-sm" data-pwa-action="install">Install App</button>
+  </div>
+</div>
+
+<div id="toast-container" class="toast-container"></div>
+<div id="modal-backdrop" class="modal-backdrop" onclick="if(event.target===this)closeModal()">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <h2 id="modal-title">Modal</h2>
+      <button class="modal-close" onclick="closeModal()">×</button>
+    </div>
+    <div id="modal-body" class="modal-body"></div>
+    <div id="modal-footer" class="modal-footer"></div>
+  </div>
+</div>
+<div class="app-layout sidebar" data-require-role="super_admin admin principal proprietor head_teacher bursar staff teacher parent student">
+  <aside class="app-sidebar" id="app-sidebar">
+      <div class="app-brand">
+        <img src="assets/img/logo-512.png" alt="School Connect Demo School" style="object-fit:contain" onerror="this.onerror=null;this.src='assets/img/logo.png'">
+        <div>
+          <strong>School Connect Demo School</strong>
+          <div style="font-size:0.7rem;color:var(--gray-500)">SCD</div>
+        </div>
+      </div>
+      <nav class="app-nav">
+        <a href="dashboard.html" data-module-id="dashboard" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🏠</span>
+          <span>Dashboard</span>
+        </a><a href="profile.html" data-module-id="profile" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">👤</span>
+          <span>My Profile</span>
+        </a><a href="student-profile.html" data-module-id="student-profile" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent student" class="">
+          <span class="app-nav-icon">👤</span>
+          <span>Student Profile</span>
+        </a><a href="change-password.html" data-module-id="change-password" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🔐</span>
+          <span>Change Password</span>
+        </a><a href="notifications.html" data-module-id="notifications" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🔔</span>
+          <span>Notifications</span>
+        </a><a href="academic_setup.html" data-module-id="academic_setup" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">⚙️</span>
+          <span>Academic Setup</span>
+        </a><a href="students.html" data-module-id="students" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">👨‍🎓</span>
+          <span>Students</span>
+        </a><a href="staff.html" data-module-id="staff" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">👨‍🏫</span>
+          <span>Staff</span>
+        </a><a href="parents.html" data-module-id="parents" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">👨‍👩‍👧</span>
+          <span>Parent–Child</span>
+        </a><a href="classes.html" data-module-id="classes" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📚</span>
+          <span>Classes</span>
+        </a><a href="subjects.html" data-module-id="subjects" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">◦</span>
+          <span>Subjects</span>
+        </a><a href="departments.html" data-module-id="departments" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏢</span>
+          <span>Departments</span>
+        </a><a href="attendance.html" data-module-id="attendance" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📋</span>
+          <span>Attendance</span>
+        </a><a href="timetable.html" data-module-id="timetable" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🗓️</span>
+          <span>Timetable</span>
+        </a><a href="exam-timetable.html" data-module-id="exam_timetable" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🗓️</span>
+          <span>Exam Timetable</span>
+        </a><a href="timetable-generator.html" data-module-id="timetable-generator" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🗓️</span>
+          <span>Auto-Timetable</span>
+        </a><a href="sow.html" data-module-id="sow" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📋</span>
+          <span>Scheme</span>
+        </a><a href="lesson_plans.html" data-module-id="lesson_plans" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🗒️</span>
+          <span>Lesson Plans</span>
+        </a><a href="results.html" data-module-id="results" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📊</span>
+          <span>Results</span>
+        </a><a href="report-cards.html" data-module-id="report-cards" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">◦</span>
+          <span>Report Cards (flexible)</span>
+        </a><a href="affective_traits.html" data-module-id="affective_traits" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">⭐</span>
+          <span>Affective Domain</span>
+        </a><a href="psychomotor_traits.html" data-module-id="psychomotor_traits" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🏃</span>
+          <span>Psychomotor Domain</span>
+        </a><a href="report_comments.html" data-module-id="report_comments" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">💬</span>
+          <span>Report Comments</span>
+        </a><a href="academic-records.html" data-module-id="academic_records" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📄</span>
+          <span>Records</span>
+        </a><a href="transcripts.html" data-module-id="transcripts" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎓</span>
+          <span>Academic Transcripts</span>
+        </a><a href="rubrics.html" data-module-id="rubrics" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📐</span>
+          <span>Grading Rubrics</span>
+        </a><a href="cbt.html" data-module-id="cbt" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">💻</span>
+          <span>CBT</span>
+        </a><a href="cbt-prompts.html" data-module-id="cbt-prompts" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🧩</span>
+          <span>AI Question Prompts</span>
+        </a><a href="cbt-multi.html" data-module-id="cbt-multi" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧪</span>
+          <span>Multi-Subject CBT</span>
+        </a><a href="cbt-exam.html" data-module-id="cbt-exam" data-role-allow="any all public super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🧪</span>
+          <span>Take Exam</span>
+        </a><a href="entrance.html" data-module-id="entrance" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🎯</span>
+          <span>Entrance &amp; Assessments</span>
+        </a><a href="assignments.html" data-module-id="assignments" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📝</span>
+          <span>Assignments</span>
+        </a><a href="digital_library.html" data-module-id="digital_library" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher student" class="">
+          <span class="app-nav-icon">📚</span>
+          <span>Digital Library</span>
+        </a><a href="library.html" data-module-id="library" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📖</span>
+          <span>Library</span>
+        </a><a href="book_request.html" data-module-id="book_request" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📖</span>
+          <span>Book Request</span>
+        </a><a href="eresources.html" data-module-id="eresources" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📁</span>
+          <span>E-Resources</span>
+        </a><a href="lms.html" data-module-id="lms" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎓</span>
+          <span>LMS</span>
+        </a><a href="announcements.html" data-module-id="announcements" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📢</span>
+          <span>Announcements</span>
+        </a><a href="events.html" data-module-id="events" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🎭</span>
+          <span>Events</span>
+        </a><a href="school_calendar.html" data-module-id="school_calendar" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent student" class="">
+          <span class="app-nav-icon">📅</span>
+          <span>Calendar</span>
+        </a><a href="messages.html" data-module-id="messages" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📱</span>
+          <span>Messaging</span>
+        </a><a href="inbox.html" data-module-id="inbox" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">💬</span>
+          <span>Inbox</span>
+        </a><a href="broadcast.html" data-module-id="broadcast" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📨</span>
+          <span>Result Broadcast</span>
+        </a><a href="complaints.html" data-module-id="complaints" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📨</span>
+          <span>Complaints</span>
+        </a><a href="voting.html" data-module-id="voting" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent student" class="">
+          <span class="app-nav-icon">🗳️</span>
+          <span>Voting</span>
+        </a><a href="surveys.html" data-module-id="surveys" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🗒️</span>
+          <span>Surveys</span>
+        </a><a href="gallery.html" data-module-id="gallery" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🖼️</span>
+          <span>Gallery</span>
+        </a><a href="birthdays.html" data-module-id="birthdays" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎂</span>
+          <span>Birthdays</span>
+        </a><a href="fees.html" data-module-id="fees" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent" class="">
+          <span class="app-nav-icon">💰</span>
+          <span>Fees</span>
+        </a><a href="school-fees.html" data-module-id="school_fees" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏷️</span>
+          <span>Class Fee Structure</span>
+        </a><a href="school-products.html" data-module-id="school_products" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🛒</span>
+          <span>School Products</span>
+        </a><a href="payment-history.html" data-module-id="payment-history" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧾</span>
+          <span>Payment History</span>
+        </a><a href="payments_online.html" data-module-id="payments_online" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent" class="">
+          <span class="app-nav-icon">💳</span>
+          <span>Online Pay</span>
+        </a><a href="finance.html" data-module-id="finance" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">💵</span>
+          <span>Finance</span>
+        </a><a href="financial_aid.html" data-module-id="financial_aid" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎗️</span>
+          <span>Financial Aid</span>
+        </a><a href="donations.html" data-module-id="donations" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">💝</span>
+          <span>Donations</span>
+        </a><a href="payroll.html" data-module-id="payroll" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧾</span>
+          <span>Payroll Register</span>
+        </a><a href="staff_loans.html" data-module-id="staff_loans" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏦</span>
+          <span>Staff Loans &amp; Advances</span>
+        </a><a href="staff_bonus.html" data-module-id="staff_bonus" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎁</span>
+          <span>Staff Bonuses</span>
+        </a><a href="appraisals.html" data-module-id="appraisals" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">⭐</span>
+          <span>Staff Appraisals</span>
+        </a><a href="leave.html" data-module-id="leave" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏖️</span>
+          <span>Leave</span>
+        </a><a href="substitutions.html" data-module-id="substitutions" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🔁</span>
+          <span>Substitutions</span>
+        </a><a href="admissions.html" data-module-id="admissions" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📝</span>
+          <span>Admissions</span>
+        </a><a href="exam-register.html" data-module-id="exam_registrations" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🎓</span>
+          <span>Exam Registrations</span>
+        </a><a href="promotion.html" data-module-id="promotion" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎓</span>
+          <span>Promotion</span>
+        </a><a href="alumni.html" data-module-id="alumni" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🤝</span>
+          <span>Alumni</span>
+        </a><a href="certificates.html" data-module-id="certificates" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📜</span>
+          <span>Certificates</span>
+        </a><a href="transfer_cert.html" data-module-id="transfer_cert" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📄</span>
+          <span>Transfer Certificates</span>
+        </a><a href="idcards.html" data-module-id="idcards" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🪪</span>
+          <span>ID Cards</span>
+        </a><a href="flyer.html" data-module-id="flyer" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📰</span>
+          <span>Flyer</span>
+        </a><a href="document_builder.html" data-module-id="document_builder" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧾</span>
+          <span>Documents</span>
+        </a><a href="conduct.html" data-module-id="conduct" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">⚖️</span>
+          <span>Conduct</span>
+        </a><a href="behaviour.html" data-module-id="behaviour" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🏅</span>
+          <span>Behaviour</span>
+        </a><a href="health.html" data-module-id="health" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🩺</span>
+          <span>Health</span>
+        </a><a href="counselling.html" data-module-id="counselling" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">💬</span>
+          <span>Counselling &amp; Wellbeing</span>
+        </a><a href="support_plans.html" data-module-id="support_plans" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🧩</span>
+          <span>Support Plans</span>
+        </a><a href="diary.html" data-module-id="diary" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📔</span>
+          <span>Diary</span>
+        </a><a href="gamification.html" data-module-id="gamification" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏅</span>
+          <span>Gamification</span>
+        </a><a href="hostel.html" data-module-id="hostel" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🛏️</span>
+          <span>Hostel</span>
+        </a><a href="cafeteria.html" data-module-id="cafeteria" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🍽️</span>
+          <span>Cafeteria</span>
+        </a><a href="menu.html" data-module-id="menu" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🍽️</span>
+          <span>Menu</span>
+        </a><a href="transport.html" data-module-id="transport" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🚌</span>
+          <span>Transport</span>
+        </a><a href="fleet_tracking.html" data-module-id="fleet_tracking" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🛰️</span>
+          <span>Fleet</span>
+        </a><a href="visitors.html" data-module-id="visitors" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🚪</span>
+          <span>Visitors</span>
+        </a><a href="checkin.html" data-module-id="checkin" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📲</span>
+          <span>QR Check-in</span>
+        </a><a href="front_desk.html" data-module-id="front_desk" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🛎️</span>
+          <span>Front Desk</span>
+        </a><a href="lost_found.html" data-module-id="lost_found" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🔍</span>
+          <span>Lost &amp; Found</span>
+        </a><a href="parent_meeting.html" data-module-id="parent_meeting" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">👥</span>
+          <span>PTA Meeting</span>
+        </a><a href="facility_booking.html" data-module-id="facility_booking" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏟️</span>
+          <span>Facilities</span>
+        </a><a href="career_counseling.html" data-module-id="career_counseling" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧭</span>
+          <span>Career</span>
+        </a><a href="helpdesk.html" data-module-id="helpdesk" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🆘</span>
+          <span>Help Desk</span>
+        </a><a href="directory.html" data-module-id="directory" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🔍</span>
+          <span>Directory</span>
+        </a><a href="reports.html" data-module-id="reports" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📈</span>
+          <span>Reports</span>
+        </a><a href="analytics.html" data-module-id="analytics" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📊</span>
+          <span>Analytics</span>
+        </a><a href="inventory.html" data-module-id="inventory" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📦</span>
+          <span>Inventory</span>
+        </a><a href="storage.html" data-module-id="storage" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🗄️</span>
+          <span>Storage Manager</span>
+        </a><a href="compliance.html" data-module-id="compliance" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">✅</span>
+          <span>Compliance</span>
+        </a><a href="activity_log.html" data-module-id="activity_log" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧮</span>
+          <span>Activity Log</span>
+        </a><a href="admin-data.html" data-module-id="admin-data" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🗄️</span>
+          <span>Admin Data</span>
+        </a><a href="approvals.html" data-module-id="approvals" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">✅</span>
+          <span>Approvals</span>
+        </a><a href="settings.html" data-module-id="settings" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">⚙️</span>
+          <span>Settings (2FA · Language · A11y)</span>
+        </a><a href="teacher-overview.html" data-module-id="teacher-overview" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">👨‍🏫</span>
+          <span>Teacher Overview</span>
+        </a><a href="feature-guide.html" data-module-id="feature-guide" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📘</span>
+          <span>Feature Guide</span>
+        </a><a href="hmg-digital-products.html" data-module-id="hmg_digital_products" data-role-allow="any all public super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🌐</span>
+          <span>HMG Digital Products</span>
+        </a><a href="status-manager.html" data-module-id="status_manager" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🔧</span>
+          <span>Role &amp; Status</span>
+        </a><a href="developer.html" data-module-id="developer" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">👨‍💻</span>
+          <span>About the Developer</span>
+        </a><a href="about.html" data-module-id="about" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher any all public" class="">
+          <span class="app-nav-icon">🏫</span>
+          <span>About</span>
+        </a><a href="apply.html" data-module-id="apply" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher any all public" class="">
+          <span class="app-nav-icon">📝</span>
+          <span>Apply</span>
+        </a><a href="checkin-staff.html" data-module-id="checkin-staff" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">⏰</span>
+          <span>Staff Check-In</span>
+        </a><a href="contact.html" data-module-id="contact" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher any all public" class="">
+          <span class="app-nav-icon">☎️</span>
+          <span>Contact</span>
+        </a><a href="ecosystem.html" data-module-id="ecosystem_products" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🌐</span>
+          <span>HMG Ecosystem</span>
+        </a><a href="punctuality.html" data-module-id="punctuality" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">⏱️</span>
+          <span>Punctuality</span>
+        </a><a href="verify-certificate.html" data-module-id="verify-certificate" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🔎</span>
+          <span>Verify Certificate</span>
+        </a>
+      </nav>
+      <div style="margin-top:auto;padding:16px;border-top:1px solid var(--gray-200);font-size:0.78rem;color:var(--gray-500)">
+        Licensed by <a href="https://hmgtechnologies.pages.dev" target="_blank" rel="noopener">HMG Technologies</a> · <a href="https://whatsapp.com/channel/0029Vb7kGoN2ER6feTzs8q2f" target="_blank" rel="noopener" title="Product news, tips and updates">📢 HMG Channel</a>
+      </div>
+    </aside>
+  <main class="app-main">
+    <header class="app-topbar">
+      <button class="mobile-toggle" onclick="App.toggleSidebar()" title="Menu">☰</button>
+      <h1 class="app-page-title">Attendance</h1>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:12px">
+        
+        <button class="btn btn-sm btn-outline" onclick="if(window.Super)Super.chatbot.explainPage()" title="About this page">ℹ️ Help</button>
+        <div class="user-chip" style="display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--gray-200);border-radius:999px;background:var(--white)"><span>👤</span><span><strong id="user-display-name">Connecting…</strong><small id="user-display-role" style="display:block;color:var(--gray-500);line-height:1">restoring session</small></span></div>
+        <button class="btn btn-sm btn-outline" onclick="App.toggleDarkMode()" title="Toggle dark/light — robust like Fleet Console">🌙</button>
+        <button class="btn btn-sm btn-outline" onclick="if(window.ThemeManager)ThemeManager.openPalette()" title="Theme palette — colour themes + dark/light + reset (Ctrl+K)">🎨</button>
+        <button class="btn btn-sm btn-outline" onclick="App.signOut()" data-signout >Sign out</button>
+      </div>
+    </header>
+    <div class="app-content">
+      <div class="card" style="margin-bottom:16px;background:#eef2ff;border-color:#c7d2fe"><h3 style="margin-top:0">📋 Class E-Register / Attendance</h3><p style="color:var(--gray-700);line-height:1.7;margin:0">Select a class to show every registered student in that class. Class/subject teachers can mark each learner Present, Absent, Late or Excused by clicking one button. Parents/students can read scoped attendance where allowed. <b>V10.1:</b> QR/ID check-ins now mark the day's register PRESENT automatically (a teacher's explicit mark always wins), and 🚀 Push to report sheets writes each student's present/total counts onto their report card.</p></div><div class="card" style="margin-bottom:16px"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="form-group"><label>Class</label><select class="form-select" id="at-class" onchange="AT.load()"><option value="">— choose class —</option></select></div><div class="form-group"><label>Date</label><input class="form-input" id="at-date" type="date" onchange="AT.load()" title="Pick ANY date — past registers load as saved for review or correction"></div><button class="btn btn-outline" onclick="AT.load()">Load register</button><button class="btn btn-primary" data-staff-only onclick="AT.saveAll()">Save all marks</button><button class="btn btn-outline" data-staff-only onclick="AT.printRegister()">🖨️ Print register</button><button class="btn btn-outline" data-staff-only id="at-scan-btn" onclick="AT.toggleScan()">📷 Scan ID cards</button><button class="btn btn-primary" data-admin-only onclick="AT.pushToReports()" title="Fill every student's attendance count on their report sheet for this class + term">🚀 Push to report sheets</button></div></div><div id="at-scan-wrap" style="display:none;margin-bottom:16px" class="card"><h3 style="margin-top:0">📷 Scan to mark present</h3><p style="color:var(--gray-600);font-size:.85rem;margin:4px 0 10px">Load the class register first, then scan each student's physical ID card (QR or barcode) — their row flips to <b>Present</b> instantly and is highlighted. A plugged-in USB/Bluetooth barcode scanner works page-wide with no camera. Click <b>Save all marks</b> when done (unscanned students keep their current mark — set the dropdown default to Absent first if you prefer scan-only marking).</p><video id="at-video" style="width:100%;max-width:420px;border-radius:12px;display:none" muted playsinline></video><canvas id="at-canvas" style="display:none"></canvas><div id="at-scan-log" style="font-size:.85rem;color:var(--gray-600);margin-top:8px"></div></div><div id="at-register"><p style="color:var(--gray-500)">Choose a class to open the e-register.</p></div>
+<div id="at-attendance-gap" style="margin-top:16px"></div>
+    </div>
+    <footer style="padding:20px 28px;border-top:1px solid var(--gray-200);font-size:0.82rem;color:var(--gray-500);text-align:center">
+      © 2026 School Connect Demo School · Licensed by <a href="https://hmgtechnologies.pages.dev" target="_blank" rel="noopener">HMG Technologies</a> · <a href="https://whatsapp.com/channel/0029Vb7kGoN2ER6feTzs8q2f" target="_blank" rel="noopener" title="Product news, tips and updates">📢 HMG Channel</a>
+    </footer>
+  </main>
+</div>
+<script src="assets/vendor/supabase-js-2.58.0.js"></script>
+<script src="assets/vendor/chart.umd.js"></script>
+<script src="assets/js/net-resilience.js"></script>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/license.js"></script>
+<script src="assets/js/demo.js"></script>
+<script src="assets/js/notifications.js"></script>
+<script src="assets/js/voting.js"></script>
+<script src="assets/js/pwa-install.js"></script>
+<script src="assets/js/site-help.js"></script>
+<script src="assets/js/ai-assistant.js"></script>
+<script src="assets/js/super.js"></script>
+<script src="assets/js/enterprise.js"></script>
+<script src="assets/js/theme-manager.js"></script>
+<script src="assets/js/legibility.js"></script>
+<script src="assets/js/crud.js"></script>
+<script src="assets/js/term-context.js"></script>
+<script src="assets/js/push-ledger.js"></script>
+<script src="assets/js/attendance-fill.js"></script>
+<script src="assets/js/report-engine.js"></script>
+<script src="assets/js/analytics.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { if (window.Notifications && Notifications.init) Notifications.init(sb, reg); if (window.Voting && Voting.init) Voting.init(sb); });
+  else { if (window.Notifications && Notifications.init) Notifications.init(sb); if (window.Voting && Voting.init) Voting.init(sb); }
+  try { if (typeof PWAInstall !== 'undefined' && PWAInstall.init) if (window.PWAInstall && PWAInstall.init) PWAInstall.init(); } catch (e) { console.warn('PWAInstall.init skipped', e && e.message); }
+  if (window.Super) Super.init(sb, window.SCHOOL);
+  if (window.Enterprise) Enterprise.init(sb);
+  if (window.CRUD) CRUD.init(sb);
+</script>
+<script>
+const AT_printRegister=function(){
+  const cls=document.getElementById('at-class').value,date=document.getElementById('at-date').value;
+  if(!cls){toast('Choose a class first.','warning');return;}
+  const reg=document.getElementById('at-register');
+  if(!reg||!reg.querySelector('table')){toast('Load the register first, then print.','warning');return;}
+  const sc=window.SCHOOL||{};const w=window.open('','_blank');if(!w){toast('Popup blocked — allow popups to print.','warning');return;}
+  w.document.write('<!DOCTYPE html><html><head><title>Attendance Register — '+cls+' — '+date+'</title><style>@page{size:A4 portrait;margin:10mm}body{font-family:Arial,sans-serif;color:#111;padding:14px}h1{font-size:19px;margin:0;text-align:center}p.m{margin:3px 0;text-align:center;color:#475569;font-size:11px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #334155;padding:5px 7px;font-size:11px;text-align:left}th{background:#f1f5f9}button,select,input{display:none!important}.sig{display:flex;justify-content:space-between;margin-top:34px;font-size:11px}.sig div{width:220px;border-top:1px solid #111;padding-top:5px;text-align:center}</style></head><body><h1>'+(sc.name||'School')+'</h1><p class="m">'+(sc.motto||'')+'</p><p class="m"><b>Class Attendance Register — '+cls+' — '+date+'</b></p>'+reg.innerHTML+'<div class="sig"><div>Class Teacher</div><div>Principal / Head</div></div><p class="m" style="margin-top:18px;color:#94a3b8">Generated by School Connect · HMG Concepts</p><script>setTimeout(function(){window.print()},350);<\/script></body></html>');
+  w.document.close();w.focus();
+};
+const AT={
+  /* ============ V11.7 (pass 65 #1): SCAN-TO-MARK on the class register ============ */
+  scanStream:null, scanOn:false, scanCount:0,
+  async toggleScan(){
+    if(this.scanOn){ this.stopScan(); return; }
+    if(!this.students||!this.students.length){ toast('Load the class register first, then scan.','warning',5000); return; }
+    const wrap=document.getElementById('at-scan-wrap'); wrap.style.display='';
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ document.getElementById('at-scan-log').textContent='No camera on this device — use a USB/Bluetooth barcode scanner (works automatically) or mark manually.'; return; }
+    try{ this.scanStream=await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'environment' }, audio:false }); }
+    catch(e){ document.getElementById('at-scan-log').textContent='Camera unavailable ('+(e.message||e)+') — a USB/Bluetooth scanner still works, or mark manually.'; return; }
+    const v=document.getElementById('at-video'); v.srcObject=this.scanStream; v.setAttribute('playsinline','true'); await v.play(); v.style.display='block';
+    document.getElementById('at-scan-btn').textContent='⏹ Stop scanning';
+    this.scanOn=true; this.scanCount=0;
+    if(window.Super&&Super.scanner) Super.scanner.loop(v,document.getElementById('at-canvas'),(raw)=>AT.markScanned(raw),()=>AT.scanOn);
+    else document.getElementById('at-scan-log').textContent='Scanner engine not loaded — use a hardware scanner or manual marks.';
+  },
+  stopScan(){ this.scanOn=false; if(this.scanStream){ this.scanStream.getTracks().forEach(t=>t.stop()); this.scanStream=null; }
+    const v=document.getElementById('at-video'); if(v){ v.style.display='none'; }
+    const b=document.getElementById('at-scan-btn'); if(b) b.textContent='📷 Scan ID cards'; },
+  markScanned(raw){
+    if(!this.students||!this.students.length) return;
+    let id=raw;
+    try{ const o=(window.Enterprise&&Enterprise.checkin)?Enterprise.checkin.parseQR(raw):JSON.parse(raw); id=(o&&o.id)||raw; }catch(_){ id=raw; }
+    id=String(id||'').trim().toLowerCase();
+    const hit=this.students.find(s=>String(s.admission_no||'').trim().toLowerCase()===id||String(s.id||'').toLowerCase()===id||String(s.full_name||'').trim().toLowerCase()===id);
+    const log=document.getElementById('at-scan-log');
+    if(!hit){ if(log) log.innerHTML='<span style="color:#b91c1c">❓ Scanned "'+esc(id)+'" — not in this class register.</span>'; return; }
+    const sel=document.getElementById('ats-'+hit.id);
+    if(sel){ sel.value='present';
+      const row=sel.closest('tr'); if(row){ row.style.background='#f0fdf4'; row.style.transition='background .3s'; }
+      this.scanCount++;
+      if(log) log.innerHTML='✅ <b>'+esc(hit.full_name)+'</b> marked Present ('+this.scanCount+' scanned this session). Remember to <b>Save all marks</b>.';
+      if(typeof toast==='function') toast('✅ '+hit.full_name+' — Present','success',2500);
+    }
+  },
+  printRegister(){return AT_printRegister();},
+  /* V10.1 (#4): push per-student attendance counts into report_cards */
+  /* V12.88 (item 6) — "it says successful but the report card is unchanged".
+     Three faults, all silent:
+       · the period came from a modal with no validation: if academic_periods had
+         no current row, term and session were EMPTY and the function wrote
+         report_cards rows with term='' — which no report card ever selects;
+       · students with no admission number all collapsed onto the SAME primary
+         key ('', class, term, session), so each one overwrote the one before;
+       · nothing was read back, so a row that a trigger or a policy dropped was
+         still reported as pushed.
+     The push now resolves the period the way the rest of the product does,
+     REFUSES to write without one, and reads every learner back before it says
+     a word about success. */
+  async pushToReports(){
+    const cls=document.getElementById('at-class').value;
+    if(!cls){toast('Choose a class first.','warning');return;}
+    const cur=window.SCTerm?await SCTerm.resolve(sb):{term:'',session:'',notices:[]};
+    const cov=this._coverage;
+    openModal('🚀 Push attendance → report sheets · '+cls,
+      '<p style="font-size:.85rem;color:var(--gray-600)">Counts each learner\'s <b>present + late</b> days between the two dates and writes <b>present / school days</b> onto their report sheet for this term. Re-pushing updates the same rows — never duplicates.</p>'+
+      (cur.complete?'':'<div class="notice notice-error" style="margin-bottom:10px"><b>No term/session is recorded as current.</b> Type them below — a score written without a period can never appear on a report card.</div>')+
+      (cov&&cov.missingDays&&cov.missingDays.length?'<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f;margin-bottom:10px"><b>'+cov.missingDays.length+' school day(s) in this term have no register saved.</b> Those days will count as “not present” for every learner. Take them first if the class met: <a href="attendance.html" style="font-weight:800">open the register</a>.</div>':'')+
+      '<div class="grid grid-2">'+
+      '<div class="form-group"><label>Term</label><input class="form-input" id="atp-term" value="'+(cur.term||'')+'" '+(cur.complete?'':'')+'></div>'+
+      '<div class="form-group"><label>Session</label><input class="form-input" id="atp-session" value="'+(cur.session||'')+'"></div>'+
+      '<div class="form-group"><label>Term start date</label><input class="form-input" id="atp-start" type="date" value="'+(cur.start||'')+'"></div>'+
+      '<div class="form-group"><label>Term end date (or today)</label><input class="form-input" id="atp-end" type="date" value="'+(cur.end||scDay(new Date()))+'"></div></div>'+
+      (cur.source?'<p style="font-size:.78rem;color:#64748b">Period read from: '+esc(cur.source)+'</p>':''),
+      '<button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="AT.pushRun(\''+cls.replace(/'/g,"\\'")+'\')">🚀 Push now</button>');
+  },
+  /* ==================================================================
+     V12.89 (items 2/4) — THE ATTENDANCE PUSH, WITH A PREVIEW
+     ------------------------------------------------------------------
+     The complaint was twice the same: "it says success, the report card does
+     not change". Two things were missing and one was wrong:
+
+       · nothing showed what the sheet ALREADY carried, so an overwrite was
+         silent (and a stale sheet looked like a failed push);
+       · nothing rebuilt the published sheet after the push, so the report
+         card kept printing the figures it built before it;
+       · the count itself was written where the sheet did not read it.
+
+     The push now: computes the figure the sheet will print → shows it beside
+     the figure the sheet prints NOW, learner by learner → writes on confirm →
+     reads every learner back → rebuilds the published sheet → proves it.
+     ================================================================== */
+  async pushRun(cls){
+    const term=document.getElementById('atp-term').value.trim(),session=document.getElementById('atp-session').value.trim();
+    const start=document.getElementById('atp-start').value,end=document.getElementById('atp-end').value;
+    if(!start||!end){toast('Enter the term start and end dates.','warning');return;}
+    if(window.SCTerm){
+      const need=SCTerm.requirePeriod({term,session});
+      if(!need.ok){toast(need.error.message,'danger',10000);return;}
+    }
+    if(end<start){toast('The end date is before the start date.','danger');return;}
+
+    /* ---- 1. what the register says, learner by learner ---- */
+    let counts={}, schoolDays=0, regError='';
+    try{
+      const att=await sb.from('attendance').select('student_id,date,status,class').gte('date',start).lte('date',end).limit(20000);
+      if(att&&att.error) regError=att.error.message;
+      const days=new Set();
+      (att&&att.data||[]).forEach(r=>{
+        if(String(r.class||'').trim()&&window.SCTerm?!SCTerm.classEq(r.class,cls):false) return;
+        days.add(String(r.date||'').slice(0,10));
+        const id=String(r.student_id||'');
+        if(!id) return;
+        counts[id]=counts[id]||{present:0,late:0,absent:0,excused:0,total:0};
+        const k=String(r.status||'').toLowerCase();
+        counts[id][k]=(counts[id][k]||0)+1;
+        if(['present','late'].includes(k)) counts[id].present++;
+        counts[id].total++;
+      });
+      schoolDays=days.size;
+    }catch(e){ regError=String(e.message||e); }
+    if(!schoolDays){
+      openModal('🚀 Nothing to push', '<div class="notice notice-error"><b>No register rows exist between '+esc(start)+' and '+esc(end)+'.</b><br>'
+        +(regError?esc(regError):'Mark at least one day before pushing attendance — a push of zero days would overwrite a real figure with 0.')
+        +'</div><p style="font-size:.85rem">Use <b>📅 Days attendance was NOT taken</b> below to mark the missing days.</p>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      return;
+    }
+
+    /* ---- 2. what the sheet carries now ---- */
+    let existing=[];
+    try{
+      const back=await sb.from('report_cards').select('student_id,student_id_ref,student_name,class,term,session,attendance_present,attendance_total').limit(5000);
+      existing=(back&&back.data||[]).filter(x=>window.SCTerm?(SCTerm.classEq(x.class,cls)&&SCTerm.periodEq(x,{term,session})):true);
+    }catch(_){ }
+    const findOld=(st)=>existing.find(x=>(st.id&&String(x.student_id||'')===String(st.id))
+      ||(st.admission_no&&String(x.student_id_ref||'').trim().toLowerCase()===String(st.admission_no).trim().toLowerCase())
+      ||String(x.student_name||'').trim().toLowerCase()===String(st.full_name||'').trim().toLowerCase());
+
+    /* ---- 3. the preview, with every old figure beside the new one ---- */
+    let overwrite=0, fresh=0, same=0;
+    const rows=(this.students||[]).map(st=>{
+      const c=counts[String(st.id)]||{present:0,total:0};
+      const old=findOld(st);
+      const oldTotal=Number((old&&old.attendance_total)||0), oldPresent=Number((old&&old.attendance_present)||0);
+      let action,cls2;
+      if(!c.total){action='— no register';cls2='color:#94a3b8';}
+      else if(!oldTotal){action='＋ new';cls2='color:#166534';fresh++;}
+      else if(oldPresent===c.present&&oldTotal===schoolDays){action='＝ unchanged';cls2='color:#64748b';same++;}
+      else {action='⟳ OVERWRITE';cls2='color:#b45309;font-weight:800';overwrite++;}
+      return '<tr><td>'+esc(st.full_name)+'</td><td>'+esc(st.admission_no||'—')+'</td>'
+        +'<td>'+(oldTotal?('<span style="color:#64748b">'+oldPresent+' / '+oldTotal+'</span>'):'—')+'</td>'
+        +'<td><b>'+(c.total?c.present+' / '+schoolDays:'—')+'</b></td><td style="'+cls2+'">'+action+'</td></tr>';
+    }).join('');
+
+    /* ---- 4. the per-SUBJECT figures: a dry run first, so the preview shows
+       exactly which subject columns would receive an attendance mark ---- */
+    let subj={ok:false,dry_run:true,preview:[],subjects:0,warning:''};
+    try{
+      const dr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:true});
+      if(dr&&!dr.error&&dr.data) subj=dr.data;
+      else if(dr&&dr.error) subj.warning=dr.error.message||String(dr.error);
+    }catch(e){ subj.warning=String(e.message||e); }
+    const subjRows=(subj.preview||[]).slice(0,60).map(x=>'<tr><td>'+esc(x.student||'')+'</td><td>'+esc(x.subject||'')+'</td><td>'+esc(String(x.percent!=null?x.percent:''))+'%</td><td><b>'+esc(String(x.score!=null?x.score:''))+'</b> / '+esc(String(x.max_mark!=null?x.max_mark:''))+'</td><td>'+esc(x.column||'')+'</td></tr>').join('');
+
+    this._pushJob={cls,term,session,start,end};
+    openModal('🚀 Attendance → report sheets · '+esc(cls)+' — preview',
+      '<div class="notice" style="background:'+(overwrite?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0f9ff;border-color:#bae6fd;color:#075985')+'">'
+      +'<b>'+fresh+' new</b> · <b>'+overwrite+' will be OVERWRITTEN</b> · '+same+' already identical.'
+      +(overwrite?'<br>The figure on each report card is replaced by the register for '+esc(start)+' → '+esc(end)+'. The old figure is shown beside the new one, so nothing changes silently.':'' )
+      +'</div>'
+      +'<p style="font-size:.85rem;color:#475569"><b>'+schoolDays+'</b> school day(s) counted in this range · period <b>'+esc(term)+' · '+esc(session)+'</b>. '
+      +'Present + late days count as attendance; the column lands on every subject row of the sheet.</p>'
+      +'<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Learner</th><th>Admission</th><th>On the sheet now</th><th>Will become</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+      +(subj.warning?'<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f">Per-subject attendance could not be previewed: '+esc(subj.warning)+'</div>':'')
+      +((subj.preview||[]).length
+        ? '<h4 style="margin:14px 0 4px">Attendance in each subject\'s own column</h4>'
+          + '<p style="font-size:.82rem;color:#475569;margin:0 0 6px">'+Number(subj.subjects||0)+' subject(s) in this class. Where a subject has an <b>Attendance</b> column of its own, the percentage is scaled to that column\'s max and written there — and the same figure is stored per subject so the sheet can show it. Nothing is written until you confirm.</p>'
+          + '<div class="table-wrap" style="max-height:220px;overflow:auto"><table><thead><tr><th>Learner</th><th>Subject</th><th>Attended</th><th>Score</th><th>Column</th></tr></thead><tbody>'+subjRows+'</tbody></table></div>'
+          + ((subj.preview||[]).length>60?'<p style="font-size:.78rem;color:#64748b">Showing the first 60 of '+ (subj.preview||[]).length +'.</p>':'')
+        : '<p style="font-size:.82rem;color:#64748b;margin-top:8px">No subject in this class has its own <b>Attendance</b> column yet — the card-level figure will still land on every subject row. Add an Attendance column on the report-card page to give each subject its own mark.</p>')
+      +(regError?'<div class="notice notice-error" style="margin-top:8px">'+esc(regError)+'</div>':''),
+      '<button class="btn btn-outline" onclick="closeModal();AT.pushCancel()">Cancel</button>'
+      +' <button class="btn btn-primary" onclick="AT.pushConfirm()">'+(overwrite?'⚠ Overwrite '+overwrite+' and push':'Push '+fresh+' figure(s)')+'</button>');
+  },
+  pushCancel(){ this._pushJob=null; toast('Nothing was written. The report sheets are untouched.','info',6000); },
+
+  async pushConfirm(){
+    const job=this._pushJob; this._pushJob=null;
+    if(!job){toast('That preview has expired — press Push again.','warning',6000);return;}
+    const {cls,term,session,start,end}=job;
+    try{ if(window.closeModal) closeModal(); }catch(_){}
+    const r=await sb.rpc('sc_push_attendance_to_reports',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end});
+    if(r.error){toast(/could not find|does not exist|schema cache/i.test(r.error.message||'')?'Run database/complete-schema.sql once, then push again.':r.error.message,'danger',9000);return;}
+    const d=r.data||{};
+    if(d.ok===false){toast(d.error||'Push failed.','danger',8000);return;}
+    if(window.SCTerm) SCTerm.remember(term,session);
+
+    /* the per-SUBJECT pass: same register, each subject's own Attendance column */
+    let subjRes={ok:false};
+    try{
+      const sr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:false});
+      if(sr&&!sr.error&&sr.data) subjRes=sr.data;
+      else if(sr&&sr.error) subjRes={ok:false,error:sr.error.message||String(sr.error)};
+    }catch(e){ subjRes={ok:false,error:String(e.message||e)}; }
+
+    /* READ IT BACK — the same question the report card asks */
+    let verified=0, missing=[], rows=[];
+    try{
+      const back=await sb.from('report_cards')
+        .select('student_id,student_id_ref,student_name,class,term,session,attendance_present,attendance_total')
+        .limit(2000);
+      const list=(back.data||[]).filter(x=>window.SCTerm?(SCTerm.classEq(x.class,cls)&&SCTerm.periodEq(x,{term,session})):true);
+      (this.students||[]).forEach(st=>{
+        const hit=list.find(x=>(st.id&&String(x.student_id||'')===String(st.id))
+          ||(st.admission_no&&String(x.student_id_ref||'').trim().toLowerCase()===String(st.admission_no).trim().toLowerCase())
+          ||String(x.student_name||'').trim().toLowerCase()===String(st.full_name||'').trim().toLowerCase());
+        if(hit&&Number(hit.attendance_total||0)>0){verified++;rows.push({student_name:st.full_name,student_id_ref:st.admission_no,subject:'Attendance',score:(hit.attendance_present||0)+'/'+hit.attendance_total});}
+        else missing.push({student_name:st.full_name,student_id_ref:st.admission_no});
+      });
+    }catch(_){}
+
+    /* REBUILD the published sheet, so the report card cannot print the old figure */
+    let rebuilt=null;
+    if(window.SCPush&&SCPush.rebuildSheets){
+      try{ rebuilt=await SCPush.rebuildSheets({sb:sb,rows:[{class:cls,term:term,session:session}]}); }catch(e){ rebuilt={error:String(e.message||e)}; }
+    }
+
+    if(window.App&&App.logActivity)App.logActivity('push-attendance','report_cards',cls);
+    if(window.SCPush){
+      SCPush.show({title:'🚀 Attendance → report sheets',written:Number(d.students||0),verified:verified,missing:missing,rows:rows,
+        extra:'<div class="notice" style="margin:6px 0"><b>'+Number(d.school_days||0)+' school day(s)</b> counted between '+esc(start)+' and '+esc(end)+' · period <b>'+esc(term)+' · '+esc(session)+'</b>.</div>'
+          +(subjRes.ok
+              ? '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Per subject:</b> '
+                + Number(subjRes.subjects||0) +' subject(s) × '+ Number(subjRes.students||0) +' learner(s) = '
+                + Number(subjRes.rows||0) +' per-subject figure(s) stored; <b>'+ Number(subjRes.marks_written||0) +'</b> written into '
+                + Number(subjRes.scored_columns||0) +' Attendance column(s).</div>'
+              : '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f">The card-level figure is saved, but the per-subject pass did not run: '
+                + esc(subjRes.error||'no subject columns for this class') + '. Each subject row will show the card figure.</div>')
+          +(rebuilt&&rebuilt.rebuilt!=null?'<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Report sheets rebuilt: '+esc(rebuilt.rebuilt)+'.</b> Open Report Cards and the figure is printed on every subject row — no Build press needed.</div>'
+            :(rebuilt&&rebuilt.error?'<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f">The figure is saved; the sheet rebuild was refused: '+esc(rebuilt.error)+'. Open Report Cards and press <i>Load / Build</i>.</div>':'')),
+        note:missing.length?'The learners listed as “not found” have no report_cards row for this period yet — press Build on the report-card page for this class, then push again. Nothing was lost; the count is on record.':'',
+        openHref:'report-cards.html',openLabel:'Report Cards'});
+    }else{
+      toast('🚀 Attendance pushed · '+verified+' of '+(this.students||[]).length+' learner(s) confirmed on the sheet.','success',9000);
+    }
+  },
+  students:[], 
+  async init(){
+    document.getElementById('at-date').value=scDay(new Date());
+    const role = (window.SC_PROFILE && SC_PROFILE.role) || (window.SCHOOL_USER && SCHOOL_USER.role) || '';
+    const isParentOrStudent = role === 'parent' || role === 'student';
+    
+    if (isParentOrStudent) {
+      document.getElementById('at-register').innerHTML = '<div class="pulse">Loading attendance history…</div>';
+      const selectors = document.getElementById('at-class')?.closest('.card');
+      if (selectors) selectors.style.display = 'none';
+      document.querySelectorAll('[data-staff-only],[data-admin-only]').forEach(el => el.style.display = 'none');
+      try {
+        let students = [];
+        const userId = (window.SC_PROFILE && SC_PROFILE.id) || (window.SCHOOL_USER && SCHOOL_USER.id) || '';
+        if (!userId) throw new Error('Your session has expired. Please sign in again.');
+        if (role === 'parent') {
+          const { data: links, error: linkError } = await sb.from('parent_child').select('student_id').eq('parent_id', userId);
+          if (linkError) throw linkError;
+          const ids = (links || []).map(x => x.student_id).filter(Boolean);
+          if (ids.length) {
+            const { data: linked, error: studentError } = await sb.from('students').select('id,full_name,class,admission_no').in('id', ids);
+            if (studentError) throw studentError;
+            students = linked || [];
+          }
+        } else {
+          const { data: own, error: studentError } = await sb.from('students').select('id,full_name,class,admission_no').eq('user_id', userId);
+          if (studentError) throw studentError;
+          students = own || [];
+        }
+        if (!students.length) {
+          document.getElementById('at-register').innerHTML = '<div class="card"><p style="color:var(--gray-500)">No student profiles found.</p></div>';
+          return;
+        }
+        const studentIds = students.map(s => s.id);
+        const { data: att, error } = await sb.from('attendance').select('*').in('student_id', studentIds).order('date', { ascending: false }).limit(300);
+        if (error) throw error;
+        if (!att || !att.length) {
+          document.getElementById('at-register').innerHTML = `<div class="card"><h3>📅 Attendance Records</h3><p style="color:var(--gray-500)">No attendance records found yet for: ${students.map(s => s.full_name).join(', ')}</p></div>`;
+          return;
+        }
+        const total = att.length;
+        const present = att.filter(a => String(a.status).toLowerCase() === 'present').length;
+        const late = att.filter(a => String(a.status).toLowerCase() === 'late').length;
+        const absent = att.filter(a => String(a.status).toLowerCase() === 'absent').length;
+        const excused = att.filter(a => String(a.status).toLowerCase() === 'excused').length;
+        const pct = total ? Math.round((present / total) * 100) : 100;
+        let html = `
+          <div class="grid grid-4" style="margin-bottom:16px">
+            <div class="card" style="background:#f0fdf4;border-color:#bbf7d0;text-align:center">
+              <b style="font-size:1.8rem;color:#15803d">${pct}%</b>
+              <div style="font-size:.8rem;color:#166534">Attendance Rate</div>
+            </div>
+            <div class="card" style="background:#f0f9ff;border-color:#bae6fd;text-align:center">
+              <b style="font-size:1.8rem;color:#0369a1">${present}</b>
+              <div style="font-size:.8rem;color:#075985">Days Present</div>
+            </div>
+            <div class="card" style="background:#fffbeb;border-color:#fef08a;text-align:center">
+              <b style="font-size:1.8rem;color:#b45309">${late}</b>
+              <div style="font-size:.8rem;color:#854d0e">Days Late</div>
+            </div>
+            <div class="card" style="background:#fef2f2;border-color:#fecaca;text-align:center">
+              <b style="font-size:1.8rem;color:#b91c1c">${absent}</b>
+              <div style="font-size:.8rem;color:#991b1b">Days Absent</div>
+            </div>
+          </div>
+          <div class="card">
+            <h3 style="margin-top:0">📅 Read-Only Attendance History</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Student Name</th>
+                    <th>Class</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${att.map(a => {
+                    const statusColors = {
+                      present: 'background:#dcfce7;color:#166534',
+                      absent: 'background:#fee2e2;color:#991b1b',
+                      late: 'background:#fef3c7;color:#854d0e',
+                      excused: 'background:#f1f5f9;color:#475569'
+                    };
+                    const col = statusColors[String(a.status).toLowerCase()] || '';
+                    return `
+                      <tr>
+                        <td><b>${new Date(a.date).toLocaleDateString(undefined, {weekday:'short', year:'numeric', month:'short', day:'numeric'})}</b></td>
+                        <td>${esc(a.student_name || '')}</td>
+                        <td>${esc(a.class || '')}</td>
+                        <td><span style="display:inline-block;padding:3px 12px;border-radius:12px;font-weight:800;font-size:0.75rem;text-transform:uppercase;${col}">${esc(a.status)}</span></td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+        document.getElementById('at-register').innerHTML = html;
+      } catch (err) {
+        document.getElementById('at-register').innerHTML = `<div class="card danger">Could not load attendance: ${esc(err.message || err)}</div>`;
+      }
+      return;
+    }
+
+    try{
+      const {data: classData} = await sb.from('classes').select('name').order('name');
+      const {data: studentData} = await sb.from('students').select('class').not('class', 'is', null);
+      let data = (classData || []).concat((studentData || []).map(s => ({name: s.class}))); 
+      const sel=document.getElementById('at-class'); 
+      (function(){
+        var seen=new Set();
+        (data||[]).forEach(c=>{
+          var v=String(c.name==null?'':c.name).trim(),k=v.toLowerCase();
+          if(!v||seen.has(k))return;
+          seen.add(k);
+          var o=document.createElement('option');o.value=v;o.textContent=v;sel.appendChild(o);
+        });
+      })();
+    }catch(e){}
+  }, 
+  async load(){ 
+    const cls=document.getElementById('at-class').value, box=document.getElementById('at-register'); 
+    if(!cls){box.innerHTML='<p>Choose a class.</p>';return;} 
+    const {data,error}=await sb.from('students').select('id,full_name,admission_no,class').eq('class',cls).order('full_name').limit(300); 
+    if(error){box.innerHTML='<div class="card">'+esc(error.message)+'</div>';return;} 
+    this.students=data||[]; 
+    /* V7.6 #1: HISTORY-AWARE REGISTER — the register now loads the marks
+       ALREADY SAVED for the chosen date (any past date), so staff can review,
+       correct or reprint any previous day instead of always starting blank. */
+    const date=document.getElementById('at-date').value||scDay(new Date());
+    let saved={};
+    try{ const r=await sb.from('attendance').select('student_id,status').eq('class',cls).eq('date',date).limit(500);
+      (r.data||[]).forEach(a=>{saved[a.student_id]=String(a.status||'').toLowerCase();}); }catch(_){ }
+    const savedCount=Object.keys(saved).length;
+    const sel=(s)=>{const cur=saved[s.id]||'present';const opt=(v,l)=>'<option value="'+v+'"'+(cur===v?' selected':'')+'>'+l+'</option>';
+      return '<select class="form-select" id="ats-'+s.id+'">'+opt('present','Present')+opt('absent','Absent')+opt('late','Late')+opt('excused','Excused')+'</select>';};
+    /* V12.88 (item 6) — WHAT THE CLASS LOOKS LIKE OVER THE WHOLE TERM.
+       A register for today says nothing about the fourteen days nobody took.
+       This strip counts the term's working days, the days a register exists, and
+       names the days that are missing, so the office can close the gap BEFORE
+       the attendance push turns a missing day into an absence for every learner. */
+    let covHtml='';
+    try{
+      if(window.SCTerm&&SCTerm.coverage){
+        const cur=await SCTerm.resolve(sb);
+        const cov=await SCTerm.coverage({sb:sb,class:cls,term:cur.term,session:cur.session});
+        this._coverage=cov;
+        const taken=cov.takenDays.length, total=cov.schoolDays.length, missing=cov.missingDays.length;
+        const pct=total?Math.round(taken/total*100):0;
+        const colour=missing===0?'#166534':(pct>=80?'#92400e':'#991b1b');
+        const bg=missing===0?'#f0fdf4':(pct>=80?'#fffbeb':'#fef2f2');
+        const border=missing===0?'#86efac':(pct>=80?'#fcd34d':'#fecaca');
+        covHtml='<div class="notice" style="background:'+bg+';border-color:'+border+';color:'+colour+';margin:0 0 10px">'
+          +'<b>📅 Register coverage this term: '+taken+' of '+total+' school day(s) taken ('+pct+'%).</b> '
+          +(missing===0?'Every working day has a register — nothing is missing.'
+            :missing+' day(s) have no register: '+cov.missingDays.slice(0,10).map(d=>esc(d)).join(', ')+(missing>10?' … (+'+(missing-10)+' more)':'')+'. '
+              +'Pick one of those dates above to take it now.')
+          +(cov.start?' <span style="opacity:.8">('+esc(cov.start)+' → '+esc(cov.end)+')</span>':'')
+          +'</div>';
+      }
+    }catch(_){ }
+    box.innerHTML='<div class="card"><h3>'+esc(cls)+' Register — '+esc(date)+'</h3>'+covHtml+(savedCount?'<p style="color:#166534;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px 12px;font-size:.85rem">📖 Showing the register AS SAVED for '+esc(date)+' ('+savedCount+' mark(s) on file). Change any mark and Save to correct history.</p>':'<p style="color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;font-size:.85rem">🆕 No marks saved yet for '+esc(date)+' — this is a fresh register.</p>')+'<div class="table-wrap"><table><thead><tr><th>#</th><th>Student</th><th>Admission No</th><th>Status</th></tr></thead><tbody>'+this.students.map((s,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(s.full_name)+'</td><td>'+esc(s.admission_no||'')+'</td><td>'+sel(s)+'</td></tr>').join('')+'</tbody></table></div></div>';
+  }, 
+  async saveAll(){ 
+    if(!this.students.length){toast('Load a class first','warning');return;} 
+    const date=document.getElementById('at-date').value||scDay(new Date()); 
+    const rows=this.students.map(s=>({student_id:s.id,student_name:s.full_name,class:s.class,date:date,status:document.getElementById('ats-'+s.id).value,recorded_by:(window.SC_PROFILE&&SC_PROFILE.id)||null})); 
+    const {error}=await sb.from('attendance').upsert(rows,{onConflict:'student_id,date'}); 
+    if(error){toast(error.message,'danger');return;} 
+    toast('Attendance saved for '+rows.length+' student(s)','success'); 
+  }
+}; 
+document.addEventListener('DOMContentLoaded',()=>{ AT.init(); try{ if(window.AttFill) AttFill.mount('at-attendance-gap',{classSelect:'at-class'}); }catch(_){} if(window.Super&&Super.scanner) Super.scanner.attach(function(raw){ if(AT.students&&AT.students.length) AT.markScanned(raw); }); });
+// v12 FIX: removed the duplicate immediate AT.init() call that raced with the
+// DOMContentLoaded handler (double-init duplicated parent/student history loads).
+
+/* V12.62: inline handlers resolve through window — expose the controller. */
+window.AT = AT;
+</script></body></html>

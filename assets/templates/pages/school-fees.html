@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>/* School Connect V12.23 pre-paint theme — robust like Fleet Console + Adewale — runs synchronously before CSS to avoid FOUC */(function(){try{var m=null;try{m=localStorage.getItem('sc-theme');}catch(e){}if(!m){try{m=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}catch(e){m='light';}}m=(m==='dark'?'dark':'light');document.documentElement.setAttribute('data-theme',m);document.documentElement.dataset.theme=m;try{var c=JSON.parse(localStorage.getItem('sc-theme-colors')||'null');if(c&&c.primary){var r=document.documentElement.style;r.setProperty('--primary',c.primary);r.setProperty('--sc-primary',c.primary);if(c.accent){r.setProperty('--accent',c.accent);r.setProperty('--sc-accent',c.accent);r.setProperty('--gradient','linear-gradient(135deg,'+c.primary+' 0%,'+c.accent+' 100%)');}}}catch(e){}}catch(e){}})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Class Fee Structure • God of Seed Academy</title>
+<meta name="description" content="God of Seed Academy — Class Fee Structure. Comprehensive school management platform.">
+<meta name="keywords" content="God of Seed Academy, school management, GOSA, HMG Concepts">
+<meta name="theme-color" content="#0506ae">
+<link rel="icon" type="image/svg+xml" href="assets/img/logo.svg">
+<link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter%3Awght%40400&display=swap" rel="stylesheet">
+<meta property="og:title" content="Class Fee Structure • God of Seed Academy">
+<meta property="og:description" content="God of Seed Academy — Free school management by HMG Concepts">
+<meta property="og:image" content="assets/img/logo.svg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+/* FIX S-06: Theme color overrides + font (previously ~50 duplicate lines per page)
+   Now a single source of truth: assets/css/style.css handles all layout styles.
+   This minimal block only overrides dynamic per-school values. */
+:root{--primary:#0506ae;--primary-dark:#0506ae;--accent:#964eec;--gradient:linear-gradient(135deg,#0506ae,#964eec);--font:'Plus Jakarta Sans',system-ui,sans-serif;--sc-primary:#0506ae;--sc-accent:#964eec}
+body{font-family:var(--font)!important}
+</style>
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+    <meta name="author" content="HMG Concepts">
+    <link rel="canonical" href="./school-fees.html">
+    <meta property="og:url" content="./school-fees.html">
+</head>
+<body data-theme="theme1" data-school="God of Seed Academy" data-font="inter">
+
+<div id="notif-bell" class="notif-bell" title="Notifications" data-chatbot>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+  <span id="notif-badge" class="notif-badge" style="display:none">0</span>
+  <div id="notif-dropdown" class="notif-dropdown">
+    <div style="padding:16px 20px;border-bottom:1px solid var(--gray-200);display:flex;justify-content:space-between;align-items:center">
+      <strong style="color:var(--dark)">Notifications</strong>
+      <button class="btn btn-sm btn-outline" onclick="Notifications.markAllRead()">Mark all read</button>
+    </div>
+    <div id="notif-list"><div class="toast-msg" style="padding:24px;text-align:center">Loading…</div></div>
+  </div>
+</div>
+
+<div id="pwa-install-banner" class="pwa-install">
+  <div class="pwa-install-header">
+    <img src="assets/img/logo.svg" alt="" class="pwa-install-icon">
+    <div style="flex:1">
+      <div class="pwa-install-title">📲 Install School Connect</div>
+      <div class="pwa-install-msg">Get push notifications for messages, broadcasts, polls and result slips — even when the app is closed.</div>
+    </div>
+    <button class="modal-close" data-pwa-action="dismiss" title="Dismiss">×</button>
+  </div>
+  <div class="pwa-install-actions">
+    <button class="btn btn-outline btn-sm" data-pwa-action="never">Not now</button>
+    <button class="btn btn-primary btn-sm" data-pwa-action="install">Install App</button>
+  </div>
+</div>
+
+<div id="toast-container" class="toast-container"></div>
+<div id="modal-backdrop" class="modal-backdrop" onclick="if(event.target===this)closeModal()">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <h2 id="modal-title">Modal</h2>
+      <button class="modal-close" onclick="closeModal()">×</button>
+    </div>
+    <div id="modal-body" class="modal-body"></div>
+    <div id="modal-footer" class="modal-footer"></div>
+  </div>
+</div>
+<div id="sc-setup-required" style="background:#fef3c7;border-bottom:2px solid #f59e0b;padding:12px 24px;display:none;font-size:.88rem;align-items:center;gap:8px">
+    <span style="font-size:1.2rem">⚠️</span>
+    <div style="flex:1">
+      <strong>Database not configured</strong> — This portal needs a Supabase connection to work.
+      <span id="sc-setup-detail" style="color:#92400e"></span>
+    </div>
+    <a href="https://supabase.com/docs" target="_blank" rel="noopener" class="btn btn-sm btn-outline" style="flex-shrink:0">📖 Setup Guide</a>
+    <a href="https://hmgconcepts.pages.dev/schoolconnect-setup.html" target="_blank" rel="noopener" class="btn btn-sm btn-primary" style="flex-shrink:0">Get Help</a>
+    <button onclick="document.getElementById('sc-setup-required').style.display='none'" style="background:none;border:none;font-size:1.2rem;cursor:pointer;color:#92400e;flex-shrink:0">×</button>
+  </div>
+<div class="app-layout sidebar" data-require-role="super_admin admin principal proprietor head_teacher bursar">
+  <aside class="app-sidebar" id="app-sidebar">
+      <div class="app-brand">
+        <img src="assets/img/logo.svg" alt="God of Seed Academy" style="object-fit:contain" onerror="this.onerror=null;this.replaceWith(Object.assign(document.createElement('div'),{textContent:('G'),style:'width:40px;height:40px;border-radius:10px;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900'}))">
+        <div>
+          <strong>God of Seed Academy</strong>
+          <div style="font-size:0.7rem;color:var(--gray-500)">GOSA</div>
+        </div>
+      </div>
+      <nav class="app-nav">
+        <a href="dashboard.html" data-module-id="dashboard" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🏠</span>
+          <span>Dashboard</span>
+        </a><a href="profile.html" data-module-id="profile" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">👤</span>
+          <span>My Profile</span>
+        </a><a href="student-profile.html" data-module-id="student-profile" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent student" class="">
+          <span class="app-nav-icon">👤</span>
+          <span>Student Profile</span>
+        </a><a href="change-password.html" data-module-id="change-password" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🔐</span>
+          <span>Change Password</span>
+        </a><a href="notifications.html" data-module-id="notifications" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🔔</span>
+          <span>Notifications</span>
+        </a><a href="academic_setup.html" data-module-id="academic_setup" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">⚙️</span>
+          <span>Academic Setup</span>
+        </a><a href="students.html" data-module-id="students" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">👨‍🎓</span>
+          <span>Students</span>
+        </a><a href="staff.html" data-module-id="staff" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">👨‍🏫</span>
+          <span>Staff</span>
+        </a><a href="parents.html" data-module-id="parents" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">👨‍👩‍👧</span>
+          <span>Parent–Child</span>
+        </a><a href="classes.html" data-module-id="classes" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📚</span>
+          <span>Classes</span>
+        </a><a href="subjects.html" data-module-id="subjects" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">◦</span>
+          <span>Subjects</span>
+        </a><a href="departments.html" data-module-id="departments" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏢</span>
+          <span>Departments</span>
+        </a><a href="attendance.html" data-module-id="attendance" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📋</span>
+          <span>Attendance</span>
+        </a><a href="timetable.html" data-module-id="timetable" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🗓️</span>
+          <span>Timetable</span>
+        </a><a href="exam-timetable.html" data-module-id="exam_timetable" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🗓️</span>
+          <span>Exam Timetable</span>
+        </a><a href="timetable-generator.html" data-module-id="timetable-generator" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🗓️</span>
+          <span>Auto-Timetable</span>
+        </a><a href="sow.html" data-module-id="sow" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📋</span>
+          <span>Scheme</span>
+        </a><a href="lesson_plans.html" data-module-id="lesson_plans" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🗒️</span>
+          <span>Lesson Plans</span>
+        </a><a href="results.html" data-module-id="results" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📊</span>
+          <span>Results</span>
+        </a><a href="report-cards.html" data-module-id="report-cards" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">◦</span>
+          <span>Report Cards (flexible)</span>
+        </a><a href="affective_traits.html" data-module-id="affective_traits" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">⭐</span>
+          <span>Affective Domain</span>
+        </a><a href="psychomotor_traits.html" data-module-id="psychomotor_traits" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🏃</span>
+          <span>Psychomotor Domain</span>
+        </a><a href="report_comments.html" data-module-id="report_comments" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">💬</span>
+          <span>Report Comments</span>
+        </a><a href="academic-records.html" data-module-id="academic_records" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📄</span>
+          <span>Records</span>
+        </a><a href="transcripts.html" data-module-id="transcripts" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎓</span>
+          <span>Academic Transcripts</span>
+        </a><a href="rubrics.html" data-module-id="rubrics" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📐</span>
+          <span>Grading Rubrics</span>
+        </a><a href="cbt.html" data-module-id="cbt" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">💻</span>
+          <span>CBT</span>
+        </a><a href="cbt-prompts.html" data-module-id="cbt-prompts" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🧩</span>
+          <span>AI Question Prompts</span>
+        </a><a href="cbt-multi.html" data-module-id="cbt-multi" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧪</span>
+          <span>Multi-Subject CBT</span>
+        </a><a href="cbt-exam.html" data-module-id="cbt-exam" data-role-allow="any all public super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🧪</span>
+          <span>Take Exam</span>
+        </a><a href="entrance.html" data-module-id="entrance" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🎯</span>
+          <span>Entrance &amp; Assessments</span>
+        </a><a href="assignments.html" data-module-id="assignments" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📝</span>
+          <span>Assignments</span>
+        </a><a href="digital_library.html" data-module-id="digital_library" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher student" class="">
+          <span class="app-nav-icon">📚</span>
+          <span>Digital Library</span>
+        </a><a href="library.html" data-module-id="library" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📖</span>
+          <span>Library</span>
+        </a><a href="book_request.html" data-module-id="book_request" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📖</span>
+          <span>Book Request</span>
+        </a><a href="eresources.html" data-module-id="eresources" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📁</span>
+          <span>E-Resources</span>
+        </a><a href="lms.html" data-module-id="lms" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎓</span>
+          <span>LMS</span>
+        </a><a href="announcements.html" data-module-id="announcements" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📢</span>
+          <span>Announcements</span>
+        </a><a href="events.html" data-module-id="events" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🎭</span>
+          <span>Events</span>
+        </a><a href="school_calendar.html" data-module-id="school_calendar" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent student" class="">
+          <span class="app-nav-icon">📅</span>
+          <span>Calendar</span>
+        </a><a href="messages.html" data-module-id="messages" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📱</span>
+          <span>Messaging</span>
+        </a><a href="inbox.html" data-module-id="inbox" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">💬</span>
+          <span>Inbox</span>
+        </a><a href="broadcast.html" data-module-id="broadcast" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📨</span>
+          <span>Result Broadcast</span>
+        </a><a href="complaints.html" data-module-id="complaints" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📨</span>
+          <span>Complaints</span>
+        </a><a href="voting.html" data-module-id="voting" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent student" class="">
+          <span class="app-nav-icon">🗳️</span>
+          <span>Voting</span>
+        </a><a href="surveys.html" data-module-id="surveys" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🗒️</span>
+          <span>Surveys</span>
+        </a><a href="gallery.html" data-module-id="gallery" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🖼️</span>
+          <span>Gallery</span>
+        </a><a href="birthdays.html" data-module-id="birthdays" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎂</span>
+          <span>Birthdays</span>
+        </a><a href="fees.html" data-module-id="fees" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent" class="">
+          <span class="app-nav-icon">💰</span>
+          <span>Fees</span>
+        </a><a href="school-fees.html" data-module-id="school_fees" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏷️</span>
+          <span>Class Fee Structure</span>
+        </a><a href="school-products.html" data-module-id="school_products" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🛒</span>
+          <span>School Products</span>
+        </a><a href="payment-history.html" data-module-id="payment-history" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧾</span>
+          <span>Payment History</span>
+        </a><a href="payments_online.html" data-module-id="payments_online" data-role-allow="super_admin admin principal proprietor head_teacher bursar parent" class="">
+          <span class="app-nav-icon">💳</span>
+          <span>Online Pay</span>
+        </a><a href="finance.html" data-module-id="finance" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">💵</span>
+          <span>Finance</span>
+        </a><a href="financial_aid.html" data-module-id="financial_aid" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎗️</span>
+          <span>Financial Aid</span>
+        </a><a href="donations.html" data-module-id="donations" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">💝</span>
+          <span>Donations</span>
+        </a><a href="payroll.html" data-module-id="payroll" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧾</span>
+          <span>Payroll Register</span>
+        </a><a href="staff_loans.html" data-module-id="staff_loans" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏦</span>
+          <span>Staff Loans &amp; Advances</span>
+        </a><a href="staff_bonus.html" data-module-id="staff_bonus" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎁</span>
+          <span>Staff Bonuses</span>
+        </a><a href="appraisals.html" data-module-id="appraisals" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">⭐</span>
+          <span>Staff Appraisals</span>
+        </a><a href="leave.html" data-module-id="leave" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏖️</span>
+          <span>Leave</span>
+        </a><a href="substitutions.html" data-module-id="substitutions" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🔁</span>
+          <span>Substitutions</span>
+        </a><a href="admissions.html" data-module-id="admissions" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📝</span>
+          <span>Admissions</span>
+        </a><a href="exam-register.html" data-module-id="exam_registrations" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🎓</span>
+          <span>Exam Registrations</span>
+        </a><a href="promotion.html" data-module-id="promotion" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🎓</span>
+          <span>Promotion</span>
+        </a><a href="alumni.html" data-module-id="alumni" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🤝</span>
+          <span>Alumni</span>
+        </a><a href="certificates.html" data-module-id="certificates" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📜</span>
+          <span>Certificates</span>
+        </a><a href="transfer_cert.html" data-module-id="transfer_cert" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📄</span>
+          <span>Transfer Certificates</span>
+        </a><a href="idcards.html" data-module-id="idcards" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🪪</span>
+          <span>ID Cards</span>
+        </a><a href="flyer.html" data-module-id="flyer" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📰</span>
+          <span>Flyer</span>
+        </a><a href="document_builder.html" data-module-id="document_builder" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧾</span>
+          <span>Documents</span>
+        </a><a href="conduct.html" data-module-id="conduct" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">⚖️</span>
+          <span>Conduct</span>
+        </a><a href="behaviour.html" data-module-id="behaviour" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🏅</span>
+          <span>Behaviour</span>
+        </a><a href="health.html" data-module-id="health" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🩺</span>
+          <span>Health</span>
+        </a><a href="counselling.html" data-module-id="counselling" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">💬</span>
+          <span>Counselling &amp; Wellbeing</span>
+        </a><a href="support_plans.html" data-module-id="support_plans" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🧩</span>
+          <span>Support Plans</span>
+        </a><a href="diary.html" data-module-id="diary" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📔</span>
+          <span>Diary</span>
+        </a><a href="gamification.html" data-module-id="gamification" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏅</span>
+          <span>Gamification</span>
+        </a><a href="hostel.html" data-module-id="hostel" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🛏️</span>
+          <span>Hostel</span>
+        </a><a href="cafeteria.html" data-module-id="cafeteria" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🍽️</span>
+          <span>Cafeteria</span>
+        </a><a href="menu.html" data-module-id="menu" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🍽️</span>
+          <span>Menu</span>
+        </a><a href="transport.html" data-module-id="transport" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🚌</span>
+          <span>Transport</span>
+        </a><a href="fleet_tracking.html" data-module-id="fleet_tracking" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🛰️</span>
+          <span>Fleet</span>
+        </a><a href="visitors.html" data-module-id="visitors" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🚪</span>
+          <span>Visitors</span>
+        </a><a href="checkin.html" data-module-id="checkin" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📲</span>
+          <span>QR Check-in</span>
+        </a><a href="front_desk.html" data-module-id="front_desk" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🛎️</span>
+          <span>Front Desk</span>
+        </a><a href="lost_found.html" data-module-id="lost_found" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🔍</span>
+          <span>Lost &amp; Found</span>
+        </a><a href="parent_meeting.html" data-module-id="parent_meeting" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">👥</span>
+          <span>PTA Meeting</span>
+        </a><a href="facility_booking.html" data-module-id="facility_booking" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🏟️</span>
+          <span>Facilities</span>
+        </a><a href="career_counseling.html" data-module-id="career_counseling" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧭</span>
+          <span>Career</span>
+        </a><a href="helpdesk.html" data-module-id="helpdesk" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🆘</span>
+          <span>Help Desk</span>
+        </a><a href="directory.html" data-module-id="directory" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🔍</span>
+          <span>Directory</span>
+        </a><a href="reports.html" data-module-id="reports" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">📈</span>
+          <span>Reports</span>
+        </a><a href="analytics.html" data-module-id="analytics" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📊</span>
+          <span>Analytics</span>
+        </a><a href="inventory.html" data-module-id="inventory" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">📦</span>
+          <span>Inventory</span>
+        </a><a href="storage.html" data-module-id="storage" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🗄️</span>
+          <span>Storage Manager</span>
+        </a><a href="compliance.html" data-module-id="compliance" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">✅</span>
+          <span>Compliance</span>
+        </a><a href="activity_log.html" data-module-id="activity_log" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🧮</span>
+          <span>Activity Log</span>
+        </a><a href="admin-data.html" data-module-id="admin-data" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🗄️</span>
+          <span>Admin Data</span>
+        </a><a href="approvals.html" data-module-id="approvals" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">✅</span>
+          <span>Approvals</span>
+        </a><a href="settings.html" data-module-id="settings" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">⚙️</span>
+          <span>Settings (2FA · Language · A11y)</span>
+        </a><a href="teacher-overview.html" data-module-id="teacher-overview" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">👨‍🏫</span>
+          <span>Teacher Overview</span>
+        </a><a href="feature-guide.html" data-module-id="feature-guide" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">📘</span>
+          <span>Feature Guide</span>
+        </a><a href="hmg-digital-products.html" data-module-id="hmg_digital_products" data-role-allow="any all public super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🌐</span>
+          <span>HMG Digital Products</span>
+        </a><a href="status-manager.html" data-module-id="status_manager" data-role-allow="super_admin admin principal proprietor head_teacher bursar" class="">
+          <span class="app-nav-icon">🔧</span>
+          <span>Role &amp; Status</span>
+        </a><a href="developer.html" data-module-id="developer" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">👨‍💻</span>
+          <span>About the Developer</span>
+        </a><a href="about.html" data-module-id="about" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher any all public" class="">
+          <span class="app-nav-icon">🏫</span>
+          <span>About</span>
+        </a><a href="apply.html" data-module-id="apply" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher any all public" class="">
+          <span class="app-nav-icon">📝</span>
+          <span>Apply</span>
+        </a><a href="checkin-staff.html" data-module-id="checkin-staff" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">⏰</span>
+          <span>Staff Check-In</span>
+        </a><a href="contact.html" data-module-id="contact" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher any all public" class="">
+          <span class="app-nav-icon">☎️</span>
+          <span>Contact</span>
+        </a><a href="ecosystem.html" data-module-id="ecosystem_products" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher parent student" class="">
+          <span class="app-nav-icon">🌐</span>
+          <span>HMG Ecosystem</span>
+        </a><a href="punctuality.html" data-module-id="punctuality" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">⏱️</span>
+          <span>Punctuality</span>
+        </a><a href="verify-certificate.html" data-module-id="verify-certificate" data-role-allow="super_admin admin principal proprietor head_teacher bursar staff teacher" class="">
+          <span class="app-nav-icon">🔎</span>
+          <span>Verify Certificate</span>
+        </a>
+      </nav>
+      <div style="margin-top:auto;padding:16px;border-top:1px solid var(--gray-200);font-size:0.78rem;color:var(--gray-500)">
+        Licensed by <a href="https://hmgtechnologies.pages.dev" target="_blank" rel="noopener">HMG Technologies</a> · <a href="https://whatsapp.com/channel/0029Vb7kGoN2ER6feTzs8q2f" target="_blank" rel="noopener" title="Product news, tips and updates">📢 HMG Channel</a>
+      </div>
+    </aside>
+  <main class="app-main">
+    <header class="app-topbar">
+      <button class="mobile-toggle" onclick="App.toggleSidebar()" title="Menu">☰</button>
+      <h1 class="app-page-title">Class Fee Structure</h1>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:12px">
+        
+        <button class="btn btn-sm btn-outline" onclick="if(window.Super)Super.chatbot.explainPage()" title="About this page">ℹ️ Help</button>
+        <div class="user-chip" style="display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--gray-200);border-radius:999px;background:var(--white)"><span>👤</span><span><strong id="user-display-name">Connecting…</strong><small id="user-display-role" style="display:block;color:var(--gray-500);line-height:1">restoring session</small></span></div>
+        <button class="btn btn-sm btn-outline" onclick="App.toggleDarkMode()" title="Toggle dark/light — robust like Fleet Console">🌙</button>
+        <button class="btn btn-sm btn-outline" onclick="if(window.ThemeManager)ThemeManager.openPalette()" title="Theme palette — colour themes + dark/light + reset (Ctrl+K)">🎨</button>
+        <button class="btn btn-sm btn-outline" onclick="App.signOut()" data-signout style="display:none">Sign out</button>
+      </div>
+    </header>
+    <div class="app-content">
+      
+      <div class="card" style="margin-bottom:16px;background:#eef2ff;border-color:#c7d2fe">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer" onclick="var b=document.getElementById('pg-more');b.style.display=b.style.display==='none'?'block':'none'">
+        <div><strong>ℹ️ What is this page?</strong> <span style="color:var(--gray-700)">Per-class school fee structure. Define the current-term and next-term fees for every class/arm — tuition, exam, development, transport, boarding — with amounts, due dates and optional discounts. These feed each student&#39;s dashboard and the e-receipt printer, and the next-term bill appears on the student report card.</span></div>
+        <span style="color:var(--primary)">▼</span>
+      </div>
+      <div id="pg-more" style="display:none;margin-top:10px">
+        <p style="margin:4px 0;color:var(--gray-700)"><strong>Who uses it:</strong> Bursar / Admin (finance).</p>
+        <p style="margin:8px 0 4px;color:var(--gray-700)"><strong>How to use it:</strong></p>
+        <ol style="margin:0;padding-left:20px;color:var(--gray-700);line-height:1.7"><li>Click + Add new and pick the class/arm.</li><li>Choose the term (Current or Next Term) and enter each fee component.</li><li>Set the total, due date and any discount.</li><li>Saved fees appear on the matching students' dashboards and report cards.</li></ol>
+        
+        
+        <p style="margin:10px 0 0;font-size:.85rem;color:var(--gray-500)">Tip: click the <strong>ℹ️ Help</strong> button in the top bar, or the 💬 assistant, for the full explanation of any page.</p>
+      </div></div>
+      
+      <!-- ===================================================================
+           V12.86 (items 2 & 9) — NEW AND RETURNING LEARNERS
+           A school bills two different learners differently for the same class
+           and the same term: a returning learner owes the term bill, a learner
+           joining this session owes that bill PLUS the one-off costs of joining
+           (admission, uniform, books, registration). Every school that does this
+           on paper keeps two columns; School Connect now keeps two price lists.
+           This panel is where the admin builds both, for one class and term,
+           and sees what each group will be billed before a single invoice is
+           raised.
+           =================================================================== -->
+      <div class="card" style="margin-bottom:16px;border:2px solid #0d9488;background:#f0fdfa" data-admin-only>
+        <h2 style="margin-top:0">🆕 New and returning learners — two price lists for one class and term</h2>
+        <p style="color:var(--gray-700);font-size:.9rem;margin-top:0">
+          A <b>returning</b> learner owes the class fee structure for the term — nothing more.
+          A <b>new</b> learner owes that same structure <b>plus</b> the fees only a new learner pays:
+          admission/registration, uniform, textbooks, ID card, first-term levies. This page holds both.
+          The bill a learner actually receives is built as:
+          <b>class structure for their type + every “new learner” extra that applies</b> — never the other way round.
+          A learner is <i>new</i> when the first session they were ever billed for is the session being billed;
+          anybody with an earlier session on record is <i>returning</i>. You can override that on the learner's
+          record (Students → New or returning learner) when a learner joined mid-session.
+        </p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:10px">
+          <div class="form-group" style="margin:0;min-width:180px"><label>Class</label>
+            <select class="form-select" id="ftype-class" onchange="FeeTypes.load()"><option value="">— select a class —</option></select></div>
+          <div class="form-group" style="margin:0;min-width:150px"><label>Term</label>
+            <select class="form-select" id="ftype-term" onchange="FeeTypes.load()"></select></div>
+          <div class="form-group" style="margin:0;min-width:150px"><label>Session</label>
+            <select class="form-select" id="ftype-session" onchange="FeeTypes.load()"></select></div>
+          <button class="btn btn-primary" style="background:#0d9488;border-color:#0f766e" onclick="FeeTypes.load()">Show this class</button>
+        </div>
+        <div id="ftype-out"><p style="color:var(--gray-500);font-size:.88rem">Pick a class, term and session to see both price lists and the learners in each group.</p></div>
+      </div>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">
+        <button class="btn btn-primary" onclick="CRUD.openForm('school_fees')" data-staff-only>+ Add new</button>
+        <button class="btn btn-outline" onclick="CRUD.renderList('school_fees')">↻ Refresh</button>
+        <button class="btn btn-outline" onclick="CRUD.exportCSV('school_fees')" data-staff-only>⬇ Export CSV</button>
+        <button class="btn btn-outline" onclick="CRUD.exportPDF('school_fees')" data-staff-only>📄 Export PDF</button>
+        <button class="btn btn-outline" onclick="CRUD.importCSV('school_fees')" data-admin-only>⬆ Import CSV</button>
+        
+      </div>
+      
+      
+      
+      <div class="table-wrap"><table id="school_fees-table"><thead><tr><th>Loading…</th></tr></thead><tbody><tr><td><span class="pulse">Loading…</span></td></tr></tbody></table></div>
+      <script>
+      document.addEventListener('DOMContentLoaded', function() {
+        var role = document.body.dataset.currentRole || window.SC_PROFILE?.role || 'staff';
+        var isParent = (role === 'parent');
+        var isStudent = (role === 'student');
+        var isAdminOrStaff = (role === 'admin' || ['staff','teacher','super_admin','principal','proprietor','head_teacher','bursar'].includes(role));
+
+        // FIX v9: Show role-specific content sections
+        if (isParent || isStudent) {
+          var extraSection = document.getElementById('school_fees-parent-view') ||
+                           document.getElementById('school_fees-children-list') ||
+                           document.getElementById('school_fees-my-profile');
+          var mainTable = document.getElementById('school_fees-table')?.closest('.table-wrap');
+          if (extraSection) extraSection.style.display = '';
+          // Hide the main table for parents/students on these modules
+          if (isParent && mainTable && ['fees','results','attendance','assignments'].includes('school_fees')) {
+            mainTable.style.display = 'none';
+          }
+        }
+
+        // Load the CRUD list for every authorised role. CRUD + RLS scope the data.
+        if (window.CRUD) {
+          CRUD.renderList('school_fees');
+        }
+        try { FeeTypes.init(); } catch (_) { }
+
+        // FIX v9: For parents, load child-specific data for fees/results/attendance
+        if (isParent && (window.sb || null)) {
+          (async function() {
+            var user = (await (window.sb || null).auth.getUser()).data.user;
+            if (!user) return;
+
+            // Get linked children
+            var linksRes = await (window.sb || null).from('parent_child').select('student_id').eq('parent_id', user.id).catch(()=>({data:[]}));
+            var links = linksRes.data || [];
+            if (!links.length) return;
+            var studentIds = links.map(function(l){ return l.student_id; });
+
+            // For fees
+            var feesEl = document.getElementById('fees-children-list');
+            if (feesEl && 'school_fees' === 'fees') {
+              var feesRes = await (window.sb || null).from('fee_payments').select('*, students(full_name,class_name,admission_no)').in('student_id', studentIds).catch(()=>({data:[]}));
+              if (feesRes.data && feesRes.data.length) {
+                feesEl.innerHTML = '<div class="grid grid-2">' + feesRes.data.map(function(f){
+                  var s = f.students || {};
+                  return '<div class="card"><h3>'+esc(s.full_name||'?')+'</h3><p style="color:var(--gray-600);font-size:.85rem">'+esc(s.class_name||'')+' · '+esc(s.admission_no||'')+'</p><div style="margin-top:12px"><strong>Paid:</strong> ₦'+(Number(f.amount_paid)||0).toLocaleString()+' &nbsp; <strong>Balance:</strong> ₦'+(Number(f.balance)||0).toLocaleString()+'</div></div>';
+                }).join('') + '</div>';
+              } else {
+                feesEl.innerHTML = '<p style="color:var(--gray-500)">No fee records found for your children.</p>';
+              }
+            }
+
+            // For results
+            var resultsEl = document.getElementById('results-children-list');
+            if (resultsEl && 'school_fees' === 'results') {
+              var resultsRes = await (window.sb || null).from('results').select('*, students(full_name,class_name)').in('student_id', studentIds).catch(()=>({data:[]}));
+              if (resultsRes.data && resultsRes.data.length) {
+                resultsEl.innerHTML = '<table class="pv-table"><thead><tr><th>Student</th><th>Subject</th><th>CA</th><th>Exam</th><th>Grade</th><th>Term</th></tr></thead><tbody>' +
+                  resultsRes.data.map(function(r){
+                    var s = r.students || {};
+                    return '<tr><td>'+esc(s.full_name||'?')+'</td><td>'+esc(r.subject||'')+'</td><td>'+r.ca_score+'</td><td>'+r.exam_score+'</td><td><span class="badge badge-'+(r.grade==='A'?'success':r.grade==='F'?'danger':'warning')+'">'+esc(r.grade||'')+'</span></td><td>'+esc(r.term||'')+'</td></tr>';
+                  }).join('') + '</tbody></table>';
+              } else {
+                resultsEl.innerHTML = '<p style="color:var(--gray-500)">No results found for your children.</p>';
+              }
+            }
+          })();
+        }
+
+        // For students — show their own data only
+        if (isStudent && (window.sb || null)) {
+          (async function() {
+            var user = (await (window.sb || null).auth.getUser()).data.user;
+            if (!user) return;
+            var studentRes = await (window.sb || null).from('students').select('*').eq('user_id', user.id).maybeSingle().catch(()=>({data:null}));
+            var student = studentRes.data;
+            if (!student) return;
+            // Filter the table to show only this student's data
+            if (window.CRUD && CRUD.renderList) {
+              CRUD.renderList('school_fees', { filter: { student_id: student.id } });
+            }
+          })();
+        }
+      });
+      </script>
+    </div>
+    <footer style="padding:20px 28px;border-top:1px solid var(--gray-200);font-size:0.82rem;color:var(--gray-500);text-align:center">
+      © 2026 God of Seed Academy · Licensed by <a href="https://hmgtechnologies.pages.dev" target="_blank" rel="noopener">HMG Technologies</a> · <a href="https://whatsapp.com/channel/0029Vb7kGoN2ER6feTzs8q2f" target="_blank" rel="noopener" title="Product news, tips and updates">📢 HMG Channel</a>
+    </footer>
+  </main>
+</div>
+<script src="assets/vendor/supabase-js-2.58.0.js"></script>
+<script src="assets/vendor/chart.umd.js"></script>
+<script src="assets/js/net-resilience.js"></script>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/license.js"></script>
+<script src="assets/js/demo.js"></script>
+<script src="assets/js/notifications.js"></script>
+<script src="assets/js/voting.js"></script>
+<script src="assets/js/pwa-install.js"></script>
+<script src="assets/js/site-help.js"></script>
+<script src="assets/js/ai-assistant.js"></script>
+<script src="assets/js/super.js"></script>
+<script src="assets/js/enterprise.js"></script>
+<script src="assets/js/theme-manager.js"></script>
+<script src="assets/js/legibility.js"></script>
+<script src="assets/js/crud.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+  const __scSb = window.sb || null;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { if (window.Notifications && Notifications.init) Notifications.init(__scSb, reg); if (window.Voting && Voting.init) Voting.init(__scSb); });
+  else { if (window.Notifications && Notifications.init) Notifications.init(__scSb); if (window.Voting && Voting.init) Voting.init(__scSb); }
+  try { if (typeof PWAInstall !== 'undefined' && PWAInstall.init) if (window.PWAInstall && PWAInstall.init) PWAInstall.init(); } catch (e) { console.warn('PWAInstall.init skipped', e && e.message); }
+  if (window.Super) Super.init(window.sb || null, window.SCHOOL);
+  if (window.Enterprise) Enterprise.init(window.sb || null);
+  if (window.CRUD) CRUD.init(window.sb || null);
+</script>
+<script>
+/* V12.86 — FeeTypes: build and inspect the two price lists (new / returning)
+   for one class, term and session, plus the extra fees only new learners pay.
+   Everything here writes to ordinary tables (class_fee_structure.student_type
+   and class_fee_extra), so it works on any device and can be exported. */
+const FeeTypes = {
+  esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); },
+  money(n){ return ((window.SCHOOL && SCHOOL.currency) || '₦') + Number(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); },
+  val(id){ return ((document.getElementById(id)||{}).value||'').trim(); },
+  /* ------------------------------------------------------------------
+     V12.87 — WHY THE THREE DROPDOWNS WERE EMPTY
+     ------------------------------------------------------------------
+     The panel's script block lost its opening <script> tag in the V12.86
+     edit (the file literally said "t>" where "<script>" belonged), so the
+     browser rendered the whole FeeTypes engine as TEXT: no class, no term,
+     no session, and the "Show this class" button threw
+     "FeeTypes is not defined". That tag is restored above.
+
+     Restoring the tag fixed the crash but left the loaders fragile, so they
+     are rebuilt here to be unfailable:
+       · every source is tried in turn — academic_periods, then lookups,
+         then the school's current period, then the standards — and one
+         failing source can no longer empty a list;
+       · the panel never silently shows nothing: if there are no classes or
+         no database it says exactly what to do instead;
+       · the period the admin is most likely to want (the current one) is
+         pre-selected, and changing a dropdown reloads immediately;
+       · class names are read from classes, then from the learners' own
+         records, so a school that has never filled the Classes table can
+         still bill its learners.
+     ------------------------------------------------------------------ */
+  _notice(host, kind, html){
+    const el = document.getElementById(host);
+    if (el) el.innerHTML = '<div class="notice notice-' + kind + '">' + html + '</div>';
+  },
+  _fill(id, list, current){
+    const el = document.getElementById(id); if (!el) return;
+    const vals = [...new Set((list||[]).map(v=>String(v==null?'':v).trim()).filter(Boolean))];
+    const keep = el.value;
+    el.innerHTML = '';
+    vals.forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=v; el.appendChild(o); });
+    const want = (current && vals.includes(String(current))) ? String(current)
+               : (keep && vals.includes(keep)) ? keep : (vals[0] || '');
+    if (want) el.value = want;
+    el.disabled = !vals.length;
+  },
+  async _classes(){
+    const out = [];
+    try { const { data } = await sb.from('classes').select('name').order('name'); (data||[]).forEach(r => r && r.name && out.push(r.name)); } catch (_) {}
+    if (!out.length) {
+      try { const { data } = await sb.from('students').select('class').limit(5000); (data||[]).forEach(r => r && r.class && out.push(r.class)); } catch (_) {}
+    }
+    if (!out.length) { try { (await CRUD.classLadder() || []).forEach(c => c && out.push(c)); } catch (_) {} }
+    return [...new Set(out.map(v=>String(v).trim()).filter(Boolean))].sort();
+  },
+  async _periods(){
+    let rows = [];
+    try { const { data } = await sb.from('academic_periods').select('term,session,is_current').order('session',{ascending:false}).limit(200); rows = data || []; } catch (_) {}
+    let terms  = [...new Set(rows.map(x=>x.term).filter(Boolean))];
+    let sess   = [...new Set(rows.map(x=>x.session).filter(Boolean))];
+    let cur    = rows.find(x=>x.is_current) || {};
+    if (!terms.length || !sess.length) {
+      try {
+        const { data } = await sb.from('lookups').select('kind,value').in('kind',['term','session']).order('position');
+        (data||[]).forEach(r => { if (r.kind==='term' && r.value) terms.push(r.value); if (r.kind==='session' && r.value) sess.push(r.value); });
+      } catch (_) {}
+    }
+    if (!terms.length || !sess.length) {
+      try { const cp = await CRUD.currentPeriod(); if (cp) { if (cp.term) terms.push(cp.term); if (cp.session) sess.push(cp.session); if (!cur.term && cp.term) cur = { term: cp.term, session: cp.session }; } } catch (_) {}
+    }
+    /* the standards are the last resort — a dropdown with the usual three
+       terms is still usable; an empty dropdown is not. */
+    if (!terms.length) terms = ['First Term','Second Term','Third Term'];
+    return { terms, sessions: sess.filter(Boolean), current: cur };
+  },
+  async init(retry){
+    const clsSel = document.getElementById('ftype-class');
+    if (!clsSel) return;
+    if (!window.sb) {
+      /* no database: still give the admin working dropdowns and a plain
+         explanation, instead of three dead boxes. */
+      this._fill('ftype-class', [], '');
+      const p = await this._periods();
+      this._fill('ftype-term', p.terms, p.current.term);
+      this._fill('ftype-session', p.sessions, p.current.session);
+      this._notice('ftype-out','warning','This browser has no database connection yet (assets/js/config.js is empty), so the two price lists cannot be read. The dropdowns work as soon as a database is connected — or open <b>Admin Data → load the demo pack</b> to explore the page with sample data.');
+      return;
+    }
+    const classes = await this._classes();
+    this._fill('ftype-class', classes, clsSel.value);
+    const p = await this._periods();
+    this._fill('ftype-term', p.terms, p.current.term);
+    this._fill('ftype-session', p.sessions, p.current.session);
+    if (!classes.length) {
+      this._notice('ftype-out','warning','There are no classes on this database yet. Add them in <b>Academic Setup → Classes</b> (or import your learners in <b>Students</b>) and this panel fills itself. Until then the price lists have nothing to attach to.');
+    } else if (!clsSel.value) {
+      clsSel.value = classes[0];
+    }
+    /* keep trying quietly for a few seconds: on a cold load the session and
+       the classes table can arrive after DOMContentLoaded. */
+    if ((!classes.length || !p.sessions.length) && (retry || 0) < 4) {
+      setTimeout(() => this.init((retry||0)+1), 1500);
+    }
+    if (clsSel.value && !document.getElementById('ftype-out').dataset.loaded) {
+      document.getElementById('ftype-out').dataset.loaded = '1';
+      this.load();
+    }
+  },
+  /* V12.87 — the same period rule everywhere. A row saved as "first term"
+     (lower case) must show up when "First Term" is chosen; the old code
+     compared two of the three fields case-sensitively and one loosely, so the
+     lists disagreed with the dropdowns and with each other. */
+  same(a, b){ return String(a==null?'':a).trim().toLowerCase() === String(b==null?'':b).trim().toLowerCase(); },
+  rowMatches(x, term, session){
+    const tOk = !term  || !x.term   || this.same(x.term, term)   || /current term/i.test(String(x.term));
+    const sOk = !session || !x.session || this.same(x.session, session);
+    return tOk && sOk;
+  },
+  async load(){
+    const box = document.getElementById('ftype-out'); if (!box) return;
+    const cls = this.val('ftype-class'), term = this.val('ftype-term'), session = this.val('ftype-session');
+    if (!cls) { box.innerHTML = '<div class="notice notice-warning">Choose a class first — the list above fills from <b>Academic Setup → Classes</b>.</div>'; return; }
+    if (!window.sb) { this._notice('ftype-out','warning','No database connection in this browser, so there is nothing to read. Connect <code>assets/js/config.js</code> and reload.'); return; }
+    box.innerHTML = '<span class="pulse">Reading the price lists for ' + this.esc(cls) + '…</span>';
+
+    let structs = [], extras = [], studs = [], extrasMissing = false;
+    try {
+      const r = await sb.from('class_fee_structure').select('id,class,arm,department,term,session,student_type,total,active,updated_at').ilike('class', cls).limit(500);
+      if (r.error) throw r.error;
+      structs = (r.data||[]).filter(x => this.rowMatches(x, term, session));
+    } catch (e) {
+      box.innerHTML = '<div class="notice notice-error">The class fee structure could not be read: ' + this.esc(e.message||e) + '</div>';
+      return;
+    }
+    try {
+      const r = await sb.from('class_fee_extra').select('id,class,arm,term,session,name,amount,applies_to,active').ilike('class', cls).limit(500);
+      if (r.error) throw r.error;
+      extras = (r.data||[]).filter(x => this.rowMatches(x, term, session));
+    } catch (e) { extrasMissing = true; }
+    try {
+      const r = await sb.from('students').select('id,full_name,class,student_type,first_session').ilike('class', cls).limit(5000);
+      studs = r.data || [];
+    } catch (_) {}
+
+    const byType = t => structs.filter(x => (x.student_type||'all') === t && x.active !== false);
+    const list = t => byType(t).length ? byType(t) : byType('all');
+    const sum = arr => arr.reduce((a,x)=>a+Number(x.total||0),0);
+    const extrasFor = t => extras.filter(x => x.active !== false && (!x.applies_to || x.applies_to === 'all' || x.applies_to === t));
+    const returningBill = sum(list('returning'));
+    const newBill = sum(list('new')) + extrasFor('new').reduce((a,x)=>a+Number(x.amount||0),0);
+    const counted = { new:0, returning:0, unknown:0 };
+    studs.forEach(s => { const t = String(s.student_type||'').toLowerCase(); if (t==='new'||t==='returning') counted[t]++; else counted.unknown++; });
+
+    let h = '<div class="notice notice-info" style="font-size:.87rem"><b>' + this.esc(cls) + ' · ' + this.esc(term||'current term') + ' ' + this.esc(session||'') + '</b><br>'
+      + 'Returning learner bill: <b>' + this.money(returningBill) + '</b> · New learner bill: <b>' + this.money(newBill) + '</b>'
+      + ' <span style="color:var(--gray-600)">(the class structure for the new learner, plus the new-learner extras below)</span></div>';
+
+    h += '<h3 style="font-size:1rem;margin:14px 0 6px">1 · The class bill for each group</h3>'
+      + '<div class="table-wrap"><table style="font-size:.85rem"><thead><tr><th>Who it is for</th><th>Arm</th><th>Department</th><th>Total</th><th>State</th><th></th></tr></thead><tbody>';
+    if (!structs.length) {
+      h += '<tr><td colspan="6" style="color:#b91c1c">No price list exists for this class in this term yet — press <b>+ Add new</b> above and choose “returning” (and then “new” if your new learners pay a different class bill).</td></tr>';
+    } else {
+      structs.forEach(x => {
+        const t = x.student_type || 'all';
+        const badge = t==='new' ? ['#0d9488','new learner'] : t==='returning' ? ['#2563eb','returning learner'] : ['#475569','everybody'];
+        h += '<tr' + (x.active===false?' style="opacity:.55"':'') + '><td><span class="badge" style="background:'+badge[0]+';color:#fff">'+badge[1]+'</span></td>'
+          + '<td>' + this.esc(x.arm||'—') + '</td><td>' + this.esc(x.department||'—') + '</td>'
+          + '<td><b>' + this.money(x.total) + '</b></td>'
+          + '<td>' + (x.active===false ? '<span style="color:#b45309">switched off</span>' : '<span style="color:#166534">active</span>') + '</td>'
+          + '<td><button class="btn btn-sm btn-outline" onclick="CRUD.openForm(\'school_fees\',\'' + this.esc(x.id) + '\')">Edit</button></td></tr>';
+      });
+    }
+    h += '</tbody></table></div>';
+
+    h += '<h3 style="font-size:1rem;margin:16px 0 6px">2 · Fees only a NEW learner pays</h3>'
+      + '<p style="font-size:.84rem;color:var(--gray-600);margin:0 0 8px">These are added on top of the class bill above. They are itemised on the bill and on the receipt, so a parent can see exactly what they are paying for. Leave the class bill for new learners empty if a new learner pays exactly the same class bill as a returning learner — the extras are still added.</p>';
+    if (extrasMissing) {
+      h += '<div class="notice notice-error" style="font-size:.85rem">The new-learner extras table is not on this database yet — run <code>database/complete-schema.sql</code> (V12.86 or later), then reload this page. Everything else on this panel still works.</div>';
+    } else {
+      h += '<div class="table-wrap"><table style="font-size:.85rem"><thead><tr><th>Item</th><th>Applies to</th><th>Amount</th><th></th></tr></thead><tbody>';
+      if (!extras.length) h += '<tr><td colspan="4" style="color:var(--gray-500)">No extra fees recorded for this class and term.</td></tr>';
+      extras.forEach(x => {
+        h += '<tr><td><b>' + this.esc(x.name) + '</b></td><td>' + this.esc(x.applies_to||'new') + '</td>'
+          + '<td>' + this.money(x.amount) + '</td>'
+          + '<td><button class="btn btn-sm btn-outline" style="color:#b91c1c" onclick="FeeTypes.remove(\'' + this.esc(x.id) + '\')">Remove</button></td></tr>';
+      });
+      h += '</tbody></table></div>'
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px">'
+        + '<div class="form-group" style="margin:0;min-width:200px"><label>Extra item</label><input class="form-input" id="fx-name" placeholder="Admission fee, uniform, books…"></div>'
+        + '<div class="form-group" style="margin:0;min-width:130px"><label>Amount</label><input class="form-input" id="fx-amount" type="number" step="0.01" min="0" placeholder="0.00"></div>'
+        + '<div class="form-group" style="margin:0;min-width:160px"><label>Who pays it</label><select class="form-select" id="fx-applies"><option value="new">New learners only</option><option value="returning">Returning learners only</option><option value="all">Every learner</option></select></div>'
+        + '<button class="btn btn-primary" onclick="FeeTypes.add()">➕ Add this fee</button></div>'
+        + '<p style="font-size:.8rem;color:var(--gray-500);margin-top:6px">These rows are also the answer to the Fee Doctor’s “paid beyond the bill” finding: when new learners were billed without them, every one of them looked like an overpayment.</p>';
+    }
+
+    h += '<h3 style="font-size:1rem;margin:16px 0 6px">3 · Who is in this class</h3>'
+      + '<p style="font-size:.85rem">' + studs.length + ' learner(s): <b style="color:#0d9488">' + counted.new + ' new</b>, '
+      + '<b style="color:#2563eb">' + counted.returning + ' returning</b>'
+      + (counted.unknown ? ', <span style="color:var(--gray-600)">' + counted.unknown + ' decided automatically from their first billed session</span>' : '')
+      + '. Only learners who are marked here by hand show in the first two counts; the rest are worked out when their bill is built.</p>';
+
+    /* V12.87 — the two price lists were readable but the LEARNERS were not:
+       an admin had to guess who would get which bill. This is the preview. */
+    if (studs.length) {
+      h += '<div class="table-wrap" style="max-height:320px;overflow:auto"><table style="font-size:.82rem"><thead><tr><th>Learner</th><th>Group</th><th>Bill</th></tr></thead><tbody>';
+      studs.slice().sort((a,b)=>String(a.full_name||'').localeCompare(String(b.full_name||''))).forEach(s => {
+        const t = String(s.student_type||'').toLowerCase();
+        const grp = t==='new' ? 'new' : t==='returning' ? 'returning' : 'auto';
+        const bill = grp==='new' ? newBill : returningBill;
+        const colour = grp==='new' ? '#0d9488' : grp==='returning' ? '#2563eb' : '#6b7280';
+        h += '<tr><td>' + this.esc(s.full_name) + '</td><td><span style="color:'+colour+';font-weight:700">' + grp + '</span></td><td>' + this.money(bill) + '</td></tr>';
+      });
+      h += '</tbody></table></div>'
+        + '<p style="font-size:.8rem;color:var(--gray-500)">“auto” means the database decides from the learner’s first billed session when the invoice is raised (see “New or returning learner” on the learner’s record to fix one by hand).</p>';
+    }
+
+    box.innerHTML = h;
+  },
+  async add(){
+    const cls = this.val('ftype-class'), term = this.val('ftype-term'), session = this.val('ftype-session');
+    const name = this.val('fx-name'), amount = Number(this.val('fx-amount')||0), applies = this.val('fx-applies') || 'new';
+    if (!cls) { alert('Choose a class first.'); return; }
+    /* V12.87 — a fee with no term or no session is a fee that never shows up
+       again: the panel filters by both. Refuse it here and say why. */
+    if (!term) { alert('Choose the term this fee belongs to first — an extra with no term is invisible on every other screen.'); return; }
+    if (!session) { alert('Choose the session this fee belongs to first — an extra with no session is invisible on every other screen.'); return; }
+    if (!name) { alert('Give the fee a name — e.g. “Admission fee”.'); return; }
+    if (!(amount > 0)) { alert('Enter an amount above zero.'); return; }
+    const row = { class: cls, arm: '', term, session, name: name.trim(), amount, applies_to: applies, active: true };
+    const { error } = await sb.from('class_fee_extra').insert(row);
+    if (error) {
+      const msg = String(error.message||'');
+      if (/duplicate|unique/i.test(msg)) alert('“' + name.trim() + '” already exists for ' + cls + ' · ' + term + ' ' + session + ' (' + applies + '). Remove the old row or change its amount instead of adding a second one — two rows for one item bill the learner twice.');
+      else if (/relation|does not exist/i.test(msg)) alert('The new-learner extras table is not on this database yet. Run database/complete-schema.sql (V12.86 or later), then reload.');
+      else if (/policy|permission|denied/i.test(msg)) alert('The database refused the save (permission). Only an admin or bursar can add class fees on this portal.');
+      else alert(msg);
+      return;
+    }
+    if (window.App && App.logActivity) App.logActivity('fee-extra-add','class_fee_extra', name + ' ' + amount);
+    if (typeof toast === 'function') toast('✅ Added “' + name.trim() + '” to the new-learner extras.', 'success', 5000);
+    this.load();
+  },
+  async remove(id){
+    if (!confirm('Remove this extra fee? Learners billed from it will be re-billed on their next invoice.')) return;
+    const { error } = await sb.from('class_fee_extra').delete().eq('id', id);
+    if (error) { alert(error.message); return; }
+    this.load();
+  }
+};
+window.FeeTypes = FeeTypes;
+</script>
+</body></html>
