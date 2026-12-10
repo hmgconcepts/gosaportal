@@ -215,21 +215,211 @@
   }
 
   /* convenience: the whole thing, for a page that has rows ready */
-  async function pushAndShow(opts) {
-    const res = await save(opts);
+  /* ==================================================================
+     V12.89 — THE PREVIEW, THE OVERWRITE WARNING, AND THE REBUILD
+     ------------------------------------------------------------------
+     Three things were still missing from a push, and the school asked for
+     all three by name:
+
+       1. "we should be able to see the preview" — what will be written,
+          learner by learner, before anything is written;
+       2. "there should be a warning in case it is overwriting" — the
+          EXISTING mark shown beside the new one, counted, and confirmed;
+       3. "it is previous marks that are still there" — after a push the
+          published sheet must be rebuilt, or the report card keeps showing
+          the figures it built last time.
+
+     plan() reads the destination columns and classifies every row:
+       NEW       no mark exists in that cell yet
+       SAME      the same mark is already there (nothing to do)
+       OVERWRITE a different mark is already there and will be replaced
+     ================================================================== */
+
+  async function plan(opts) {
+    const db = sb0(opts.sb);
+    const rows = (opts.rows || []).filter(Boolean);
+    const out = { rows, fresh: [], same: [], overwrite: [], existing: [], error: '', cols: [] };
+    if (!db) { out.error = 'Database not configured.'; return out; }
+    if (!rows.length) { out.error = 'Nothing to write.'; return out; }
+    const ids = [...new Set(rows.map(r => r.column_id).filter(Boolean))];
+    if (!ids.length) { out.error = 'These rows have no destination column.'; return out; }
+    let got = [];
+    try {
+      let q = db.from(opts.table || 'report_scores')
+        .select('column_id,student_id,student_id_ref,student_name,subject,class,term,session,score,updated_at');
+      q = q.in('column_id', ids);
+      const back = await q;
+      if (back && back.error) out.error = back.error.message || String(back.error);
+      got = (back && back.data) || [];
+    } catch (e) { out.error = String(e.message || e); }
+    out.existing = got;
+    const t = T();
+    const keyOf = (r) => [String(r.column_id || ''),
+      String(r.student_id || r.student_id_ref || '').toLowerCase(),
+      String(r.student_name || '').toLowerCase(),
+      String(r.subject || '').toLowerCase()].join('|');
+    const byKey = new Map();
+    got.forEach(r => { if (!byKey.has(keyOf(r))) byKey.set(keyOf(r), r); });
+    rows.forEach(r => {
+      const hit = byKey.get(keyOf(r));
+      if (!hit) { out.fresh.push(r); return; }
+      /* the period matters: a row from another term is not "the same cell" */
+      const samePeriod = t ? t.periodEq(hit, { term: r.term, session: r.session }) : true;
+      const oldScore = Number(hit.score), newScore = Number(r.score);
+      if (samePeriod && String(hit.score) === String(r.score)) out.same.push({ row: r, old: hit });
+      else out.overwrite.push({ row: r, old: hit, oldScore, newScore, otherPeriod: !samePeriod });
+    });
+    out.cols = ids;
+    return out;
+  }
+
+  /* the preview card: every learner, the old mark, the new mark, the action */
+  let _pending = null;
+  function preview(opts, p) {
+    const o = opts || {}, pl = p || {};
+    const rows = [];
+    const cell = (r, old, action, cls) => '<tr><td>' + esc(r.student_name || '') + '</td><td>' + esc(r.student_id_ref || '—')
+      + '</td><td>' + esc(r.subject || '') + '</td><td style="color:#64748b">' + esc(old == null ? '—' : old)
+      + '</td><td><b>' + esc(r.score) + '</b></td><td class="' + cls + '">' + action + '</td></tr>';
+    pl.overwrite.forEach(x => rows.push(cell(x.row, x.oldScore, x.otherPeriod ? '⟳ replaced (old period)' : '⟳ OVERWRITE', 'ov')));
+    pl.fresh.forEach(r => rows.push(cell(r, null, '＋ new', 'nw')));
+    pl.same.forEach(x => rows.push(cell(x.row, x.oldScore, '＝ unchanged', 'sm')));
+    const ov = pl.overwrite.length, fresh = pl.fresh.length, same = pl.same.length;
+    const head = '<div class="notice" style="background:' + (ov ? '#fffbeb;border-color:#fcd34d;color:#78350f' : '#f0f9ff;border-color:#bae6fd;color:#075985') + '">'
+      + '<b>' + fresh + ' new mark(s)</b> · <b>' + ov + ' will be OVERWRITTEN</b> · ' + same + ' already identical.'
+      + (ov ? '<br>An existing mark is replaced by the new one. The table below shows every old value beside the new one, so nothing changes silently.'
+        : '<br>Nothing that is already on the sheet changes value.') + '</div>';
+    const table = '<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Student</th><th>Admission</th><th>Subject</th><th>On the sheet now</th><th>Will become</th><th>Action</th></tr></thead><tbody>'
+      + (rows.join('') || '<tr><td colspan="6">Nothing to write.</td></tr>') + '</tbody></table></div>';
+    _pending = { opts: o, plan: pl };
+    const buttons = '<button class="btn btn-outline" onclick="closeModal();SCPush.cancelPending()">Cancel</button>'
+      + ' <button class="btn btn-primary" id="scpush-confirm" onclick="SCPush.confirmPending()">'
+      + (ov ? '⚠ Overwrite ' + ov + ' and write ' + fresh : 'Write ' + fresh + ' mark(s)') + '</button>';
+    modal((o.title || '🚀 Push') + ' — preview', head + (o.extra || '') + table + (o.note ? '<p style="font-size:.82rem;color:#475569">' + esc(o.note) + '</p>' : ''), buttons);
+    return { ov, fresh, same };
+  }
+
+  function cancelPending() {
+    _pending = null;
+    toastMsg('Nothing was written. Your marks are untouched.', 'info', 6000);
+  }
+
+  /* called by the confirm button — and by any caller that has already asked */
+  async function confirmPending() {
+    const job = _pending;
+    _pending = null;
+    if (!job) { toastMsg('That preview has expired. Press the push button again.', 'warning', 6000); return { ok: false, error: 'expired' }; }
+    try { if (typeof global.closeModal === 'function') global.closeModal(); } catch (_) {}
+    /* V12.89 (item 5) — a push that must go through a SERVER pipeline (the CBT
+       bulk push is one: the guards live in the function) still gets the preview
+       and the warning, but the write itself stays where the guards are. The
+       caller hands us a `serverPush` that runs that pipeline and tells us the
+       truth about what it wrote. */
+    let res;
+    if (typeof job.opts.serverPush === 'function') {
+      try {
+        const r = await job.opts.serverPush();
+        if (r && r.ok === false) {
+          modal('❌ Nothing was written', '<div class="notice notice-error"><b>Nothing was saved.</b><br>' + esc(r.error || r.message || 'the server refused') + '</div>',
+            '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+          return Object.assign({ ok: false, written: 0, verified: 0 }, r || {});
+        }
+        res = { ok: true, written: Number((r && (r.written != null ? r.written : r.saved)) || 0),
+          verified: Number((r && r.verified) || 0), missing: (r && r.missing) || [], rows: job.opts.rows || [], serverPush: true };
+      } catch (e) {
+        modal('❌ Nothing was written', '<div class="notice notice-error"><b>Nothing was saved.</b><br>' + esc(String(e.message || e)) + '</div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return { ok: false, written: 0, verified: 0, error: String(e.message || e) };
+      }
+    } else {
+      res = await save(job.opts);
+    }
     if (!res.written && res.error) {
       modal('❌ Nothing was written', '<div class="notice notice-error"><b>Nothing was saved.</b><br>' + esc(res.error) + '</div>',
         '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
       return res;
     }
+    /* THE THIRD MISSING PIECE — rebuild the published sheet, or the report card
+       keeps printing the figures it built before this push. */
+    let rebuilt = null;
+    try { rebuilt = await rebuildSheets(job.opts); } catch (e) { rebuilt = { error: String(e.message || e) }; }
     show({
-      title: opts.title, rows: res.rows, written: res.written, verified: res.verified,
-      missing: res.missing, extra: opts.extra, note: opts.note, openHref: opts.openHref || 'report-cards.html'
+      title: job.opts.title, rows: res.rows, written: res.written, verified: res.verified,
+      missing: res.missing,
+      extra: (job.opts.extra || '')
+        + (rebuilt && rebuilt.rebuilt != null
+          ? '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534;margin:6px 0"><b>Report sheet rebuilt for this class and period.</b> '
+            + esc(rebuilt.rebuilt) + ' sheet(s) now carry these marks — open Report Cards and they will be there; no Build press is needed.</div>'
+          : (rebuilt && rebuilt.error
+            ? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f;margin:6px 0"><b>The marks are saved; the sheet rebuild was refused:</b> ' + esc(rebuilt.error) + ' Open Report Cards and press <i>Load / Build</b>.</div>'
+            : '')),
+      note: job.opts.note, openHref: job.opts.openHref || 'report-cards.html'
     });
-    return res;
+    return Object.assign({}, res, { rebuilt });
   }
 
-  const API = { columnFor: columnFor, save: save, show: show, pushAndShow: pushAndShow, esc: esc };
+  /* rebuild every published sheet the pushed rows belong to */
+  async function rebuildSheets(opts) {
+    const db = sb0(opts.sb);
+    const rows = (opts.rows || []).filter(Boolean);
+    const out = { rebuilt: null, ranked: null, error: '' };
+    if (!db || !rows.length) { out.error = 'Nothing to rebuild.'; return out; }
+    const combos = [];
+    const seen = new Set();
+    rows.forEach(r => {
+      const k = [r.class, r.term, r.session].join('|').toLowerCase();
+      if (seen.has(k) || !r.class || !r.term || !r.session) return;
+      seen.add(k); combos.push({ class: r.class, term: r.term, session: r.session });
+    });
+    if (!combos.length) { out.error = 'The pushed rows carry no class/period to rebuild.'; return out; }
+    let total = 0, ranked = 0;
+    for (const c of combos) {
+      try {
+        const r = await db.rpc('sc_reports_recompute', { p_class: c.class, p_term: c.term, p_session: c.session, p_dry_run: false });
+        if (r && r.error) { out.error = out.error || r.error.message; continue; }
+        const d = (r && r.data) || {};
+        if (d.ok === false) { out.error = out.error || d.error || 'recompute refused'; continue; }
+        total += Number(d.terminal != null ? d.terminal : (d.rebuilt != null ? d.rebuilt : 0)) || 0;
+        try {
+          const rk = await db.rpc('sc_terminal_rank', { p_class: c.class, p_term: c.term, p_session: c.session });
+          if (rk && !rk.error) ranked += Number((rk.data || {}).ranked || 0) || 0;
+        } catch (_) {}
+      } catch (e) { out.error = out.error || String(e.message || e); }
+    }
+    out.rebuilt = total; out.ranked = ranked;
+    return out;
+  }
+
+  async function pushAndShow(opts) {
+    const o = opts || {};
+    const pl = await plan(o);
+    if (pl.error) {
+      modal('❌ Nothing was written', '<div class="notice notice-error"><b>Nothing was saved.</b><br>' + esc(pl.error) + '</div>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      return { ok: false, written: 0, verified: 0, error: pl.error };
+    }
+    if (o.skipPreview) {
+      const res = await save(o);
+      if (!res.written && res.error) {
+        modal('❌ Nothing was written', '<div class="notice notice-error"><b>Nothing was saved.</b><br>' + esc(res.error) + '</div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return res;
+      }
+      let rebuilt = null;
+      try { rebuilt = await rebuildSheets(o); } catch (e) { rebuilt = { error: String(e.message || e) }; }
+      show({ title: o.title, rows: res.rows, written: res.written, verified: res.verified, missing: res.missing,
+        extra: o.extra, note: o.note, openHref: o.openHref || 'report-cards.html' });
+      return Object.assign({}, res, { rebuilt });
+    }
+    /* the preview is a STEP, not a message: nothing is written until the
+       operator has seen every old value and pressed the button */
+    preview(o, pl);
+    return { ok: null, preview: true, willOverwrite: pl.overwrite.length, willWrite: pl.fresh.length, same: pl.same.length, plan: pl };
+  }
+
+  const API = { columnFor: columnFor, save: save, show: show, pushAndShow: pushAndShow, esc: esc,
+    plan: plan, preview: preview, confirmPending: confirmPending, cancelPending: cancelPending,
+    rebuildSheets: rebuildSheets, get pending() { return _pending; } };
   global.SCPush = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

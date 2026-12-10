@@ -103,6 +103,7 @@ const Generator = {
       // emitter never write two separate files (exam-register.html + exam-register.html).
       exam_registrations: 'exam-register.html', 'exam-registrations': 'exam-register.html',
       exam_timetable: 'exam-timetable.html', 'exam-timetable': 'exam-timetable.html',
+      hr: 'payroll.html',  /* V9.9: HR & Payroll merged into the Payroll Register */
       ecosystem_products: 'ecosystem.html', ecosystem: 'ecosystem.html', hmg_digital_products: 'hmg-digital-products.html'
     };
     return map[id] || (id + '.html');
@@ -114,7 +115,7 @@ const Generator = {
   async build(config) {
     // Load JSZip lazily
     if (!window.JSZip) {
-      await Generator.loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+      await Generator.loadScript('assets/vendor/jszip.min.js');
     }
     const zip = new JSZip();
     // FIX RC-D (audit): track every page filename we emit so two modules (or a
@@ -155,6 +156,13 @@ const Generator = {
       logoData:      config.logoData     || '',
       campuses:      config.campuses     || [],
       hmgLink:       config.hmgLink      || 'https://hmgconcepts.pages.dev/',
+      // V9.4 (#10): social handles — footer links + schema.org sameAs (SEO)
+      socials: {
+        facebook:  config.socialFacebook  || '', twitter:  config.socialTwitter  || '',
+        instagram: config.socialInstagram || '', youtube:  config.socialYouTube  || '',
+        whatsapp:  config.socialWhatsApp  || '', linkedin: config.socialLinkedIn || '',
+        tiktok:    config.socialTikTok    || ''
+      },
       // FIX C-03: address/phone/email/currency/siteUrl were collected by the
       // wizard but dropped here, so every generated config.js shipped with
       // empty contact details (see gosaportal: address:'', phone:'', email:'').
@@ -207,7 +215,7 @@ const Generator = {
     // ---- 2b. Load specialised page templates when available ----
     // These pages have richer workflows than generic CRUD pages (CBT taking,
     // certificate printing, admissions links, inbox workflow and teacher overview).
-    const specialIds = ['payment-history','forgot-password', 'cbt','cbt-prompts','cbt-exam','certificates','entrance','teacher-overview','inbox','messages','notifications','voting','report-cards','idcards','analytics','apply','exam-register','profile','change-password','cbt-multi','surveys','student-profile','checkin','checkin-staff','geofence-settings','school-fees','school_fees','school-products','school_products','status-manager','status_manager','ecosystem','ecosystem_products','hmg-digital-products','hmg_digital_products','attendance','punctuality','idcards','academic-records','settings','install','license',
+    const specialIds = ['payment-history','forgot-password', 'cbt','cbt-prompts','cbt-exam','certificates','entrance','teacher-overview','inbox','messages','notifications','voting','report-cards','midterm-reports','idcards','analytics','apply','exam-register','profile','change-password','cbt-multi','surveys','student-profile','checkin','checkin-staff','geofence-settings','school-fees','school_fees','school-products','school_products','status-manager','status_manager','ecosystem','ecosystem_products','hmg-digital-products','hmg_digital_products','attendance','punctuality','idcards','academic-records','settings','install','license',
     // v7-15 robustness sync: the remaining rich bespoke pages (copied from the
     // field-proven GoSA site into assets/templates/pages/) are probed here too,
     // so generated client ZIPs ship the REAL pages instead of generic fallbacks.
@@ -235,9 +243,18 @@ const Generator = {
 
     // ---- 3. Fetch all required JS files ----
     const jsFiles = [
+      /* V12.76 — vendored runtime. The generated site must not need a CDN
+         to boot: these four files are the whole third-party surface. */
+      'assets/vendor/supabase-js-2.58.0.js',
+      'assets/vendor/chart.umd.js',
+      'assets/vendor/jsqr.min.js',
+      'assets/vendor/jszip.min.js',
       'assets/js/app.js',
       'assets/js/crud.js',
       'assets/js/cbt-engine.js',
+      'assets/js/cbt-types.js',
+      'assets/js/cbt-richtext.js',
+      'assets/js/cbt-speech.js',
       'assets/js/report-engine.js',
       'assets/js/notifications.js',
       'assets/js/voting.js',
@@ -248,13 +265,34 @@ const Generator = {
       'assets/js/pwa-install.js',
       'assets/js/analytics.js',
       'assets/js/license.js',
+      /* V12.82 — resilience layer: session-first auth, retry with backoff, the
+         single poll scheduler and the durable submit queue. */
+      'assets/js/net-resilience.js',
       'assets/js/demo.js',
       'assets/js/data-portability.js',
+      'assets/js/recovery.js',
       'assets/js/drive-sync.js',
       'assets/js/security-guard.js',
       'assets/js/proctor.js',
+      /* V12.60 — CorelDRAW-safe ID-card PDF (vector, font-embedded).
+         sc-pdf-fonts.js carries the embedded Roboto payload; idcard-pdf.js is
+         the writer; the selftest is the geometry guard shipped to every site. */
+      'assets/js/sc-pdf-fonts.js',
+      'assets/js/idcard-pdf.js',
+      'assets/js/idcard-pdf.selftest.js',
+      'assets/js/theme-manager.js',
+      'assets/js/messages-center.js',
+      'assets/js/legibility.js',
       'assets/js/demo-sample-data.js',
-      'assets/js/v57-enhancements.js'
+      'assets/js/v57-enhancements.js',
+      'assets/js/archive-hub.js',
+      'assets/js/cbt-archive.js',
+      'assets/js/assignment-cbt.js',
+      'assets/js/keepalive-layers.js',
+      'assets/js/cbt-practice.js',
+      'assets/js/study-log.js',
+      'assets/js/ics-export.js',
+      'assets/js/learner-portfolio.js'
     ];
 
     const jsContents = {};
@@ -306,6 +344,7 @@ const Generator = {
     if (CSS) zip.file('assets/css/style.css', CSS);
     const hmgLogo=await Generator.loadFile('assets/img/hmg-technologies.svg'); if(hmgLogo) zip.file('assets/img/hmg-technologies.svg',hmgLogo);
     const demoSig=await Generator.loadFile('assets/img/demo-signature.svg');if(demoSig)zip.file('assets/img/demo-signature.svg',demoSig);
+    const founderPic=await Generator.loadBinary('assets/img/founder-adewale.jpg');if(founderPic)zip.file('assets/img/founder-adewale.jpg',founderPic,{binary:true});
     // HMG Ecosystem service flyers are first-party marketing assets used by the generated client page.
     for (let i=1;i<=8;i++){ const flyer=await Generator.loadBinary('assets/img/ecosystem-flyers/flyer-'+i+'.jpg'); if(flyer) zip.file('assets/img/ecosystem-flyers/flyer-'+i+'.jpg',flyer,{binary:true}); }
 
@@ -571,6 +610,29 @@ const Generator = {
       ['database/v8.7-payroll-rebuild.sql',         'database/v8.7-payroll-rebuild.sql'],
       ['database/v9.0-user-lifecycle.sql',          'database/v9.0-user-lifecycle.sql'],
       ['database/v9.1-enterprise-pack.sql',         'database/v9.1-enterprise-pack.sql'],
+      ['database/v9.2-access-and-fixes.sql',        'database/v9.2-access-and-fixes.sql'],
+      ['database/v9.4-fees-and-exams.sql',          'database/v9.4-fees-and-exams.sql'],
+      ['database/v9.7-leadership-access.sql',       'database/v9.7-leadership-access.sql'],
+      ['database/v9.9-aid-editors-subjects.sql',    'database/v9.9-aid-editors-subjects.sql'],
+      ['database/v10.0-fee-match-and-staffpay.sql', 'database/v10.0-fee-match-and-staffpay.sql'],
+      ['database/v10.1-staffpay-attendance-vetting.sql','database/v10.1-staffpay-attendance-vetting.sql'],
+      ['database/v10.2-acl-status-manager.sql',     'database/v10.2-acl-status-manager.sql'],
+      ['database/v10.3-cbt-advanced-types.sql',     'database/v10.3-cbt-advanced-types.sql'],
+      ['database/v10.4-cbt-multisubject-rls.sql',   'database/v10.4-cbt-multisubject-rls.sql'],
+      ['database/v10.5-dl-cbt-link.sql',            'database/v10.5-dl-cbt-link.sql'],
+      ['database/v10.6-cbt-review-community.sql',   'database/v10.6-cbt-review-community.sql'],
+      ['database/v10.7-fee-locks-arrears.sql',      'database/v10.7-fee-locks-arrears.sql'],
+      ['database/v10.8-fee-recompute.sql',          'database/v10.8-fee-recompute.sql'],
+      ['database/v10.9-lock-coverage.sql',          'database/v10.9-lock-coverage.sql'],
+      ['database/v10.9b-fee-doctor.sql',            'database/v10.9b-fee-doctor.sql'],
+      ['database/v11.0-timetable-pro.sql',          'database/v11.0-timetable-pro.sql'],
+      ['database/v11.7-admission-year.sql',         'database/v11.7-admission-year.sql'],
+      ['database/v11.9-voting-integrity.sql',       'database/v11.9-voting-integrity.sql'],
+      ['database/v12.0-audit-columns.sql',          'database/v12.0-audit-columns.sql'],
+      ['database/v12.2-photo-sync.sql',             'database/v12.2-photo-sync.sql'],
+      ['database/v12.3-write-columns.sql',          'database/v12.3-write-columns.sql'],
+      ['database/v12.5-schema-doctor.sql',          'database/v12.5-schema-doctor.sql'],
+      ['database/v12.6-relink.sql',                 'database/v12.6-relink.sql'],
       ['docs/SOVEREIGN-EDITION-V6.md',              'docs/SOVEREIGN-EDITION-V6.md'],
       ['docs/DISASTER-RECOVERY-RUNBOOK.md',         'docs/DISASTER-RECOVERY-RUNBOOK.md'],
       ['docs/ONBOARDING-GUIDE.md',                  'docs/ONBOARDING-GUIDE.md'],
@@ -919,6 +981,7 @@ window.SCHOOL = {
   siteUrl: ${JSON.stringify(cfg.siteUrl || '')},
   campuses: ${JSON.stringify(cfg.campuses || [])},
   hmgLink: ${JSON.stringify(cfg.hmgLink || 'https://hmgconcepts.pages.dev/')},
+  socials: ${JSON.stringify(cfg.socials || {})},
   logoExt: ${JSON.stringify(cfg.logoExt || 'svg')},
   primary: ${JSON.stringify(cfg.themePrimary || '#4f46e5')},
   accent: ${JSON.stringify(cfg.themeAccent || '#06b6d4')},
@@ -959,6 +1022,10 @@ if (SUPABASE_URL && SUPABASE_URL !== 'YOUR_SUPABASE_URL' && !SUPABASE_URL.includ
     auth: { persistSession: true, autoRefreshToken: true }
   });
   sb = window.sb;
+  /* V12.82 — hand the client to the resilience layer as soon as it exists, so
+     every later request is covered by session-first auth, retry-with-backoff
+     and the durable submit queue. Harmless when net-resilience.js is absent. */
+  try { if (window.SCNet && SCNet.attach) SCNet.attach(sb); } catch (_) {}
   console.log('[School Connect] Connected to Supabase at', SUPABASE_URL);
 } else {
   console.warn('[School Connect] Supabase not configured or Supabase CDN unavailable. Edit assets/js/config.js with your credentials.');
@@ -994,8 +1061,8 @@ console.log('[School Platform] Config loaded — ${cfg.schoolName}');
 
   /** Standard <script> tags for all generated pages (after T.shell() body close) */
   standardScripts() {
-    return `<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    return `<script src="assets/vendor/supabase-js-2.58.0.js"></script>
+<script src="assets/vendor/chart.umd.js"></script>
 <script src="assets/js/config.js"></script>
 <script src="assets/js/license.js"></script>
 <script src="assets/js/demo.js"></script>
@@ -1049,6 +1116,10 @@ if (window.CRUD) CRUD.init(sb);
       ...(cfg.phone ? {"telephone": cfg.phone} : {}),
       ...(cfg.email ? {"email": cfg.email} : {}),
       ...(cfg.address ? {"address":{"@type":"PostalAddress","streetAddress": cfg.address}} : {}),
+      // V9.4 (#10): sameAs entity links — the strongest cross-platform identity
+      // signal Google reads. Includes the HMG ecosystem so every client site
+      // also strengthens HMG Concepts' own graph.
+      ...((() => { const s = Object.values(cfg.socials || {}).filter(Boolean); s.push('https://hmgconcepts.pages.dev/'); return { "sameAs": s }; })()),
       "application": {
         "@type":"SoftwareApplication",
         "name":"School Connect",
@@ -1058,6 +1129,10 @@ if (window.CRUD) CRUD.init(sb);
         "publisher":{"@type":"Organization","name":"HMG Concepts","url":"https://hmgconcepts.pages.dev/"}
       }
     };
+    const socialDefs = [['facebook','Facebook','📘'],['twitter','X (Twitter)','🐦'],['instagram','Instagram','📸'],['youtube','YouTube','▶️'],['whatsapp','WhatsApp','💬'],['linkedin','LinkedIn','💼'],['tiktok','TikTok','🎵']];
+    const socialLinks = socialDefs.filter(([k]) => (cfg.socials||{})[k]).map(([k,label,icon]) =>
+      `<a href="${esc(cfg.socials[k])}" target="_blank" rel="noopener" title="${label}" style="font-size:1.3rem;text-decoration:none">${icon}</a>`).join(' ');
+    const socialBar = socialLinks ? `<div style="display:flex;gap:14px;justify-content:center;margin:10px 0">${socialLinks}</div>` : '';
     const contactBits = [
       cfg.address ? `<li>📍 ${esc(cfg.address)}</li>` : '',
       cfg.phone ? `<li>📞 <a href="tel:${esc(cfg.phone)}">${esc(cfg.phone)}</a></li>` : '',
@@ -1149,6 +1224,7 @@ ${Generator.bellAndBanner(cfg)}
       </div>
     </div>
     <div class="footer-bottom">
+      ${socialBar}
       © ${new Date().getFullYear()} ${name} · Developed by <a href="https://hmgtechnologies.pages.dev" target="_blank" rel="noopener" style="color:#94a3b8">HMG Technologies</a>
     </div>
   </div>
@@ -1267,6 +1343,10 @@ const PRECACHE_URLS = [
   './assets/js/config.js',
   './assets/js/app.js',
   './assets/js/crud.js',
+  './assets/js/cbt-engine.js',
+  './assets/js/cbt-types.js',
+  './assets/js/cbt-richtext.js',
+  './assets/js/cbt-speech.js',
   './assets/js/data-portability.js',
   './assets/js/drive-sync.js',
   './assets/js/security-guard.js',
@@ -1464,7 +1544,7 @@ ${publicPages.map(u => `  <url><loc>${base}${u.p}</loc><changefreq>${u.cf}</chan
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(self), microphone=(self), geolocation=(self)
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://accounts.google.com/gsi/style; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://*.supabase.co https://*.supabase.io wss://*.supabase.co https://accounts.google.com/gsi/ https://www.googleapis.com
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://accounts.google.com/gsi/style; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://*.supabase.co https://*.supabase.io wss://*.supabase.co https://accounts.google.com/gsi/ https://www.googleapis.com
 
 /sw.js
   Cache-Control: public, max-age=0, must-revalidate
@@ -1708,7 +1788,7 @@ ${(Array.isArray(cfg.modules) ? cfg.modules : []).map(m => `- ${m.replace(/_/g, 
 <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/vendor/supabase-js-2.58.0.js"></script>
 <script src="assets/js/config.js"></script>
 <script src="assets/js/app.js"></script>
 </body>
@@ -1764,7 +1844,7 @@ ${(Array.isArray(cfg.modules) ? cfg.modules : []).map(m => `- ${m.replace(/_/g, 
     </div>
   </main>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/vendor/supabase-js-2.58.0.js"></script>
 <script src="assets/js/config.js"></script>
 <script src="assets/js/notifications.js"></script>
 <script src="assets/js/voting.js"></script>
