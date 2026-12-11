@@ -8,9 +8,9 @@
 <meta name="description" content="Build printable termly report cards. Custom columns (CA1, CA2, Assignment, Project, Exam). Family-safe: parents and students see only their own.">
 <meta name="keywords" content="report cards, results, scoresheet, broadsheet, school, HMG Concepts">
 <meta name="theme-color" content="#0506ae">
-<link rel="icon" type="image/png" href="assets/img/logo-512.jpg">
+<link rel="icon" type="image/png" href="assets/img/logo-512.png">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="assets/img/logo-512.jpg">
+<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Report Cards • School Portal">
 <meta name="twitter:card" content="summary_large_image">
@@ -1233,11 +1233,34 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           return sameSub(ssub, this.ctx.subject) || this.cols.some(c => String(c.id) === String(x.column_id) && String(c.subject || '') === '*');
         });
       } catch (e) { console.warn('RC scores load failed', e); }
-      const map = {};
+      /* V12.94 (item 1) — A MARK BELONGS TO ONE SUBJECT, NOT TO THE WHOLE CLASS.
+         THE BUG: `map[ref|column] = score` ignored the subject entirely, so a mark
+         pushed to Mathematics was drawn in the same column for English, Physics and
+         every other subject in the class — one figure repeated down every row of
+         the class broadsheet, which is exactly what the school reported.
+         THE RULE NOW: the key carries the subject. A score is drawn on a subject's
+         row only when (a) the row's own subject matches it, tolerantly (English /
+         english / ENGLISH  Language), or (b) the row itself is stored for the whole
+         class (`subject` empty or '*') — a legacy/class-wide mark, which is shown
+         with a badge so nobody mistakes it for the subject's own. */
+      const _subjKey = v => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const _T = window.SCTerm || null;
+      const _sameSub = (a, b) => a == null ? true : (_T ? _T.classEq(a, b) : _subjKey(a) === _subjKey(b));
+      const map = {};        /* ref|column|subject  → the subject's own mark */
+      const shared = {};     /* ref|column          → a mark stored for the whole class */
       (scores || []).forEach(s => {
         const ref = String(s.student_id_ref || s.student_name || '').trim();
-        map[ref + '|' + s.column_id] = s.score;                       /* what the DB holds */
+        const raw = String(s.subject == null ? '' : s.subject).trim();
+        if (!raw || raw === '*') shared[ref + '|' + s.column_id] = s;
+        else map[ref + '|' + s.column_id + '|' + _subjKey(raw)] = s;
       });
+      const cellFor = (ref, colId) => {
+        const own = map[ref + '|' + colId + '|' + _subjKey(this.ctx.subject)];
+        if (own) return { row: own, shared: false };
+        const sh = shared[ref + '|' + colId];
+        if (sh) return { row: sh, shared: true };
+        return { row: null, shared: false };
+      };
       /* V12.93 (item 1) — WHAT THE TUTOR HAS TYPED BUT NOT YET SAVED.
          Moving to another subject (or any re-render) used to throw the half-typed
          column away, because the grid is rebuilt from the database. Every keystroke
@@ -1255,9 +1278,12 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         let tot = 0;
         const cells = this.cols.map(c => {
           const pkey = this.ctx.subject + '|' + ref + '|' + c.id;
-          const v = pend.has(pkey) ? pend.get(pkey).value : map[ref + '|' + c.id];
+          const found = cellFor(ref, c.id);
+          const v = pend.has(pkey) ? pend.get(pkey).value : (found.row ? found.row.score : null);
           if (v != null) tot += Number(v);
-          return '<td><input style="width:64px" class="form-input" type="number" data-ref="' + esc(ref) + '" data-name="' + esc(st.full_name) + '" data-student-id="' + esc(st.id||'') + '" data-col="' + c.id + '" data-max="' + c.max_mark + '" data-has-score="'+(v!=null?'1':'0')+'" placeholder="—" value="' + (v != null ? v : '') + '"' + (canWrite ? '' : ' readonly') + '></td>';
+          const isShared = !pend.has(pkey) && !!found.row && found.shared;
+          const tip = isShared ? 'Shared mark: this figure is stored for the whole class, not for ' + esc(this.ctx.subject) + '. Typing here saves it for ' + esc(this.ctx.subject) + ' only.' : '';
+          return '<td' + (isShared ? ' style="background:#fffbeb"' : '') + '><input style="width:64px" class="form-input" type="number" data-ref="' + esc(ref) + '" data-name="' + esc(st.full_name) + '" data-student-id="' + esc(st.id||'') + '" data-col="' + c.id + '" data-max="' + c.max_mark + '" data-has-score="'+(v!=null?'1':'0')+'" data-shared="'+(isShared?'1':'0')+'" data-score-id="'+(found.row&&found.row.id?esc(found.row.id):'')+'" title="'+tip+'" placeholder="—" value="' + (v != null ? v : '') + '"' + (canWrite ? '' : ' readonly') + '>' + (isShared ? '<div style="font-size:.62rem;color:#b45309;line-height:1;margin-top:2px" title="'+tip+'">whole class</div>' : '') + '</td>';
         }).join('');
         const pct = totalMax ? ((tot / totalMax) * 100).toFixed(1) : 0;
         const g = RC.grade(pct);
@@ -1290,15 +1316,47 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 
     grade(p) { p = Number(p); if (p >= 80) return 'A'; if (p >= 70) return 'B'; if (p >= 60) return 'C'; if (p >= 50) return 'D'; if (p >= 40) return 'E'; return 'F'; },
 
+    /* V12.94 (item 1) — ONE SUBJECT'S MARK IS CLEARED WITHOUT TOUCHING ANYONE ELSE'S.
+       The old clear deleted with `.eq('subject', ctx.subject)`, an exact string match:
+       a row stored as "english language" survived a clear from "English Language",
+       and the tutor was told it had been cleared while the figure stayed on the card.
+       It also could not tell a subject's own mark from a class-wide one. This removes
+       only rows that (a) belong to this subject, tolerantly, and (b) are not the
+       whole-class mark other subjects are still using. */
+    _subjKey(v){ return String(v==null?'':v).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); },
+    _sameSub(a,b){ const T=window.SCTerm||null; return a==null?true:(T?T.classEq(a,b):this._subjKey(a)===this._subjKey(b)); },
+    async clearScoreFor(el){
+      const { data, error } = await window.sb.from('report_scores')
+        .select('id,subject').eq('column_id', el.dataset.col)
+        .eq('class', this.ctx.class).eq('term', this.ctx.term).eq('session', this.ctx.session);
+      if (error) throw error;
+      const ids = (data || []).filter(r => {
+        const raw = String(r.subject == null ? '' : r.subject).trim();
+        if (!raw || raw === '*') return false;              /* shared mark — other subjects still use it */
+        if (el.dataset.ref && r.student_id_ref && r.student_id_ref !== el.dataset.ref) return false;
+        return this._sameSub(raw, this.ctx.subject);
+      }).map(r => r.id);
+      if (!ids.length) return 0;
+      const d = await window.sb.from('report_scores').delete().in('id', ids);
+      if (d.error) throw d.error;
+      return ids.length;
+    },
+
     async saveScore(el){
       if (this._familyMode) { toast('Read-only: parents and students cannot edit report cards.', 'warning'); return; }
       if(String(el.value||'').trim()===''){
         if(el.dataset.hasScore==='1'){
-          const q=window.sb.from('report_scores').delete().eq('column_id',el.dataset.col).eq('student_id_ref',el.dataset.ref).eq('student_name',el.dataset.name).eq('class',this.ctx.class).eq('subject',this.ctx.subject).eq('term',this.ctx.term).eq('session',this.ctx.session);const {error}=await q;if(error){toast('Could not clear score: '+error.message,'danger');return;}toast('Score cleared — the report will show a dash, not zero.','success');
+          if(el.dataset.shared==='1'){
+            toast('This figure is stored for the WHOLE CLASS, not for '+this.ctx.subject+'. Clear the whole-class mark from Audit / Clear Unwanted Scores so you can see exactly which subjects lose it — nothing was deleted here.','warning',10000);
+            this.renderGrid(); return;
+          }
+          try { await this.clearScoreFor(el); } catch(err){ toast('Could not clear score: '+(err&&err.message||err),'danger'); return; }
+          toast('Score cleared — the report will show a dash, not zero.','success');
         }
         el.dataset.hasScore='0';this.renderGrid();return;
       }
       const max = Number(el.dataset.max); let v = parseFloat(el.value); if (isNaN(v)) {toast('Enter a valid number or leave blank.','warning');return;} if(v<0){v=0;el.value=0;} if (v > max) { v = max; el.value = max; toast('Capped at max ' + max, 'warning'); }
+      if (el.dataset.shared === '1') { toast('This figure was shared by the whole class. Your entry is saved for ' + this.ctx.subject + ' only — the other subjects keep the figure they had.', 'info', 9000); }
       const row = { column_id: el.dataset.col, student_id: el.dataset.studentId || null, student_id_ref: el.dataset.ref, student_name: el.dataset.name, class: this.ctx.class, subject: this.ctx.subject, term: this.ctx.term, session: this.ctx.session, score: v, source: 'manual', updated_by: (window.SC_PROFILE && SC_PROFILE.id) || null };
       /* V6.9: server-side save via SECURITY-DEFINER RPC — immune to RLS/upsert
          mechanics (the old client upsert could fail on the SELECT policy alone).
@@ -1343,7 +1401,10 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         });
       }
       let cleared=0;
-      for(const el of clears){const {error}=await window.sb.from('report_scores').delete().eq('column_id',el.dataset.col).eq('student_id_ref',el.dataset.ref).eq('student_name',el.dataset.name).eq('class',this.ctx.class).eq('subject',this.ctx.subject).eq('term',this.ctx.term).eq('session',this.ctx.session);if(!error)cleared++;}
+      for(const el of clears){
+        if(el.dataset.shared==='1'){ /* a whole-class mark is not this subject's to clear */ continue; }
+        try { const n=await this.clearScoreFor(el); cleared+=n?1:0; } catch(_){}
+      }
       const ON_CONFLICT_KEY = 'column_id,student_id_ref,student_name,class,subject,term,session';
       let ok = 0, fail = 0, lastError = null;
       let batchOk = true;
@@ -1473,9 +1534,10 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         return '<tr data-cm-student="'+esc(st.id)+'" data-cm-ref="'+esc(st.admission_no||'')+'" data-cm-name="'+esc(st.full_name)+'">'
           +'<td><b>'+esc(st.full_name)+'</b><br><small>'+esc(st.admission_no||'')+'</small></td>'
           +'<td style="white-space:nowrap">'+(pctv!=null?pctv.toFixed(1)+'%':'—')+'</td>'
-          +'<td><textarea class="form-input cm-teacher" rows="2" placeholder="Class teacher comment">'+esc(ex.class_teacher_comment||'')+'</textarea>'
-          +'<button class="btn btn-sm btn-outline" style="margin-top:4px" onclick="RC.suggest(&#39;'+esc(st.id)+'&#39;)">✨ Suggest from average</button></td>'
-          +'<td><textarea class="form-input cm-principal" rows="2" placeholder="Principal comment">'+esc(ex.principal_comment||'')+'</textarea></td>'
+          +'<td style="min-width:320px"><textarea class="form-input cm-teacher" rows="5" style="width:100%;min-height:130px;font-size:.92rem;line-height:1.45;resize:vertical" placeholder="Class teacher comment — what this learner achieved, and what to do next term">'+esc(ex.class_teacher_comment||'')+'</textarea>'
+          +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:5px"><button class="btn btn-sm btn-outline" onclick="RC.suggest(&#39;'+esc(st.id)+'&#39;)">✨ Suggest from average</button><button class="btn btn-sm btn-outline" onclick="RC.growField(this)">⤢ Enlarge</button><span class="cm-count" style="font-size:.72rem;color:#64748b;margin-left:auto">'+String((ex.class_teacher_comment||'').length)+'/400</span></div></td>'
+          +'<td style="min-width:320px"><textarea class="form-input cm-principal" rows="5" style="width:100%;min-height:130px;font-size:.92rem;line-height:1.45;resize:vertical" placeholder="Principal comment — the school head&rsquo;s remark on this sheet">'+esc(ex.principal_comment||'')+'</textarea>'
+          +'<div style="display:flex;gap:6px;margin-top:5px"><button class="btn btn-sm btn-outline" onclick="RC.growField(this)">⤢ Enlarge</button><span class="cm-count" style="font-size:.72rem;color:#64748b;margin-left:auto">'+String((ex.principal_comment||'').length)+'/400</span></div></td>'
           +'<td><input class="form-input cm-next" type="date" value="'+esc(ex.next_term_begins||'')+'"></td>'
           +'<td data-cm-suggestion data-id="'+esc(st.id)+'" style="display:none">'+esc(suggestion)+'</td>'
           +'</tr>';
@@ -1486,7 +1548,32 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         +'<div class="table-wrap" style="max-height:56vh;overflow:auto"><table><thead><tr><th>Learner</th><th>Average</th><th>Class teacher</th><th>Principal</th><th>Next term begins</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
         +'<p style="font-size:.8rem;color:var(--gray-500)">Blank fields are left exactly as they are — this editor never erases a comment by accident. Saving writes one row per learner for this term and session only.</p>',
         '<button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="RC.saveComments()">💾 Save all comments</button>');
+      if (this._wireCommentCounters) this._wireCommentCounters();
     },
+    /* V12.94 (item 3) — EVERY FIELD, BIG ENOUGH TO READ AND EDIT.
+       The comment sheet used 2-row boxes (~40px), so a 200-word remark scrolled
+       inside a slit and the character counts were invisible. Fields are now 130px,
+       resizable, auto-growing, and carry a live count against the 400-character
+       limit the report card prints. */
+    growField(btn){
+      const td = btn.closest('td'); const ta = td && td.querySelector('textarea');
+      if (!ta) return;
+      const big = ta.style.minHeight !== '340px';
+      ta.style.minHeight = big ? '340px' : '130px';
+      btn.textContent = big ? '⤡ Shrink' : '⤢ Enlarge';
+    },
+    _wireCommentCounters(){
+      document.querySelectorAll('.cm-teacher, .cm-principal').forEach(ta => {
+        const wrap = ta.closest('td'); if (!wrap) return;
+        const out = wrap.querySelector('.cm-count'); if (!out) return;
+        const paint = () => {
+          const n = ta.value.length; out.textContent = n + '/400';
+          out.style.color = n > 400 ? '#b91c1c' : (n > 340 ? '#b45309' : '#64748b');
+        };
+        ta.addEventListener('input', paint); paint();
+      });
+    },
+
     suggest(id){
       const cell=document.querySelector('[data-cm-suggestion][data-id="'+id+'"]');
       const row=document.querySelector('[data-cm-student="'+id+'"]');
@@ -1802,13 +1889,153 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       },0);
       return '<div id="'+box+'"><span class="pulse">Checking every mark against its maximum…</span></div>';
     },
-    async openScoreAudit(){
-      if(this._familyMode){toast('Score audit is staff-only.','warning');return;}if(!window.sb){toast('Database not configured','warning');return;}const c=this.ctx&&this.ctx.class?this.ctx:this.ctxVals();if(!c.class||!c.term||!c.session){toast('Choose class, term and session, then Load / Build first.','warning');return;}
-      const cr=await window.sb.from('assessment_columns').select('id,name,max_mark').eq('class',c.class).eq('term',c.term).eq('session',c.session);const cols=cr.data||[],map=Object.fromEntries(cols.map(x=>[x.id,x]));if(!cols.length){toast('No assessment columns for this context.','info');return;}let q=window.sb.from('report_scores').select('*').in('column_id',cols.map(x=>x.id)).eq('class',c.class).eq('term',c.term).eq('session',c.session).order('student_name');if(c.subject)q=q.eq('subject',c.subject);const rr=await q;if(rr.error){toast(rr.error.message,'danger');return;}this._auditRows=rr.data||[];
-      const rows=this._auditRows.map(r=>'<tr><td><input type="checkbox" class="rc-audit-row" value="'+esc(r.id)+'" data-zero="'+(Number(r.score)===0?'1':'0')+'"></td><td>'+esc(r.student_name||'')+'<br><small>'+esc(r.student_id_ref||'')+'</small></td><td>'+esc(r.subject||'')+'</td><td>'+esc((map[r.column_id]||{}).name||r.column_id)+'</td><td><b>'+Number(r.score||0)+'</b> / '+Number((map[r.column_id]||{}).max_mark||0)+'</td><td>'+esc(r.source||'manual')+'</td><td>'+esc(String(r.updated_at||r.created_at||'').slice(0,16).replace('T',' '))+'</td></tr>').join('');
-      openModal('🔎 Official Score Audit — '+esc(c.class)+' · '+esc(c.term)+' · '+esc(c.session),this._markIntegrityHtml(c)+'<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#92400e"><b>Nothing is deleted automatically.</b> Review source, subject and column. Select only records that were created unintentionally. A genuine entered score of zero must be kept.</div><div style="display:flex;gap:8px;margin-bottom:8px"><button class="btn btn-sm btn-outline" onclick="document.querySelectorAll(\'.rc-audit-row[data-zero=1]\').forEach(x=>x.checked=true)">Select zero rows for review</button><button class="btn btn-sm btn-outline" onclick="document.querySelectorAll(\'.rc-audit-row\').forEach(x=>x.checked=false)">Clear selection</button></div><div class="table-wrap"><table><thead><tr><th>Clear</th><th>Student</th><th>Subject</th><th>Column</th><th>Score</th><th>Source</th><th>Updated</th></tr></thead><tbody>'+(rows||'<tr><td colspan="7">No official scores in this context.</td></tr>')+'</tbody></table></div>','<button class="btn btn-outline" onclick="closeModal()">Close</button><button class="btn btn-danger" onclick="RC.clearAuditedScores()">Delete selected score records</button>');
+    /* V12.94 (item 2) — BULK SELECTION IN THE SCORE AUDIT.
+       The audit could only be used one row at a time: 400 learners × 6 columns meant
+       2,400 clicks to clear a duplicated push. It now behaves like an enterprise grid:
+       filter, search, select page / all / range (shift-click), a live count of what is
+       about to be deleted, and two guarded bulk actions. Nothing is ever deleted
+       without saying how many rows and which filter produced them. */
+    _auditFiltered(){
+      const f = this._auditF || (this._auditF = { subject:'', column:'', source:'', q:'', flags:'' });
+      const rows = this._auditRows || [];
+      const map = this._auditCols || {};
+      return rows.filter(r => {
+        if (f.subject && f.subject !== '__all__' && String(r.subject||'') !== f.subject) return false;
+        if (f.column && String(r.column_id) !== f.column) return false;
+        if (f.source && String(r.source||'manual') !== f.source) return false;
+        if (f.q) {
+          const hay = (String(r.student_name||'') + ' ' + String(r.student_id_ref||'') + ' ' + String(r.subject||'')).toLowerCase();
+          if (!hay.includes(f.q.toLowerCase())) return false;
+        }
+        if (f.flags === 'zero' && Number(r.score) !== 0) return false;
+        if (f.flags === 'blank-subject' && String(r.subject||'').trim() !== '') return false;
+        if (f.flags === 'over' && !(Number(r.score) > Number((map[r.column_id]||{}).max_mark || 0))) return false;
+        if (f.flags === 'shared' && !(String(r.subject||'').trim() === '' || String(r.subject||'').trim() === '*')) return false;
+        return true;
+      });
     },
-    async clearAuditedScores(){const ids=[...document.querySelectorAll('.rc-audit-row:checked')].map(x=>x.value);if(!ids.length){toast('Select at least one row.','warning');return;}if(!confirm('Permanently delete '+ids.length+' selected official score record(s)? Genuine zero scores should not be deleted.'))return;const {error}=await window.sb.from('report_scores').delete().in('id',ids);if(error){toast('Delete failed: '+error.message,'danger');return;}closeModal();toast('Deleted '+ids.length+' selected score record(s). Blank report cells will now print as —.','success',8000);this.load();},
+
+    _auditRender(){
+      const c = this._auditCtx, map = this._auditCols || {}, f = this._auditF || {};
+      const rows = this._auditFiltered();
+      const subjects = [...new Set((this._auditRows||[]).map(r => String(r.subject||'(whole class)')))]
+        .sort((a,b)=>a.localeCompare(b));
+      const sources = [...new Set((this._auditRows||[]).map(r => String(r.source||'manual')))].sort();
+      const opt = (v,label,cur) => '<option value="'+esc(v)+'"'+(String(cur)===String(v)?' selected':'')+'>'+esc(label)+'</option>';
+      const filters = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:10px">'
+        + '<label style="font-size:.78rem;color:#475569">Subject<br><select class="form-input" id="rc-audit-subj" style="min-width:150px">'+opt('','Any subject',f.subject)+subjects.map(x=>opt(x,x,f.subject)).join('')+'</select></label>'
+        + '<label style="font-size:.78rem;color:#475569">Column<br><select class="form-input" id="rc-audit-col" style="min-width:150px">'+opt('','Any column',f.column)+Object.entries(map).map(([id,cc])=>opt(id,cc.name,f.column)).join('')+'</select></label>'
+        + '<label style="font-size:.78rem;color:#475569">Source<br><select class="form-input" id="rc-audit-src" style="min-width:130px">'+opt('','Any source',f.source)+sources.map(x=>opt(x,x,f.source)).join('')+'</select></label>'
+        + '<label style="font-size:.78rem;color:#475569">Show only<br><select class="form-input" id="rc-audit-flags" style="min-width:190px">'
+        + opt('','Everything',f.flags)+opt('zero','Zero scores',f.flags)+opt('shared','Whole-class marks',f.flags)+opt('blank-subject','Marks with no subject',f.flags)+opt('over','Above the column maximum',f.flags)+'</select></label>'
+        + '<label style="font-size:.78rem;color:#475569">Search<br><input class="form-input" id="rc-audit-q" placeholder="name, admission no" value="'+esc(f.q||'')+'" style="min-width:180px"></label>'
+        + '<button type="button" class="btn btn-sm btn-outline" id="rc-audit-reset">↺ Reset</button></div>';
+      const table = '<div class="table-wrap" style="max-height:52vh;overflow:auto"><table><thead style="position:sticky;top:0;background:#f8fafc;z-index:2"><tr>'
+        + '<th style="width:36px"><input type="checkbox" id="rc-audit-all" title="Select every row in this filtered list"></th>'
+        + '<th>Student</th><th>Subject</th><th>Column</th><th>Score</th><th>Source</th><th>Updated</th></tr></thead><tbody>'
+        + (rows.length ? rows.map(r => {
+            const cm = map[r.column_id] || {};
+            const over = Number(r.score) > Number(cm.max_mark||0);
+            const shared = String(r.subject||'').trim()==='' || String(r.subject||'').trim()==='*';
+            return '<tr data-aid="'+esc(r.id)+'"><td><input type="checkbox" class="rc-audit-row" value="'+esc(r.id)+'"></td>'
+              + '<td>'+esc(r.student_name||'')+'<br><small>'+esc(r.student_id_ref||'')+'</small></td>'
+              + '<td>'+esc(r.subject||'')+(shared?' <span class="badge" style="background:#fef3c7;color:#92400e">whole class</span>':'')+'</td>'
+              + '<td>'+esc(cm.name||r.column_id)+'</td>'
+              + '<td><b style="color:'+(over?'#b91c1c':'inherit')+'">'+Number(r.score||0)+'</b> / '+Number(cm.max_mark||0)+(over?' <span class="badge" style="background:#fee2e2;color:#991b1b">above max</span>':'')+'</td>'
+              + '<td>'+esc(r.source||'manual')+'</td>'
+              + '<td>'+esc(String(r.updated_at||r.created_at||'').slice(0,16).replace('T',' '))+'</td></tr>';
+          }).join('') : '<tr><td colspan="7">No official scores match this filter.</td></tr>')
+        + '</tbody></table></div>';
+      const summary = '<div id="rc-audit-summary" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:8px 0;font-size:.85rem">'
+        + '<span><b id="rc-audit-count">0</b> selected</span>'
+        + '<span style="color:#64748b">'+rows.length+' of '+(this._auditRows||[]).length+' rows shown</span>'
+        + '<button type="button" class="btn btn-sm btn-outline" id="rc-audit-selall">Select these '+rows.length+'</button>'
+        + '<button type="button" class="btn btn-sm btn-outline" id="rc-audit-selnone">Clear selection</button>'
+        + '<button type="button" class="btn btn-sm btn-outline" id="rc-audit-selinv">Invert</button></div>';
+      const body = this._markIntegrityHtml(c)
+        + '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#92400e"><b>Nothing is deleted automatically.</b> A genuine entered zero is still a mark — keep it. Rows marked <b>whole class</b> are shared by every subject; deleting one removes the figure from all of them.</div>'
+        + filters + summary + table;
+      const buttons = '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        + '<button class="btn btn-danger" id="rc-audit-del-sel" onclick="RC.clearAuditedScores()">Delete selected</button>'
+        + '<button class="btn btn-danger" id="rc-audit-del-filtered" onclick="RC.clearAuditedFiltered()">Delete ALL '+rows.length+' filtered</button>';
+      openModal('🔎 Official Score Audit — '+esc(c.class)+' · '+esc(c.term)+' · '+esc(c.session), body, buttons);
+      this._auditWire();
+    },
+
+    _auditWire(){
+      const cnt = () => {
+        const n = document.querySelectorAll('.rc-audit-row:checked').length;
+        const el = document.getElementById('rc-audit-count'); if (el) el.textContent = n;
+        const b = document.getElementById('rc-audit-del-sel'); if (b) { b.disabled = !n; b.textContent = n ? ('Delete '+n+' selected') : 'Delete selected'; }
+      };
+      const all = document.getElementById('rc-audit-all');
+      if (all) all.addEventListener('change', () => { document.querySelectorAll('.rc-audit-row').forEach(x => x.checked = all.checked); cnt(); });
+      let lastIdx = null;
+      document.querySelectorAll('.rc-audit-row').forEach((box, idx) => {
+        box.addEventListener('click', ev => {
+          if (ev.shiftKey && lastIdx != null) {
+            const boxes = [...document.querySelectorAll('.rc-audit-row')];
+            const [a,b] = [Math.min(lastIdx,idx), Math.max(lastIdx,idx)];
+            for (let i=a;i<=b;i++) boxes[i].checked = box.checked;
+          }
+          lastIdx = idx; cnt();
+        });
+      });
+      const selall = document.getElementById('rc-audit-selall');
+      if (selall) selall.addEventListener('click', () => { document.querySelectorAll('.rc-audit-row').forEach(x => x.checked = true); cnt(); });
+      const selnone = document.getElementById('rc-audit-selnone');
+      if (selnone) selnone.addEventListener('click', () => { document.querySelectorAll('.rc-audit-row').forEach(x => x.checked = false); cnt(); });
+      const selinv = document.getElementById('rc-audit-selinv');
+      if (selinv) selinv.addEventListener('click', () => { document.querySelectorAll('.rc-audit-row').forEach(x => x.checked = !x.checked); cnt(); });
+      const bind = (id, key, numeric) => { const el = document.getElementById(id); if (!el) return; el.addEventListener('change', () => { RC._auditF[key] = numeric ? Number(el.value) : el.value; RC._auditRender(); }); };
+      bind('rc-audit-subj','subject'); bind('rc-audit-col','column'); bind('rc-audit-src','source'); bind('rc-audit-flags','flags');
+      const q = document.getElementById('rc-audit-q');
+      if (q) { let t=null; q.addEventListener('input', () => { clearTimeout(t); t=setTimeout(() => { RC._auditF.q = q.value; const pos=q.selectionStart; RC._auditRender(); const nq=document.getElementById('rc-audit-q'); if(nq){nq.focus(); try{nq.setSelectionRange(pos,pos);}catch(_){}} }, 350); }); }
+      const rs = document.getElementById('rc-audit-reset');
+      if (rs) rs.addEventListener('click', () => { RC._auditF = { subject:'', column:'', source:'', q:'', flags:'' }; RC._auditRender(); });
+      cnt();
+    },
+
+    async openScoreAudit(){
+      if(this._familyMode){toast('Score audit is staff-only.','warning');return;}
+      if(!window.sb){toast('Database not configured','warning');return;}
+      const c=this.ctx&&this.ctx.class?this.ctx:this.ctxVals();
+      if(!c.class||!c.term||!c.session){toast('Choose class, term and session, then Load / Build first.','warning');return;}
+      const cr=await window.sb.from('assessment_columns').select('id,name,max_mark,subject').eq('class',c.class).eq('term',c.term).eq('session',c.session);
+      if(cr.error){toast(cr.error.message,'danger');return;}
+      const cols=cr.data||[];
+      if(!cols.length){toast('No assessment columns for this context.','info');return;}
+      const map=Object.fromEntries(cols.map(x=>[x.id,x]));
+      /* every subject's marks, not just the current one — that is the point of an audit */
+      const rr=await window.sb.from('report_scores').select('*').in('column_id',cols.map(x=>x.id))
+        .eq('class',c.class).eq('term',c.term).eq('session',c.session).order('student_name').limit(20000);
+      if(rr.error){toast(rr.error.message,'danger');return;}
+      this._auditRows=rr.data||[]; this._auditCols=map; this._auditCtx=c;
+      this._auditF={ subject:(c.subject||''), column:'', source:'', q:'', flags:'' };
+      this._auditRender();
+    },
+
+    async _auditDelete(ids, label){
+      if(!ids.length){toast('Select at least one row.','warning');return;}
+      if(!confirm('Permanently delete '+ids.length+' score record(s) — '+label+'?\\n\\nCareful: a genuine zero is still a mark, and a "whole class" row is shared by every subject. This cannot be undone.')) return;
+      let ok=0, fail=0, lastErr=null;
+      for(let i=0;i<ids.length;i+=200){
+        const chunk=ids.slice(i,i+200);
+        const {error}=await window.sb.from('report_scores').delete().in('id',chunk);
+        if(error){fail+=chunk.length;lastErr=error;}else{ok+=chunk.length;}
+      }
+      if(fail){toast('Deleted '+ok+', failed '+fail+'. '+(lastErr&&lastErr.message||''),'danger',9000);}
+      else{toast('Deleted '+ok+' score record(s). Those report cells now print as —.','success',8000);}
+      if(window.App&&App.logActivity)App.logActivity('delete-bulk','report_score',label);
+      closeModal(); this.load();
+    },
+
+    async clearAuditedFiltered(){
+      const rows=this._auditFiltered();
+      await this._auditDelete(rows.map(r=>r.id), 'every row matching the current filter');
+    },
+
+    async clearAuditedScores(){const ids=[...document.querySelectorAll('.rc-audit-row:checked')].map(x=>x.value);await this._auditDelete(ids,'the rows you ticked');},
 
     exportCSV() {
       const rows = [['Student', ...this.cols.map(c => c.name), 'Total', '%', 'Grade']];

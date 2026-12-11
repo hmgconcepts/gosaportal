@@ -8,7 +8,7 @@
 <meta name="description" content="God of Seed Academy — report_comments. Comprehensive school management platform.">
 <meta name="keywords" content="God of Seed Academy, school management, GoSA, HMG Concepts">
 <meta name="theme-color" content="#0506ae">
-<link rel="icon" type="image/png" href="assets/img/logo-512.jpg">
+<link rel="icon" type="image/png" href="assets/img/logo-512.png">
 <link rel="manifest" href="manifest.json">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -472,6 +472,72 @@ body{font-family:var(--font)!important}
         <button class="btn btn-outline" onclick="CRUD.importCSV('report_comments')" data-admin-only>⬆ Import CSV</button>
         
       </div>
+
+      <!-- V12.94 (item 4) — PREDEFINED COMMENTS, READY TO USE AND READY TO EDIT.
+           A new admin opens this page with an empty table and no idea what a good
+           comment looks like. The library below ships with 24 reviewed remarks,
+           grouped by the band they fit and by who signs them, so the school can
+           insert one, adapt it, or replace it with its own wording. It is stored
+           per browser (localStorage) so it works before any database column exists,
+           and it can be exported/imported as JSON to share between staff. -->
+      <div class="card" id="cm-lib-card" style="margin-bottom:16px;border:1px solid #c7d2fe;background:#f8faff">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+          <div>
+            <h3 style="margin:0 0 4px">📚 Predefined comment library</h3>
+            <p style="margin:0;color:#475569;font-size:.88rem;line-height:1.6">
+              Click a comment to copy it (and drop it straight into the open form). Everything here is a
+              <b>suggestion</b>: edit the wording to match the child before it goes on a report card.
+              Bands follow the school's grading — <b>A</b> 80+, <b>B</b> 70–79, <b>C</b> 60–69, <b>D</b> 50–59, <b>E</b> 40–49, <b>F</b> below 40.
+            </p>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-sm btn-outline" onclick="CM.lib.add()">＋ Add my own</button>
+            <button type="button" class="btn btn-sm btn-outline" onclick="CM.lib.exportJSON()">⬇ Export library</button>
+            <label class="btn btn-sm btn-outline" style="margin:0;cursor:pointer">⬆ Import library<input type="file" accept="application/json" style="display:none" onchange="CM.lib.importJSON(this)"></label>
+            <button type="button" class="btn btn-sm btn-outline" onclick="CM.lib.resetDefaults()">↺ Restore defaults</button>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:14px 0 10px">
+          <label style="font-size:.78rem;color:#475569">Signed by<br>
+            <select class="form-input" id="cm-lib-role" style="min-width:170px">
+              <option value="">Class teacher or principal</option>
+              <option value="teacher">Class teacher</option>
+              <option value="principal">Principal</option>
+            </select></label>
+          <label style="font-size:.78rem;color:#475569">Band<br>
+            <select class="form-input" id="cm-lib-band" style="min-width:150px">
+              <option value="">Any band</option>
+              <option value="A">A — excellent (80+)</option>
+              <option value="B">B — very good (70–79)</option>
+              <option value="C">C — good (60–69)</option>
+              <option value="D">D — fair (50–59)</option>
+              <option value="E">E — weak (40–49)</option>
+              <option value="F">F — poor (below 40)</option>
+              <option value="any">Works for any result</option>
+            </select></label>
+          <label style="font-size:.78rem;color:#475569">Search<br>
+            <input class="form-input" id="cm-lib-q" placeholder="e.g. reading, punctual, effort" style="min-width:220px"></label>
+        </div>
+
+        <div id="cm-lib-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px"></div>
+        <p id="cm-lib-empty" style="display:none;color:#64748b;font-size:.86rem">No comment matches this filter.</p>
+
+        <details style="margin-top:14px">
+          <summary style="cursor:pointer;font-weight:700;color:#3730a3">How to use this page — a five-minute guide for a new admin</summary>
+          <ol style="margin:10px 0 0 20px;color:#334155;line-height:1.85;font-size:.9rem">
+            <li><b>The table below is the real record.</b> Every row is one learner's sheet for one term: the class teacher's comment, the principal's comment and the next-term reopening date. Whatever is saved here prints on the report card — nothing else writes those three fields.</li>
+            <li><b>Use the library first, edit second.</b> Click a comment that matches the child's band, paste it into the form, then change at least one specific detail (a subject, a habit, a next step). A comment that could belong to any child is worth nothing to a parent.</li>
+            <li><b>Keep it inside 400 characters.</b> The printed card allows four lines for each comment; longer text is truncated at print time, not at save time — so you would lose the ending without being told.</li>
+            <li><b>Class teacher vs principal.</b> The class teacher writes about learning and conduct this term. The principal writes a short school-level remark — one sentence is normal, and it should not repeat the teacher's words.</li>
+            <li><b>Bulk entry.</b> Open <b>Report Cards → 💬 Class comments (whole class)</b> to see every learner in a class on one screen; that screen and this page write the same record, so a comment typed in either place appears on the card.</li>
+            <li><b>Next-term date.</b> Set it once for the class, then copy it down: a wrong reopening date is the single most common parent complaint about report cards.</li>
+            <li><b>Nothing here is compulsory.</b> A blank comment prints as a blank line — never as an invented remark.</li>
+          </ol>
+        </details>
+      </div>
+
+      <script src="assets/js/comment-library.js"></script>
       
       
       
