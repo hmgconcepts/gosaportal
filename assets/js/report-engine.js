@@ -123,14 +123,27 @@ const ReportEngine = {
       if(!cols.length)return {rows:[],configured:false,columns:[]};const ids=cols.map(c=>c.id);
       /* report_scores: filter by column only, then match the period/section in
          JavaScript — the same tolerance, for the same reason. */
-      let sq=db.from('report_scores').select('*').in('column_id',ids).limit(10000);
-      if(ctx.subject)sq=sq.eq('subject',ctx.subject);
+      /* V12.94 (round 40) — DO NOT ASK THE DATABASE FOR AN EXACT SUBJECT.
+         `.eq('subject', ctx.subject)` is byte equality. A mark pushed by the CBT
+         pipe, the attendance pipe or an assignment carries the subject as THAT
+         push spelled it ("SENIOR MATHEMATICS", "Senior Mathematics ", the exam's
+         own label), so the card asked for nothing and printed nothing while the
+         push reported success. Every row for these columns is fetched and the
+         subject is matched with the one tolerant comparison the product uses. */
+      const sq=db.from('report_scores').select('*').in('column_id',ids).limit(20000);
       const sr=await sq; if(sr.error)return {rows:[],configured:true,columns:cols,error:sr.error};
+      const subjOK=(a,b)=>!ctx.subject?true:(!String(b||'').trim()?true:sameTxt(a,b));
       /* a score row whose period disagrees with the column it belongs to is a
          stale row from a previous term; it must never print this term. */
       const scoped=(sr.data||[]).filter(r=>{
         if(!String(r.term||'').trim()&&!String(r.session||'').trim())return true; /* column-scoped row */
-        return sameTxt(r.term,ctx.term)&&sameTxt(r.session,ctx.session);
+        if(!(sameTxt(r.term,ctx.term)&&sameTxt(r.session,ctx.session)))return false;
+        /* the subject is matched here, not in SQL: a '*' column is for every
+           subject, so its marks are kept whatever label they carry */
+        if(!ctx.subject)return true;
+        if(subjOK(r.subject,ctx.subject))return true;
+        const col=cols.find(c=>String(c.id)===String(r.column_id));
+        return !!(col && String(col.subject||'').trim()==='*');
       });
       const allowed=scoped.filter(r=>(!ctx.student||this._studentMatch(r,ctx.student))&&this.allowRowForScope(r,scope));
       const groups=new Map();
@@ -143,8 +156,19 @@ const ReportEngine = {
       const assembled=[...groups.values()].map(g=>{
         // Prefer the modern global template; otherwise use this subject's legacy columns.
         const globals=cols.filter(c=>c.subject==='*' && (!c.class||c.class===g.class));
-        const specific=cols.filter(c=>String(c.subject||'')===String(g.subject||''));
-        const applicable=(globals.length?globals:specific).filter(c=>g.scores.has(String(c.id)) || globals.length);
+        const specific=cols.filter(c=>sameTxt(c.subject,g.subject));
+        /* V12.94 — BOTH SETS, or the card lies.
+           `globals.length ? globals : specific` meant that as soon as the school
+           had a template (the normal install) every subject-specific column was
+           discarded: the CBT column a teacher's own push had just created, the
+           per-subject Attendance column, the Assignment column written for one
+           subject. The marks were in report_scores, the push was truthful, and
+           the printed card showed a dash. The subject's own columns come first;
+           a school-wide column is added only when the subject does not already
+           have a column with that heading. */
+        const normHead=x=>String(x||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
+        const extraGlobals=globals.filter(gc=>!specific.some(sc2=>normHead(sc2.name)===normHead(gc.name)));
+        const applicable=specific.concat(extraGlobals);
         const out={student_id:g.student_id,student_id_ref:g.student_id_ref,student_name:g.student_name,class:g.class,subject:g.subject,term:g.term,session:g.session,project:null,ca1:null,ca2:null,cbt:null,paper:null,total:0,max:0,_assessmentMax:{project:0,ca1:0,ca2:0,cbt:0,paper:0},_assessmentValues:{},_assessmentPresent:{project:false,ca1:false,ca2:false,cbt:false,paper:false},_assessmentCells:[]};
         const used=new Set();
         applicable.forEach((c,index)=>{
