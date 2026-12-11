@@ -1,23 +1,23 @@
 {
  "_meta": {
-  "built_bytes": 999453,
-  "built_from_bytes": 1585987,
+  "built_bytes": 999294,
+  "built_from_bytes": 1594989,
   "removed": {
    "banner-rule": 435,
    "banner-trimmed": 116,
    "blank-squeezed": 1,
-   "block-comment-bytes": 16826,
+   "block-comment-bytes": 17065,
    "body-comment-bytes": 1300,
    "comment-fitted": 277,
    "covered-grant": 34,
    "covered-revoke": 17,
-   "deindented": 32974,
+   "deindented": 33375,
    "duplicate-enable-rls": 28,
    "duplicate-grant": 10,
    "duplicate-install-marker": 28,
    "inline-prose-shortened": 152,
    "notify-moved-last": 1,
-   "outer-comment-bytes": 10478,
+   "outer-comment-bytes": 10409,
    "progress-select": 166,
    "redundant-add-column": 153,
    "redundant-drop-index": 15,
@@ -728,6 +728,12 @@
   "sc_assignment_totals": [
    "p_class text, p_subject text, p_term text default null, p_session text default null"
   ],
+  "sc_attendance_mark_days": [
+   "p_class text, p_days date[], p_status text default 'present', p_learner uuid default null"
+  ],
+  "sc_attendance_missing_days": [
+   "p_class text, p_term text, p_session text"
+  ],
   "sc_auto_link_on_profile": [
    ""
   ],
@@ -1205,6 +1211,9 @@
   "sc_push_punctuality_to_results": [
    "p_term text, p_session text, p_column text default 'ca2', p_class text default '', p_start date default null, p_end date default null, p_subject text default 'PUNCTUALITY'"
   ],
+  "sc_push_status": [
+   "p_class text, p_term text, p_session text"
+  ],
   "sc_recompute_fee_rows": [
    "p_student uuid, p_term text default '', p_session text default ''"
   ],
@@ -1243,6 +1252,9 @@
   ],
   "sc_report_policy_save": [
    "p_kind text, p_term text, p_session text, p_show_position boolean default true, p_show_grade boolean default true, p_show_subject_position boolean default true, p_show_remarks boolean default true, p_position_label text default 'Position in class', p_notes text default ''"
+  ],
+  "sc_report_publish": [
+   "p_class text, p_term text, p_session text, p_rank boolean default true"
   ],
   "sc_report_recolumn": [
    "p_exam_id uuid, p_new_column text, p_dry_run boolean default false"
