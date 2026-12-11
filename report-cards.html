@@ -500,7 +500,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           <div class="form-group"><label>Term</label><select class="form-select" id="rc-term"><option value="">— select term —</option></select></div>
           <div class="form-group"><label>Session</label><select class="form-select" id="rc-session"><option value="">— select session —</option></select></div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><span id="score-grid"></span><button class="btn btn-primary" onclick="RC.load()">Load / Build</button><button class="btn btn-outline" onclick="ReportEngine.openBulkCBTExportModal()">🚀 Bulk Push CBT Scores</button><button class="btn btn-outline" onclick="RC.openScoreAudit()">🔎 Audit / Clear Unwanted Scores</button><button class="btn btn-outline" style="color:#b45309;border-color:#f59e0b" onclick="RC.sweepGhosts()" data-admin-only title="Remove leftover report sheets from deleted columns/students">🧹 Sweep Ghost Report Sheets</button><button class="btn btn-outline" style="color:#7c3aed;border-color:#c4b5fd" onclick="RC.repairRanking()" data-admin-only title="Re-measure every terminal report against the class's full expected subject load and re-rank fairly. Use this on any class generated before V12.64, where a student who sat fewer subjects could be placed above one who sat them all.">🏅 Repair percentages &amp; positions</button><button class="btn btn-outline" onclick="RC.openMetrics()">📏 Height / Weight / Health Metrics</button><button class="btn btn-outline" style="color:#0369a1;border-color:#7dd3fc" onclick="RC.fieldAudit()" data-staff-only title="List, per learner, every field the report card will print — and which ones are still empty">🔎 Report card field audit</button><button class="btn btn-outline" onclick="RC.openComments()">💬 Class comments (whole class)</button></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><span id="score-grid"></span><button class="btn btn-primary" onclick="RC.load()">Load / Build</button><button class="btn btn-outline" onclick="ReportEngine.openBulkCBTExportModal()">🚀 Bulk Push CBT Scores</button><button class="btn btn-outline" onclick="RC.openScoreAudit()">🔎 Audit / Clear Unwanted Scores</button><button class="btn btn-outline" style="color:#b45309;border-color:#f59e0b" onclick="RC.sweepGhosts()" data-admin-only title="Remove leftover report sheets from deleted columns/students">🧹 Sweep Ghost Report Sheets</button><button class="btn btn-outline" style="color:#7c3aed;border-color:#c4b5fd" onclick="RC.repairRanking()" data-admin-only title="Re-measure every terminal report against the class's full expected subject load and re-rank fairly. Use this on any class generated before V12.64, where a student who sat fewer subjects could be placed above one who sat them all.">🏅 Repair percentages &amp; positions</button><button class="btn btn-outline" style="color:#0f766e;border-color:#5eead4" onclick="RC.pushStatus()" data-staff-only title="Which column every subject actually uses, how many marks are in it, and whether the published sheet is behind them">🧭 Where the marks are</button><button class="btn btn-outline" onclick="RC.openMetrics()">📏 Height / Weight / Health Metrics</button><button class="btn btn-outline" style="color:#0369a1;border-color:#7dd3fc" onclick="RC.fieldAudit()" data-staff-only title="List, per learner, every field the report card will print — and which ones are still empty">🔎 Report card field audit</button><button class="btn btn-outline" onclick="RC.openComments()">💬 Class comments (whole class)</button></div>
       </div>
 
       <!-- V12.66: the school decides what a report prints -->
@@ -987,6 +987,44 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       };
     },
 
+  /* V12.92 (items 2/7) — "WHERE ARE THE MARKS?" answered in one place.
+     After a push the operator had no way to see which destination column a
+     subject actually used, how many learners are in it, or whether the published
+     sheet had caught up with the ledger. sc_push_status answers that per column,
+     from the database, and this prints it. */
+  async pushStatus(){
+    if(!window.sb){toast('Database not configured','warning');return;}
+    const c=this.ctx&&this.ctx.class?this.ctx:this.ctxVals();
+    if(!c.class||!c.term||!c.session){toast('Choose class, term and session, then Load / Build.','warning');return;}
+    let d=null;
+    try{
+      const r=await sb.rpc('sc_push_status',{p_class:c.class,p_term:c.term,p_session:c.session});
+      if(r&&r.error)throw new Error(r.error.message);
+      d=r&&r.data;
+    }catch(e){
+      openModal('🧭 Where the marks are','<div class="notice notice-error"><b>The status could not be read.</b><br>'+ReportEngine.esc(String(e.message||e))+'</div>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');return;
+    }
+    if(!d||d.ok===false){
+      openModal('🧭 Where the marks are','<div class="notice notice-error"><b>'+ReportEngine.esc((d&&d.error)||'Not available on this build.')+'</b></div>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');return;
+    }
+    const cols=d.columns||[];
+    const table='<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Subject</th><th>Column</th><th>Max</th><th>Marks in it</th><th>Last source</th><th>Last pushed</th></tr></thead><tbody>'
+      + (cols.length?cols.map(x=>'<tr><td><b>'+ReportEngine.esc(x.subject||'')+'</b></td><td>'+ReportEngine.esc(x.name||'')
+        +'</td><td>'+Number(x.max_mark||0)+'</td><td><b>'+Number(x.marked||0)+'</b></td><td style="font-size:.8rem">'
+        +ReportEngine.esc(String(x.last_source||'—').replace(/^cbt:/,'CBT '))+'</td><td style="font-size:.8rem">'
+        +(x.last_push?new Date(x.last_push).toLocaleString():'—')+'</td></tr>').join('')
+        :'<tr><td colspan="6">No assessment column exists for this class and period yet.</td></tr>')
+      + '</tbody></table></div>';
+    const head='<div class="notice" style="background:'+(d.sheet_stale?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'"><b>'
+      +ReportEngine.esc(d.verdict||'')+'</b><br>'+Number(d.mark_rows||0)+' mark row(s) · '+Number(d.sheets_published||0)
+      +' published sheet(s) · '+'last mark '+(d.last_mark?new Date(d.last_mark).toLocaleString():'—')
+      +' · last sheet '+(d.last_sheet?new Date(d.last_sheet).toLocaleString():'—')+'</div>';
+    openModal('🧭 Where the marks are · '+ReportEngine.esc(c.class), head+table,
+      '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+      +(d.sheet_stale?'<button class="btn btn-primary" onclick="closeModal();RC.load()">🔁 Rebuild the sheet now</button>':''));
+  },
     /* V12.64 — one-click repair for terminal reports. Mirrors the midterm
        button and calls the same engine, so both create identical numbers. */
     async repairRanking(){

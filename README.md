@@ -131,3 +131,81 @@ navigation and registered-value dropdowns. Back up and run only the full updated
 V5.8 fixes deleted-record resurrection, makes PostgreSQL authoritative for saved
 admission/staff ID formats, and adds external-link-only database/storage efficiency
 controls. Run only the full updated complete schema, deploy all files and hard-refresh.
+
+## School Connect V12.92 — the push proves itself
+
+V12.92 fixes the push pipeline root-and-branch, at the schema, the pages and both
+client deployments. Every symptom was reproduced against the shipped schema first
+(`tools/verification/t87-push-reaches-the-card.mjs`, 15 checks, all passing).
+
+1. **"Bulk push not committed — this is a prep (rehearsal) assessment."** The
+   guard read the *destination column's* label, which a rehearsal stamped once and
+   kept for the whole term; every later mark written into that column was refused,
+   including a real exam's. The guard now reads the *source of the mark*, and a
+   leftover rehearsal label is healed in place.
+2. **"Success" is now a read-back.** Every writer selects its own rows back inside
+   the same transaction and returns `verified` beside `saved`; when they disagree
+   it says so instead of claiming success.
+3. **The report card's published sheet is built by the push.** `sc_report_publish`
+   generates one sheet row per learner from the ledger, repairs it and re-ranks it —
+   called by the server *inside* the write. The old path called
+   `sc_reports_recompute`, which only repairs sheets that already exist (so nothing
+   was ever created) and whose failures the browser swallowed.
+4. **An assignment push can now replace a mark.** `sc_save_report_score` matched
+   the period literally (`First Term` ≠ `first term`), missed the row, hit the
+   unique index and left the old mark in place. It matches normalised now, replaces
+   push-with-push, protects marks typed by hand, and returns every replaced cell
+   with its old and new value.
+5. **A rehearsal in a batch no longer loses the real papers** — it is set aside and
+   named; only an all-rehearsal selection is refused.
+6. **Days with no register** are listed by the new *🗓️ Days with no register*
+   button on Attendance (`sc_attendance_missing_days`) and can be marked one by one
+   or all at once (`sc_attendance_mark_days`).
+7. **🧭 Where the marks are** on Report Cards shows, per subject, which column is
+   used, how many marks it holds, when it was last pushed, and whether the
+   published sheet is behind the ledger (`sc_push_status`), with a one-press
+   rebuild.
+
+The Supabase cap (1,000,000 B) was at 999,988; the 132 release markers are now one
+statement (same rows), which returned 7.4 KB, and changed functions are replaced
+in place rather than appended. Four unreferenced pages were also removed from both
+client repositories. Back up, run only the full `database/complete-schema.sql`,
+deploy every file, hard-refresh. See `RELEASE-v12.92.md`.
+
+## School Connect V12.91 — the report card shows what the school recorded
+
+V12.91 closes six long-standing report-card faults in one pass, at the schema, the
+pages and both client deployments:
+
+1. **The student photo on the report card is the ID-card photo.** Both documents
+   now resolve the image through the same `Super.idcard.driveDirect()` →
+   `driveAlt()` → initial-avatar chain, so a Google Drive share link prints a face
+   instead of a broken-image glyph.
+2. **Every administrator can give a signature.** The profile card was gated on the
+   roles `staff`/`teacher`; it is now shown to anyone who teaches *and* to every
+   administrative role `App.isAdminRole()` recognises. `sc_signature_save` was
+   never role-gated — only the UI was.
+3. **Height / weight / health metrics persist and print.** New
+   `sc_metrics_save(jsonb)` / `sc_metrics_list` / `sc_metrics_history` and
+   `sc_period_norm()`: one row per learner per period whatever the term is called,
+   a staff-wide write policy instead of a teacher-only one, and **no single-unit
+   limit** — cm/m/mm/in/ft/ft+in and kg/g/lb/st are all accepted, stored with the
+   typed figure, converted for BMI, and printed both ways. The screen reads the
+   row back after saving and shows what is stored.
+4. **The whole report card is audited.** `sc_report_field_audit(class, term,
+   session)` plus `Report Cards → 🔎 Report card field audit` list every field that
+   would print a dash, worst learner first, each with the page that fills it.
+5. **CBT marks land in their own subject column.** `sc_cbt_push_columns_v3` writes
+   one mark per subject, splits `subject_scores`, falls back to the paper's own
+   declared sections for a multi-subject paper with no breakdown, de-duplicates
+   per learner + subject, and merges term-correctly. Every older entry point
+   delegates to it; a rehearsal or an off-report purpose still refuses.
+6. **Every file, every repo.** Root pages and `assets/templates/pages/` are
+   byte-identical, both client repos are re-synchronised, the service worker cache
+   is `sc-builder-v12.91-20261108-1`, and `database/complete-schema.sql` is
+   999,989 bytes — inside the 1,000,000-byte SQL Editor cap, with the shipped copy
+   commentary-free and object-identical to the raw cumulative schema.
+
+Run the full `database/complete-schema.sql`, deploy every file and hard-refresh.
+The detail, the root-cause of each fault and the proof are in
+`RELEASE-v12.91.md`.
