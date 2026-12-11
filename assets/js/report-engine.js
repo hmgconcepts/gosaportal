@@ -917,7 +917,13 @@ const ReportEngine = {
     const out = { stale: marks > sheet + 1000 && marks > 0, marks, sheet, rebuilt: false, error: '' };
     if (out.stale) {
       try {
-        const r = await db.rpc('sc_reports_recompute', { p_class: ctx.class, p_term: ctx.term, p_session: ctx.session, p_dry_run: false });
+        /* V12.92 - the stale sheet must be GENERATED, not merely repaired: a class
+           whose first push never created a sheet row had nothing to repair, so the
+           page kept opening on the previous term's figures. */
+        let r = await db.rpc('sc_report_publish', { p_class: ctx.class, p_term: ctx.term, p_session: ctx.session, p_rank: true });
+        if (r && (r.error || !r.data || r.data.ok === false)) {
+          r = await db.rpc('sc_reports_recompute', { p_class: ctx.class, p_term: ctx.term, p_session: ctx.session, p_dry_run: false });
+        }
         if (r && r.error) out.error = r.error.message || String(r.error);
         else if (r && r.data && r.data.ok === false) out.error = r.data.error || 'recompute refused';
         else {
@@ -1599,7 +1605,17 @@ const ReportEngine = {
       await this.loadCBTPurposeRegistry();
       const exams=this._bulkCBT.exams||[];
       const bad=ids.map(id=>exams.find(e=>String(e.id)===String(id))).filter(e=>e&&!this.cbtPurposeReportEligible(e.assessment_type));
-      if(bad.length){
+      window.__scSkippedPrep=null;
+      const pickedAll=ids.slice();
+      /* V12.92 — a rehearsal in the selection used to stop the WHOLE batch, so a
+         tutor who ticked one practice paper lost the real papers with it. The
+         rehearsals are now set aside, named, and the rest is pushed; only a
+         selection made up entirely of rehearsals is refused. */
+      if(bad.length&&bad.length<ids.length){
+        window.__scSkippedPrep=bad.map(e=>(e.code||'')+(e.title?' · '+e.title:''));
+        for(let i=ids.length-1;i>=0;i--){if(bad.some(e=>String(e.id)===String(ids[i])))ids.splice(i,1);}
+      }
+      if(bad.length&&bad.length>=pickedAll.length){
         openModal('🧪 A rehearsal cannot enter a report card',
           '<div class="notice" style="background:#eef2ff;border-color:#c7d2fe;color:#3730a3"><b>'+bad.length+' selected exam(s) are prep / rehearsal papers.</b>'
           +'<div style="margin:6px 0">'+bad.map(e=>'<code>'+this.esc((e.code||'')+' · '+(e.title||''))+'</code>').join('<br>')+'</div>'
@@ -1652,6 +1668,7 @@ const ReportEngine = {
             extra:'<div class="notice" style="margin:6px 0"><b>Batch committed:</b> '+Number(out.saved||0)+' score row(s) from '+Number(out.exam_count||ids.length)+' exam(s) · '
               +Number(out.created_columns||0)+' column(s) created · '+Number(out.skipped_unverified||0)+' unverified and '+Number(out.skipped_manual||0)+' unmarked were skipped'
               +(out.skipped_prep?' · '+Number(out.skipped_prep)+' rehearsal(s) kept off the card':'')
+              +((window.__scSkippedPrep||[]).length?' · set aside as rehearsal: '+this.esc(window.__scSkippedPrep.join(', ')):'')
               +(out.healed_columns?' · '+Number(out.healed_columns)+' destination column(s) repaired (a rehearsal label removed — no mark touched)':'')+'.</div>'
               +'<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>The published report sheets for this class and period are being rebuilt</b> so the report card prints these marks immediately — no Build press needed.</div>'
               +'<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Read back from the database:</b> the report card selects these exact rows for this term and session. Open it and the marks are there.</div>',

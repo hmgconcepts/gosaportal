@@ -133,6 +133,11 @@
              so, the number is meaningless and the honest count is our own. */
           saved = Math.min(Number(r.data.saved || rows.length), rows.length);
           blocked = Number(r.data.blocked || 0);
+          /* V12.92 - the server tells us WHICH marks it replaced, old value beside
+             new, and whether it managed to republish the sheet itself. Both used to
+             be thrown away, so the page could only guess. */
+          out.replaced = Array.isArray(r.data.replaced) ? r.data.replaced : [];
+          out.serverSheets = Array.isArray(r.data.sheets) ? r.data.sheets : [];
         } else {
           serverError = (r && r.data && r.data.error) || (r && r.error && r.error.message) || 'RPC refused';
         }
@@ -204,7 +209,15 @@
     const rows = shownRows.slice(0, 60).map(r => '<tr><td>' + esc(r.student_name || r.name || '')
       + '</td><td>' + esc(r.student_id_ref || r.ref || '—') + '</td><td>' + esc(r.subject || '') + '</td><td><b>'
       + esc(r.score != null ? r.score : '') + '</b></td><td style="color:#166534">' + (missing.some(m => m.student_name === r.student_name) ? '⚠ not found' : '✓ on the sheet') + '</td></tr>').join('');
+    const rep = Array.isArray(o.replaced) ? o.replaced : [];
+    const repBlock = rep.length
+      ? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f;margin:6px 0"><b>'
+        + rep.length + ' existing mark(s) were REPLACED by this push.</b> Old value → new value: '
+        + esc(rep.slice(0, 8).map(x => (x.student_name || '') + ' ' + (x.subject || '') + ' ' + x.old_score + '→' + x.new_score).join('; '))
+        + (rep.length > 8 ? ' …' : '') + '</div>'
+      : '';
     const body = head
+      + repBlock
       + (o.extra || '')
       + (rows ? '<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Student</th><th>Admission</th><th>Subject</th><th>Score</th><th>Read-back</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '')
       + (missing.length ? '<div class="notice notice-error" style="margin-top:8px"><b>Why a row may be missing:</b> the period or class on the row differs from the report card’s, the admission number is blank, or the destination column belongs to another term. Press <b>Repair</b> on the report card page → <i>Processing</i> to see the mismatch in numbers.</div>' : '')
@@ -345,7 +358,7 @@
     try { rebuilt = await rebuildSheets(job.opts); } catch (e) { rebuilt = { error: String(e.message || e) }; }
     show({
       title: job.opts.title, rows: res.rows, written: res.written, verified: res.verified,
-      missing: res.missing,
+      missing: res.missing, replaced: res.replaced,
       extra: (job.opts.extra || '')
         + (rebuilt && rebuilt.rebuilt != null
           ? '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534;margin:6px 0"><b>Report sheet rebuilt for this class and period.</b> '
@@ -375,11 +388,24 @@
     let total = 0, ranked = 0;
     for (const c of combos) {
       try {
-        const r = await db.rpc('sc_reports_recompute', { p_class: c.class, p_term: c.term, p_session: c.session, p_dry_run: false });
+        /* V12.92 - sc_reports_recompute only REPAIRS groups that already exist; it
+           never creates the first sheet row, which is why a push could report
+           "rebuilt 0" and the report card still showed nothing. sc_report_publish
+           generates the sheet AND repairs/ranks it. */
+        let r = null;
+        try { r = await db.rpc('sc_report_publish', { p_class: c.class, p_term: c.term, p_session: c.session, p_rank: true }); }
+        catch (_) { r = null; }
+        /* fall back unless the server actually ANSWERED the question — an
+           "ok" with no count tells us nothing about the printed sheet */
+        if (!r || r.error || !r.data || r.data.ok === false
+            || (r.data.rebuilt == null && r.data.terminal == null)) {
+          /* older database, or a page whose client has no sc_report_publish */
+          r = await db.rpc('sc_reports_recompute', { p_class: c.class, p_term: c.term, p_session: c.session, p_dry_run: false });
+        }
         if (r && r.error) { out.error = out.error || r.error.message; continue; }
         const d = (r && r.data) || {};
         if (d.ok === false) { out.error = out.error || d.error || 'recompute refused'; continue; }
-        total += Number(d.terminal != null ? d.terminal : (d.rebuilt != null ? d.rebuilt : 0)) || 0;
+        total += Number(d.rebuilt != null ? d.rebuilt : (d.terminal != null ? d.terminal : 0)) || 0;
         try {
           const rk = await db.rpc('sc_terminal_rank', { p_class: c.class, p_term: c.term, p_session: c.session });
           if (rk && !rk.error) ranked += Number((rk.data || {}).ranked || 0) || 0;
@@ -408,7 +434,7 @@
       let rebuilt = null;
       try { rebuilt = await rebuildSheets(o); } catch (e) { rebuilt = { error: String(e.message || e) }; }
       show({ title: o.title, rows: res.rows, written: res.written, verified: res.verified, missing: res.missing,
-        extra: o.extra, note: o.note, openHref: o.openHref || 'report-cards.html' });
+        replaced: res.replaced, extra: o.extra, note: o.note, openHref: o.openHref || 'report-cards.html' });
       return Object.assign({}, res, { rebuilt });
     }
     /* the preview is a STEP, not a message: nothing is written until the
