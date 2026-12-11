@@ -486,7 +486,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       </div>
     </header>
     <div class="app-content">
-      <div class="card" style="margin-bottom:16px;background:#eef2ff;border-color:#c7d2fe"><h3 style="margin-top:0">📋 Class E-Register / Attendance</h3><p style="color:var(--gray-700);line-height:1.7;margin:0">Select a class to show every registered student in that class. Class/subject teachers can mark each learner Present, Absent, Late or Excused by clicking one button. Parents/students can read scoped attendance where allowed. <b>V10.1:</b> QR/ID check-ins now mark the day's register PRESENT automatically (a teacher's explicit mark always wins), and 🚀 Push to report sheets writes each student's present/total counts onto their report card.</p></div><div class="card" style="margin-bottom:16px"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="form-group"><label>Class</label><select class="form-select" id="at-class" onchange="AT.load()"><option value="">— choose class —</option></select></div><div class="form-group"><label>Date</label><input class="form-input" id="at-date" type="date" onchange="AT.load()" title="Pick ANY date — past registers load as saved for review or correction"></div><button class="btn btn-outline" onclick="AT.load()">Load register</button><button class="btn btn-primary" data-staff-only onclick="AT.saveAll()">Save all marks</button><button class="btn btn-outline" data-staff-only onclick="AT.printRegister()">🖨️ Print register</button><button class="btn btn-outline" data-staff-only id="at-scan-btn" onclick="AT.toggleScan()">📷 Scan ID cards</button><button class="btn btn-primary" data-admin-only onclick="AT.pushToReports()" title="Fill every student's attendance count on their report sheet for this class + term">🚀 Push to report sheets</button></div></div><div id="at-scan-wrap" style="display:none;margin-bottom:16px" class="card"><h3 style="margin-top:0">📷 Scan to mark present</h3><p style="color:var(--gray-600);font-size:.85rem;margin:4px 0 10px">Load the class register first, then scan each student's physical ID card (QR or barcode) — their row flips to <b>Present</b> instantly and is highlighted. A plugged-in USB/Bluetooth barcode scanner works page-wide with no camera. Click <b>Save all marks</b> when done (unscanned students keep their current mark — set the dropdown default to Absent first if you prefer scan-only marking).</p><video id="at-video" style="width:100%;max-width:420px;border-radius:12px;display:none" muted playsinline></video><canvas id="at-canvas" style="display:none"></canvas><div id="at-scan-log" style="font-size:.85rem;color:var(--gray-600);margin-top:8px"></div></div><div id="at-register"><p style="color:var(--gray-500)">Choose a class to open the e-register.</p></div>
+      <div class="card" style="margin-bottom:16px;background:#eef2ff;border-color:#c7d2fe"><h3 style="margin-top:0">📋 Class E-Register / Attendance</h3><p style="color:var(--gray-700);line-height:1.7;margin:0">Select a class to show every registered student in that class. Class/subject teachers can mark each learner Present, Absent, Late or Excused by clicking one button. Parents/students can read scoped attendance where allowed. <b>V10.1:</b> QR/ID check-ins now mark the day's register PRESENT automatically (a teacher's explicit mark always wins), and 🚀 Push to report sheets writes each student's present/total counts onto their report card.</p></div><div class="card" style="margin-bottom:16px"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="form-group"><label>Class</label><select class="form-select" id="at-class" onchange="AT.load()"><option value="">— choose class —</option></select></div><div class="form-group"><label>Date</label><input class="form-input" id="at-date" type="date" onchange="AT.load()" title="Pick ANY date — past registers load as saved for review or correction"></div><button class="btn btn-outline" onclick="AT.load()">Load register</button><button class="btn btn-primary" data-staff-only onclick="AT.saveAll()">Save all marks</button><button class="btn btn-outline" data-staff-only onclick="AT.printRegister()">🖨️ Print register</button><button class="btn btn-outline" data-staff-only id="at-scan-btn" onclick="AT.toggleScan()">📷 Scan ID cards</button><button class="btn btn-outline" data-staff-only onclick="AT.missingDays()" title="School days in this term with no register saved — open them and mark them here">🗓️ Days with no register</button><button class="btn btn-primary" data-admin-only onclick="AT.pushToReports()" title="Fill every student's attendance count on their report sheet for this class + term">🚀 Push to report sheets</button></div></div><div id="at-scan-wrap" style="display:none;margin-bottom:16px" class="card"><h3 style="margin-top:0">📷 Scan to mark present</h3><p style="color:var(--gray-600);font-size:.85rem;margin:4px 0 10px">Load the class register first, then scan each student's physical ID card (QR or barcode) — their row flips to <b>Present</b> instantly and is highlighted. A plugged-in USB/Bluetooth barcode scanner works page-wide with no camera. Click <b>Save all marks</b> when done (unscanned students keep their current mark — set the dropdown default to Absent first if you prefer scan-only marking).</p><video id="at-video" style="width:100%;max-width:420px;border-radius:12px;display:none" muted playsinline></video><canvas id="at-canvas" style="display:none"></canvas><div id="at-scan-log" style="font-size:.85rem;color:var(--gray-600);margin-top:8px"></div></div><div id="at-register"><p style="color:var(--gray-500)">Choose a class to open the e-register.</p></div>
 <div id="at-attendance-gap" style="margin-top:16px"></div>
     </div>
     <footer style="padding:20px 28px;border-top:1px solid var(--gray-200);font-size:0.82rem;color:var(--gray-500);text-align:center">
@@ -583,6 +583,58 @@ const AT={
      The push now resolves the period the way the rest of the product does,
      REFUSES to write without one, and reads every learner back before it says
      a word about success. */
+  /* V12.92 (items 5/9) — THE DAYS NOBODY MARKED.
+     A term's attendance figure is "present / school days", so a day with no
+     register silently counts as absent for the whole class, and the school could
+     not even see which days those were: they had to walk the calendar. The list
+     is read from the server, one row per missing school day, and any day can be
+     marked from here — one at a time, or all of them at once. */
+  async missingDays(){
+    const cls=(document.getElementById('at-class')||{}).value;
+    if(!cls){toast('Choose a class first.','warning');return;}
+    const cur=window.SCTerm?await SCTerm.resolve(sb):{term:'',session:''};
+    let d=null;
+    try{
+      const r=await sb.rpc('sc_attendance_missing_days',{p_class:cls,p_term:cur.term||'',p_session:cur.session||''});
+      if(r&&r.error)throw new Error(r.error.message);
+      d=r&&r.data;
+    }catch(e){
+      openModal('🗓️ Days with no register','<div class="notice notice-error"><b>The list could not be read.</b><br>'+esc(String(e.message||e))+'</div>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');return;
+    }
+    if(!d||d.ok===false){
+      openModal('🗓️ Days with no register','<div class="notice notice-error"><b>'+esc((d&&d.error)||'Not available on this build.')+'</b></div>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');return;
+    }
+    const days=d.days||[];
+    const body='<div class="notice" style="background:'+(days.length?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'"><b>'
+      +esc(d.verdict||'')+'</b>'+(days.length?'<br>Every one of these counts as “not present” for all '+Number(d.learners||0)+' learner(s) until it is marked.':'' )+'</div>'
+      +(days.length?'<p style="font-size:.84rem;color:#475569">Tick the day(s) you want to mark — one, several, or all — then choose the status. Marking a day never touches a day that is already marked.</p>'
+      +'<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th><input type="checkbox" onchange="AT._tickAll(this.checked)"></th><th>Day</th><th>Learners in class</th></tr></thead><tbody>'
+      +days.map(x=>'<tr><td><input type="checkbox" class="at-md" value="'+esc(x.day)+'"></td><td><b>'+esc(x.label||x.day)+'</b></td><td>'+Number(d.learners||0)+'</td></tr>').join('')
+      +'</tbody></table></div>'
+      +'<div class="form-group" style="margin-top:10px;max-width:260px"><label>Mark the selected day(s) as</label><select class="form-select" id="at-md-status"><option value="present">Present</option><option value="late">Late</option><option value="absent">Absent</option><option value="excused">Excused</option></select></div>'
+      :'');
+    const btns='<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+      +(days.length?'<button class="btn btn-primary" onclick="AT.markDays(\''+String(cls).replace(/'/g,"\\'")+'\')">✓ Mark selected</button>':'');
+    openModal('🗓️ Days with no register · '+esc(cls),body,btns);
+  },
+  _tickAll(on){document.querySelectorAll('.at-md').forEach(c=>c.checked=!!on);},
+  async markDays(cls){
+    const picked=[...document.querySelectorAll('.at-md')].filter(c=>c.checked).map(c=>c.value);
+    const status=(document.getElementById('at-md-status')||{}).value||'present';
+    if(!picked.length){toast('Tick at least one day.','warning');return;}
+    let d=null;
+    try{
+      const r=await sb.rpc('sc_attendance_mark_days',{p_class:cls,p_days:picked,p_status:status,p_learner:null});
+      if(r&&r.error)throw new Error(r.error.message);
+      d=r&&r.data;
+    }catch(e){toast('Nothing was marked: '+String(e.message||e),'danger',10000);return;}
+    if(!d||d.ok===false){toast((d&&d.error)||'Nothing was marked.','danger',9000);return;}
+    closeModal();
+    toast('✓ '+Number(d.marked||0)+' register entr(ies) saved across '+Number(d.days||picked.length)+' day(s) as '+esc(status)+'. Push to report sheets to send the new figure to the card.','success',9000);
+    try{await this.load();}catch(_){}
+  },
   async pushToReports(){
     const cls=document.getElementById('at-class').value;
     if(!cls){toast('Choose a class first.','warning');return;}
