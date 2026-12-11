@@ -1,23 +1,23 @@
 {
  "_meta": {
-  "built_bytes": 999294,
-  "built_from_bytes": 1594989,
+  "built_bytes": 996137,
+  "built_from_bytes": 1596855,
   "removed": {
    "banner-rule": 435,
    "banner-trimmed": 116,
    "blank-squeezed": 1,
-   "block-comment-bytes": 17065,
+   "block-comment-bytes": 16435,
    "body-comment-bytes": 1300,
    "comment-fitted": 277,
    "covered-grant": 34,
    "covered-revoke": 17,
-   "deindented": 33375,
+   "deindented": 35382,
    "duplicate-enable-rls": 28,
-   "duplicate-grant": 10,
+   "duplicate-grant": 14,
    "duplicate-install-marker": 28,
-   "inline-prose-shortened": 152,
+   "inline-prose-shortened": 151,
    "notify-moved-last": 1,
-   "outer-comment-bytes": 10409,
+   "outer-comment-bytes": 10404,
    "progress-select": 166,
    "redundant-add-column": 153,
    "redundant-drop-index": 15,
@@ -728,8 +728,11 @@
   "sc_assignment_totals": [
    "p_class text, p_subject text, p_term text default null, p_session text default null"
   ],
+  "sc_attendance_day_roster": [
+   "p_class text, p_day date"
+  ],
   "sc_attendance_mark_days": [
-   "p_class text, p_days date[], p_status text default 'present', p_learner uuid default null"
+   "p_class text, p_days date[], p_status text default 'present', p_learner uuid default null, p_marks jsonb default null"
   ],
   "sc_attendance_missing_days": [
    "p_class text, p_term text, p_session text"
@@ -760,6 +763,9 @@
   ],
   "sc_cbt_canonical_option": [
    "p_question jsonb,p_value text"
+  ],
+  "sc_cbt_clock": [
+   "p_code text, p_student_ref text, p_duration_min numeric default null, p_action text default 'claim', p_credit_ms bigint default 0, p_client_ref text default null"
   ],
   "sc_cbt_close": [
    "p_start timestamptz, p_close timestamptz, p_min int, p_dur int"
@@ -1295,6 +1301,9 @@
   "sc_security_posture": [
    ""
   ],
+  "sc_security_posture_anon_surface": [
+   ""
+  ],
   "sc_set_report_generation_allowed": [
    "p_term text, p_session text, p_allowed boolean, p_allow_parent boolean default null"
   ],
@@ -1418,6 +1427,7 @@
   "public.assignment_scores_cbt_exam_id_idx",
   "public.assignment_scores_cbt_subject_unique",
   "public.assignments_cbt_exam_id_idx",
+  "public.cbt_attempt_clocks_exam_idx",
   "public.cbt_exams_bank_hash_idx",
   "public.cbt_exams_normalized_code_idx",
   "public.cbt_exams_proctor_required_idx",
@@ -1870,6 +1880,7 @@
   "birthdays": [],
   "cbt_accommodations": [],
   "cbt_appeals": [],
+  "cbt_attempt_clocks": [],
   "cbt_edit_log": [],
   "cbt_exams": [],
   "cbt_exams_drafts": [],
