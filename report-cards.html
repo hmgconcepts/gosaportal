@@ -1043,19 +1043,54 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         return true;
       }catch(e){ toast('Repair failed: '+(e.message||e),'warning',10000); return false; }
     },
+    /* V12.93 (item 1) — A TAB SWITCH MUST NOT COST THE TUTOR HIS TYPING.
+       Before the sheet reloads for a new subject/class/term, everything typed but
+       not yet saved is written in ONE call, and the result is told plainly. If the
+       write is refused the values stay in the box, so nothing is silently lost. */
+    async flushPending(){
+      if (!this._pending || !this._pending.size) return { ok: true, saved: 0 };
+      const rows = [...this._pending.entries()].map(([key, p]) => ({
+        column_id: p.column_id, student_id: p.student_id || null, student_id_ref: p.ref,
+        student_name: p.name, class: this.ctx.class, subject: key.split('|')[0],
+        term: this.ctx.term, session: this.ctx.session,
+        score: p.value === '' ? null : Math.min(Number(p.value) || 0, Number(p.max) || 100),
+        source: 'manual'
+      })).filter(r => r.score != null);
+      if (!rows.length) { this._pending.clear(); return { ok: true, saved: 0 }; }
+      let d = null;
+      try {
+        const r = await window.sb.rpc('sc_save_report_score', { p_rows: rows });
+        if (r && r.error) throw new Error(r.error.message);
+        d = r && r.data;
+      } catch (e) { toast('Could not save the scores you had entered: ' + String(e.message || e), 'danger', 12000); return { ok: false, error: String(e.message || e) }; }
+      if (!d || d.ok === false) { toast((d && d.error) || 'The scores you entered were refused.', 'danger', 12000); return { ok: false, error: (d && d.error) || 'refused' }; }
+      this._pending.clear();
+      if (typeof toast === 'function') toast('💾 ' + Number(d.saved || rows.length) + ' unsaved score(s) were saved before leaving that subject.', 'success', 6000);
+      return { ok: true, saved: Number(d.saved || rows.length) };
+    },
     async load(){
       if (!window.sb) { toast('Database not configured. Add your Supabase keys in assets/js/config.js.', 'warning'); return; }
+      try { await this.flushPending(); } catch (_) {}
       if (!this._loaded) await this.init();
       this.ctx = this.ctxVals();
       if (!this.ctx.class || !this.ctx.subject) { toast('Choose a class and subject first.', 'warning'); return; }
       try {
         const { data: allCols } = await window.sb.from('assessment_columns').select('*')
           .eq('class', this.ctx.class).eq('term', this.ctx.term).eq('session', this.ctx.session).order('position');
+        /* V12.93 (items 4/7/9) — THE GRID HID EVERY SUBJECT COLUMN.
+           `this.cols = global.length ? global : specific` meant that as soon as a
+           school-wide ('*') template existed — which is the normal install — the
+           subject's OWN columns were dropped from the sheet: the CBT column, the
+           Assignment column, the Attendance column. A tutor could push a mark into
+           one of them, be told it succeeded, open this page and see nothing, and
+           could never type a mark into those columns either. Both sets are shown
+           now: the subject's own columns first, then any school-wide column whose
+           heading the subject does not already have. */
         const global=(allCols||[]).filter(c=>c.subject==='*');
+        const normName=x=>String(x||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
         const specific=(allCols||[]).filter(c=>String(c.subject||'')===this.ctx.subject);
-        // Modern deployments create the template once with subject='*'. Legacy
-        // deployments remain usable through the exact-subject fallback.
-        this.cols = global.length ? global : specific;
+        const extraGlobal=global.filter(g=>!specific.some(s2=>normName(s2.name)===normName(g.name)));
+        this.cols = specific.concat(extraGlobal);
       } catch (e) { this.cols = []; console.warn('RC cols load failed', e); }
       try {
         const { data: studs } = await window.sb.from('students').select('id,full_name,admission_no,class').eq('class', this.ctx.class).order('full_name');
@@ -1178,11 +1213,37 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       const ids = this.cols.map(c => c.id);
       let scores = [];
       try {
-        const r = await window.sb.from('report_scores').select('*').in('column_id', ids).eq('class',this.ctx.class).eq('subject',this.ctx.subject).eq('term',this.ctx.term).eq('session',this.ctx.session);
-        scores = r.data || [];
+        /* V12.93 — no `.eq('subject', ...)` here. A pushed CBT row is stored with
+           the EXAM's subject spelling and an Attendance row with the subject's,
+           and an exact match dropped both from the grid, which is why a push
+           "showed nothing". The subject is compared tolerantly below, and the
+           period too. */
+        let q = window.sb.from('report_scores').select('*').in('column_id', ids)
+          .eq('class', this.ctx.class).limit(20000);
+        const r = await q;
+        if (r && r.error) { console.warn('RC scores load failed', r.error); }
+        const T = window.SCTerm || null;
+        const sameSub = (a, b) => a == null ? true : (T ? T.classEq(a, b) : String(a).trim().toLowerCase() === String(b || '').trim().toLowerCase());
+        scores = (r && r.data || []).filter(x => {
+          const perOK = T ? T.periodEq(x, { term: this.ctx.term, session: this.ctx.session })
+                          : (String(x.term || '').trim().toLowerCase() === String(this.ctx.term || '').trim().toLowerCase());
+          if (!perOK) return false;
+          const ssub = String(x.subject || '').trim();
+          if (!ssub) return true;
+          return sameSub(ssub, this.ctx.subject) || this.cols.some(c => String(c.id) === String(x.column_id) && String(c.subject || '') === '*');
+        });
       } catch (e) { console.warn('RC scores load failed', e); }
       const map = {};
-      (scores || []).forEach(s => { map[(s.student_id_ref || s.student_name) + '|' + s.subject + '|' + s.column_id] = s.score; });
+      (scores || []).forEach(s => {
+        const ref = String(s.student_id_ref || s.student_name || '').trim();
+        map[ref + '|' + s.column_id] = s.score;                       /* what the DB holds */
+      });
+      /* V12.93 (item 1) — WHAT THE TUTOR HAS TYPED BUT NOT YET SAVED.
+         Moving to another subject (or any re-render) used to throw the half-typed
+         column away, because the grid is rebuilt from the database. Every keystroke
+         is now kept here and laid over the database values, so switching tabs can
+         never blank a mark the tutor has entered. */
+      const pend = this._pending || (this._pending = new Map());
       const totalMax = this.cols.reduce((a, c) => a + Number(c.max_mark), 0);
       const canWrite = !this._familyMode;
       let html = '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Scores — ' + esc(this.ctx.subject) + ' (' + esc(this.ctx.class) + ')</h3><div style="display:flex;gap:8px">' + (canWrite ? '<button type="button" class="btn btn-sm btn-primary" id="rc-save-all-scores" style="background:var(--gradient);border:none;color:white;font-weight:700">💾 Save All Scores</button>' : '') + '<button type="button" class="btn btn-sm btn-outline" id="rc-export-csv">⬇ Export</button></div></div><div class="table-wrap"><table><thead><tr><th>Student</th>' + this.cols.map(c => '<th>' + esc(c.name) + '<br><small>/' + c.max_mark + '</small></th>').join('') + '<th>Total<br><small>/' + totalMax + '</small></th><th>%</th><th>Grade</th></tr></thead><tbody>';
@@ -1193,7 +1254,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         const ref = st.admission_no || st.full_name;
         let tot = 0;
         const cells = this.cols.map(c => {
-          const v = map[ref + '|' + this.ctx.subject + '|' + c.id];
+          const pkey = this.ctx.subject + '|' + ref + '|' + c.id;
+          const v = pend.has(pkey) ? pend.get(pkey).value : map[ref + '|' + c.id];
           if (v != null) tot += Number(v);
           return '<td><input style="width:64px" class="form-input" type="number" data-ref="' + esc(ref) + '" data-name="' + esc(st.full_name) + '" data-student-id="' + esc(st.id||'') + '" data-col="' + c.id + '" data-max="' + c.max_mark + '" data-has-score="'+(v!=null?'1':'0')+'" placeholder="—" value="' + (v != null ? v : '') + '"' + (canWrite ? '' : ' readonly') + '></td>';
         }).join('');
@@ -1208,7 +1270,18 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       html += '</div>';
       $('rc-grid').innerHTML = html;
       if (canWrite) {
-        $('rc-grid').querySelectorAll('input[data-col]').forEach(inp => inp.addEventListener('change', () => RC.saveScore(inp)));
+        $('rc-grid').querySelectorAll('input[data-col]').forEach(inp => {
+          /* remember the keystroke (so a re-render, a tab switch or a slow network
+             cannot lose it) and save when the tutor leaves the cell */
+          inp.addEventListener('input', () => {
+            if(!RC._pending) RC._pending = new Map();
+            const key = RC.ctx.subject + '|' + inp.dataset.ref + '|' + inp.dataset.col;
+            RC._pending.set(key, { value: inp.value, ref: inp.dataset.ref, name: inp.dataset.name,
+              column_id: inp.dataset.col, max: inp.dataset.max, student_id: inp.dataset.studentId || null });
+          });
+          inp.addEventListener('blur', () => RC.saveScore(inp));
+          inp.addEventListener('change', () => RC.saveScore(inp));
+        });
         const sBtn = $('rc-save-all-scores'); if (sBtn) sBtn.addEventListener('click', () => RC.saveAllScores());
         const sBtnBot = $('rc-save-all-scores-bot'); if (sBtnBot) sBtnBot.addEventListener('click', () => RC.saveAllScores());
       }
@@ -1241,6 +1314,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         if (d.ok === false) { toast(d.error || 'Score not saved.', 'danger', 9000); return; }
         if ((d.blocked||0) > 0) { toast((d.errors&&d.errors[0]) || 'This score was entered by another teacher — ask an administrator to change it.', 'warning', 9000); return; }
       }
+      if(this._pending) this._pending.delete(this.ctx.subject+'|'+el.dataset.ref+'|'+el.dataset.col);
       // Mirror standard assessment columns into Results immediately. This is the one-way bridge that makes a subject-broadsheet entry available to the class broadsheet and student report card without retyping.
       await this.syncScoreToResults(el, v);
       if (window.App) App.logActivity('update', 'report_score', el.dataset.ref);
