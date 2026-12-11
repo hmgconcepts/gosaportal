@@ -129,17 +129,36 @@ console.log('\n1. a rehearsal is separated before it can poison a batch (item 5)
 }
 
 /* ---------- 2. the batch refuses a rehearsal by name ---------- */
-console.log('\n2. if one is force-selected, the batch stops before the server sees it');
+/* V12.92 - POLICY CHANGE, ASKED FOR BY THE SCHOOL. V12.88 stopped the whole
+   batch when one rehearsal was selected. That protected the real papers from
+   being lost, but it also meant a tutor who ticked a practice paper had to go
+   back and re-select: the push simply did not happen. The rehearsal is now SET
+   ASIDE and named, and every real paper in the same selection is pushed. */
+console.log('\n2. a rehearsal in the selection is set aside; the real paper is still pushed');
 {
   const ctx = makeCtx({ assessment_columns: COLUMNS, cbt_exams: EXAMS, report_scores: [] });
   await ctx.ReportEngine.loadCBTPurposeRegistry();
   ctx.ReportEngine._bulkCBT = { exams: EXAMS, counts: { e1: 20, e3: 9 }, countsUnknown: false, columns: COLUMNS };
   ctx.document.querySelectorAll = () => [{ value: 'e1' }, { value: 'e3' }];
   await ctx.ReportEngine.executeBulkCBTPush();
-  const m = ctx.__modals[ctx.__modals.length - 1] || { t: '', b: '' };
+  const m = ctx.__modals[ctx.__modals.length - 1] || { t: '', b: '', btns: '' };
+  const rpc = ctx.__rpcs.filter(r => r.name === 'sc_cbt_bulk_push_batch_v1').pop();
+  ok(!!rpc, 'the batch DOES reach the server for the real paper', ctx.__rpcs.map(r => r.name));
+  ok(!!rpc && Array.isArray(rpc.args.p_exam_ids) && rpc.args.p_exam_ids.length === 1 && rpc.args.p_exam_ids[0] === 'e1',
+    'and the rehearsal is not in it', rpc && rpc.args.p_exam_ids);
+  ok(/CBT-003/.test(String(m.b)) || /CBT-003/.test(String(m.t)), 'the rehearsal is named, so nothing vanishes silently',
+    (String(m.b).match(/CBT-003[^<]*/) || [''])[0]);
+}
+console.log('\n2b. a selection made up ONLY of rehearsals is still refused, with the remedy');
+{
+  const ctx = makeCtx({ assessment_columns: COLUMNS, cbt_exams: EXAMS, report_scores: [] });
+  await ctx.ReportEngine.loadCBTPurposeRegistry();
+  ctx.ReportEngine._bulkCBT = { exams: EXAMS, counts: { e3: 9 }, countsUnknown: false, columns: COLUMNS };
+  ctx.document.querySelectorAll = () => [{ value: 'e3' }];
+  await ctx.ReportEngine.executeBulkCBTPush();
+  const m = ctx.__modals[ctx.__modals.length - 1] || { t: '', b: '', btns: '' };
   ok(/rehearsal cannot enter a report card/i.test(m.t), 'the dialog is about the rehearsal, not a generic failure', m.t);
-  ok(/CBT-003/.test(m.b), 'it names the offending exam', (m.b.match(/CBT-003[^<]*/) || [''])[0]);
-  ok(!ctx.__rpcs.some(r => r.name === 'sc_cbt_bulk_push_batch_v1'), 'and the batch RPC is never called — so the other exam is not lost with it');
+  ok(!ctx.__rpcs.some(r => r.name === 'sc_cbt_bulk_push_batch_v1'), 'and nothing is sent to the server');
   ok(/Send them to the prep report/i.test(String(m.btns || '')), 'with a button that does the right thing', m.btns);
 }
 
