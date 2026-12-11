@@ -1103,6 +1103,54 @@ def strip_line_comments(sql: str) -> str:
     return '\n'.join(out)
 
 
+def compact_install_state(sql: str) -> str:
+    """Write the release markers ONCE, as a VALUES list, not 132 statements.
+
+    Every release appends `insert into public.sc_install_state(key,details)
+    values ('v12.xx-...','{"self":true}') on conflict (key) do nothing;`. By
+    V12.92 that is 132 statements and ~20 KB — 20 KB of the 1,000,000-byte
+    Supabase cap spent repeating the same forty words, on a file whose size is
+    the binding constraint on everything the school can still add.
+
+    The ROWS are identical: same keys, same details, same conflict handling, in
+    the same order, in one statement. No object changes, so the PGlite
+    object-identity proof still passes, and `platform-health.html`, which reads
+    these keys one by one, sees exactly what it saw before.
+    """
+    row = re.compile(
+        r"insert\s+into\s+public\.sc_install_state\s*\(\s*key\s*,\s*details\s*\)\s*"
+        r"values\s*\((?P<k>'[^;]*?')\s*,\s*(?P<d>'[^;]*?')\)\s*"
+        r"(?:on\s+conflict\s*\(\s*key\s*\)\s*do\s+nothing)?\s*;",
+        re.I | re.S)
+    matches = list(row.finditer(sql))
+    if len(matches) < 2:
+        return sql
+    # A marker whose details are the stock {"self":true} needs only its key, so it
+    # is written once as a key list; the few carriers of real detail keep a pair.
+    plain, paid = [], []
+    for m in matches:
+        d = m.group('d').strip()
+        (plain if re.sub(r"\s+", "", d) in ("'{\"self\":true}'", "'{}'") else paid).append(m)
+    chunks = []
+    if plain:
+        chunks.append("select k,'{\"self\":true}'::jsonb from unnest(array["
+                      + ",".join(m.group('k') for m in plain) + "]) k")
+    if paid:
+        chunks.append("select k,v from (values "
+                      + ",".join("(%s,%s::jsonb)" % (m.group('k'), m.group('d')) for m in paid)
+                      + ") t(k,v)")
+    merged = ("insert into public.sc_install_state(key,details) "
+              + " union all ".join(chunks) + " on conflict (key) do nothing;")
+    out, pos = [], 0
+    for i, m in enumerate(matches):
+        out.append(sql[pos:m.start()])
+        if i == 0:
+            out.append(merged)
+        pos = m.end()
+    out.append(sql[pos:])
+    return "".join(out)
+
+
 def main():
     argv = sys.argv[1:]
     check = '--check' in argv
@@ -1176,6 +1224,13 @@ def main():
         out = strip_line_comments(out)
         print(f'  commentary    {before - len(out.encode("utf-8")):>10,} B  dropped to fit the cap '
               f'(comments only - no object changed)')
+    # V12.92 — the release markers are folded into ONE statement (same rows), which
+    # returns ~10 KB of the cap to the school's schema every release.
+    before_c = len(out.encode('utf-8'))
+    out = compact_install_state(out)
+    if len(out.encode('utf-8')) != before_c:
+        print(f'  markers       {before_c - len(out.encode("utf-8")):>10,} B  folded into one '
+              f'install-state statement (same keys, same rows)')
     body = out
     size = len(body.encode('utf-8'))
     for _ in range(6):
