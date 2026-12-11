@@ -1,23 +1,24 @@
 {
  "_meta": {
-  "built_bytes": 996137,
-  "built_from_bytes": 1596855,
+  "built_bytes": 994571,
+  "built_from_bytes": 1597072,
   "removed": {
    "banner-rule": 435,
    "banner-trimmed": 116,
    "blank-squeezed": 1,
-   "block-comment-bytes": 16435,
+   "block-comment-bytes": 15991,
    "body-comment-bytes": 1300,
    "comment-fitted": 277,
+   "comment-lines-dropped": 5387,
    "covered-grant": 34,
    "covered-revoke": 17,
-   "deindented": 35382,
+   "deindented": 32430,
    "duplicate-enable-rls": 28,
-   "duplicate-grant": 14,
+   "duplicate-grant": 12,
    "duplicate-install-marker": 28,
    "inline-prose-shortened": 151,
    "notify-moved-last": 1,
-   "outer-comment-bytes": 10404,
+   "outer-comment-bytes": 10408,
    "progress-select": 166,
    "redundant-add-column": 153,
    "redundant-drop-index": 15,
@@ -770,6 +771,9 @@
   "sc_cbt_close": [
    "p_start timestamptz, p_close timestamptz, p_min int, p_dur int"
   ],
+  "sc_cbt_default_destination": [
+   "p_class text, p_term text, p_session text"
+  ],
   "sc_cbt_duration_sync": [
    ""
   ],
@@ -1171,6 +1175,9 @@
   "sc_prep_rebuild_one": [
    "p_sid uuid, p_sid_ref text, p_name text, p_class text, p_term text, p_session text"
   ],
+  "sc_prep_refusal": [
+   "p_type text, p_code text"
+  ],
   "sc_prep_sync_all": [
    "p_dry_run boolean default false"
   ],
@@ -1202,7 +1209,7 @@
    ""
   ],
   "sc_push_attendance_per_subject": [
-   "p_class text, p_term text, p_session text, p_start date, p_end date, p_dry_run boolean default false"
+   "p_class text, p_term text, p_session text, p_start date, p_end date, p_dry_run boolean default false, p_column text default null"
   ],
   "sc_push_attendance_to_reports": [
    "p_class text, p_term text, p_session text, p_start date, p_end date"
@@ -1299,9 +1306,6 @@
    ""
   ],
   "sc_security_posture": [
-   ""
-  ],
-  "sc_security_posture_anon_surface": [
    ""
   ],
   "sc_set_report_generation_allowed": [
