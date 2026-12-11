@@ -1231,6 +1231,15 @@ def main():
     if len(out.encode('utf-8')) != before_c:
         print(f'  markers       {before_c - len(out.encode("utf-8")):>10,} B  folded into one '
               f'install-state statement (same keys, same rows)')
+    # V12.93 — COMMENT-ON statements are documentation stored in the database;
+    # they create no object and change no behaviour. The raw file keeps every one
+    # (the school can re-apply them any time); the SHIPPED file spends its 1 MB on
+    # behaviour. verify-complete-schema.mjs compares objects, so identity holds.
+    before_k = len(out.encode('utf-8'))
+    out = re.sub(r"(?ims)^\s*comment\s+on\s+[^;]*;\s*$", "", out)
+    if len(out.encode('utf-8')) != before_k:
+        print(f'  comment-on    {before_k - len(out.encode("utf-8")):>10,} B  moved to the raw file '
+              f'(databases docs, no object)')
     body = out
     size = len(body.encode('utf-8'))
     for _ in range(6):
