@@ -917,7 +917,14 @@ textarea.form-input{min-height:80px;resize:vertical}
        duration, and it may never be earlier than the time this learner actually
        earned (start + length + minutes handed back). `claimClock` owns that rule
        and is the only thing that decides when this paper ends. */
-    this.claimClock(_deadlineKey);
+    await this.claimClockServer(_deadlineKey);
+    if (this._paperClosed) {
+      this.root().innerHTML = '<div class="card"><div class="notice" style="background:#fef2f2;border-color:#fca5a5;color:#7f1d1d">'
+        + '<h2 style="margin-top:0">🔒 ' + esc(this._paperClosed) + '</h2>'
+        + '<p>Your teacher closed this paper for new entries. If you were told to sit it, ask the office to reopen it, then reload this page.</p>'
+        + '<button class="btn btn-outline" onclick="location.reload()">Reload</button></div></div>';
+      return;
+    }
     /* a device clock that disagrees with the server by more than ten minutes is
        not trusted to measure an exam: the anchor above came from the server. */
     if(this.serverSkew && Math.abs(this.serverSkew) > 10*60*1000){
@@ -944,6 +951,7 @@ textarea.form-input{min-height:80px;resize:vertical}
         if (credit > 0) {
           this.deadline += credit;
           this.interruptTotalMs = already + credit;
+          if (this._clockSource === 'server') { try { Promise.resolve(this.creditOnServer(credit)); } catch(_) {} }
           (this.interruptLog = this.interruptLog || []).push({ away_ms: gap, credited_ms: credit, at: new Date().toISOString(), why: 'page_closed' });
           try { localStorage.setItem(_deadlineKey, String(this.deadline)); } catch(_) {}
           try { toast('⏸ This paper was closed while you were away — ' + Math.round(credit/1000) + ' second(s) handed back to you. Your answers are still here.', 'info', 12000); } catch(_) {}
@@ -1082,8 +1090,23 @@ textarea.form-input{min-height:80px;resize:vertical}
   /* the only end this page may never cross: a closing time the SCHOOL typed.
      A closing time the server merely derives from start + duration is not a
      clamp on a candidate who arrived late — it is when new entries stop. */
+  /* V12.93 (item 2) — "TIME UP" AT 20 MINUTES OF A 25-MINUTE PAPER.
+     `close_at` is when the exam STOPS ACCEPTING CANDIDATES. This function used
+     to clamp the countdown to it, so a learner who sat down twelve minutes before
+     the window closed was told their paper had ended five minutes early — and the
+     page then froze their answers. The server itself never applied that rule: it
+     accepts a submission up to close + the paper's own duration. Only a closing
+     time the school typed as an EXPLICIT hard stop (a field the payload never
+     carries today) may shorten a candidate's clock. */
   Exam.hardCloseAt = function(){
-    const raw = (this.data && (this.data.close_at || this.data.closes_at_explicit)) || null;
+    const raw = (this.data && this.data.closes_at_explicit) || null;
+    if (!raw) return 0;
+    const t = new Date(raw).getTime();
+    return Number.isFinite(t) ? t : 0;
+  };
+  /* the window's closing time, for the header — never for the countdown */
+  Exam.windowCloseAt = function(){
+    const raw = (this.data && this.data.close_at) || null;
     if (!raw) return 0;
     const t = new Date(raw).getTime();
     return Number.isFinite(t) ? t : 0;
@@ -1164,6 +1187,126 @@ textarea.form-input{min-height:80px;resize:vertical}
     return { deadline, startedAt: this.startTs, durationMs: dur, credits };
   };
 
+  /* V12.93 (item 2) — ASK THE SCHOOL'S SERVER, NOT THE LAPTOP.
+     claimClock() reads a number this browser saved. That number is only as good
+     as the device: a shared laptop, a wrong system clock or a duration the teacher
+     changed afterwards all produced a countdown that did not match the paper.
+     sc_cbt_clock() keeps one row per (exam, learner) on the server and answers
+     with the end of THIS learner's sitting. A different learner is a different
+     row, so the next candidate on the same machine gets the full duration; a
+     reload resumes the same row silently; the local number is now only a cache
+     for the case where the RPC is not installed yet (an un-migrated database). */
+  Exam.claimClockServer = async function(key){
+    this._clockSource = 'local';
+    let j = null;
+    try {
+      if (!window.sb || !this.data || !this.data.code) throw new Error('no client');
+      const r = await window.sb.rpc('sc_cbt_clock', {
+        p_code: String(this.data.code || ''),
+        p_student_ref: this.clockRef(),
+        p_duration_min: Math.round(this.durationMs() / 60000),
+        p_action: 'claim',
+        p_credit_ms: 0,
+        p_client_ref: this.clientRef || null
+      });
+      if (r && r.error) {
+        const msg = String(r.error.message || r.error);
+        if (!/could not find|does not exist|schema cache|not found in the schema/i.test(msg)) throw new Error(msg);
+      } else if (r && r.data && r.data.ok) { j = r.data; }
+      else if (r && r.data && r.data.ok === false && r.data.closed) {
+        this._paperClosed = String(r.data.message || 'This exam has closed for new entries.');
+      }
+    } catch (e) { console.warn('[CBT] server clock unavailable, using this device\'s saved clock', e && e.message); }
+    if (!j) return this.claimClock(key);          /* legacy / offline path */
+    this._clockSource = 'server';
+    this._lastPeekAt = Date.now();
+    const srvNow = j.server_now ? new Date(j.server_now).getTime() : Date.now();
+    try { this.serverSkew = srvNow - Date.now(); localStorage.setItem(key + '-skew', String(this.serverSkew)); } catch(_) {}
+    this.deadline = new Date(j.deadline).getTime();
+    this.startTs = new Date(j.started_at).getTime();
+    this.interruptTotalMs = Number(j.credits_ms || 0);
+    this._paperDurationMs = Number(j.duration_ms || this.durationMs());
+    this._paperCreditsMs = this.interruptTotalMs;
+    this._resumedSitting = !!j.resumed;
+    this.remaining = Math.max(0, Math.ceil((this.deadline - this.now()) / 1000));
+    this.writeDeadline();
+    (this.interruptLog = this.interruptLog || []).push({
+      at: new Date().toISOString(), why: j.resumed ? 'clock_resumed_server' : 'clock_started_server',
+      detail: 'the school server fixed the end of this sitting',
+      remaining_ms: this.remaining * 1000, student_ref: j.student_ref || null
+    });
+    return { deadline: this.deadline, startedAt: this.startTs, durationMs: this._paperDurationMs, credits: this.interruptTotalMs, source: 'server' };
+  };
+
+  /* re-read the server's end for this sitting (drift, sleep, a paused laptop) */
+  Exam.repeek = async function(why){
+    if (this._clockSource !== 'server' || !window.sb || !this.data) return null;
+    try {
+      const r = await window.sb.rpc('sc_cbt_clock', {
+        p_code: String(this.data.code || ''), p_student_ref: this.clockRef(),
+        p_duration_min: Math.round(this.durationMs() / 60000), p_action: 'peek',
+        p_credit_ms: 0, p_client_ref: this.clientRef || null
+      });
+      const j = r && r.data;
+      if (!r || r.error || !j || j.ok === false || j.found === false) return null;
+      this._lastPeekAt = Date.now();
+      if (j.server_now) this.serverSkew = new Date(j.server_now).getTime() - Date.now();
+      const dl = new Date(j.deadline).getTime();
+      if (Number.isFinite(dl) && Math.abs(dl - Number(this.deadline || 0)) > 1500) {
+        (this.interruptLog = this.interruptLog || []).push({ at: new Date().toISOString(), why: 'clock_resynced',
+          detail: String(why || 'resync'), before_ms: Math.round(Number(this.deadline || 0) - this.now()), after_ms: Math.round(dl - this.now()) });
+        this.deadline = dl;
+        this.writeDeadline();
+      }
+      this.remaining = Math.max(0, Math.ceil((this.deadline - this.now()) / 1000));
+      return j;
+    } catch (_) { return null; }
+  };
+
+  /* hand time back on the server, not only in this browser */
+  Exam.creditOnServer = async function(ms){
+    const amt = Math.max(0, Math.round(Number(ms) || 0));
+    if (!amt || this._clockSource !== 'server') return 0;
+    try {
+      const r = await window.sb.rpc('sc_cbt_clock', {
+        p_code: String(this.data.code || ''), p_student_ref: this.clockRef(),
+        p_duration_min: Math.round(this.durationMs() / 60000), p_action: 'credit',
+        p_credit_ms: amt, p_client_ref: this.clientRef || null
+      });
+      const j = r && r.data;
+      if (r && !r.error && j && j.ok) {
+        this.deadline = new Date(j.deadline).getTime();
+        this.interruptTotalMs = Number(j.credits_ms || 0);
+        this.remaining = Math.max(0, Math.ceil((this.deadline - this.now()) / 1000));
+        this.writeDeadline();
+        return amt;
+      }
+    } catch (_) {}
+    return 0;
+  };
+
+  /* a zero on the screen is only a claim: the server confirms it before the paper
+     is closed for answers, and reopens it when there is time left */
+  Exam.zeroCheck = async function(){
+    if (this._zeroChecking) return;
+    this._zeroChecking = true;
+    try {
+      if (this._clockSource === 'server') {
+        const j = await this.repeek('zero');
+        if (j && Number(j.remaining_ms) > 1500) {
+          this._timeUpShown = false;
+          try { this.recoverClock('server'); } catch(_) {}
+          this.tick();
+          return;
+        }
+        if (j && Number(j.remaining_ms) <= 1500) { this.timeUp(); return; }
+      }
+      if (this.recoverClock('tick')) return;
+      this.timeUp();
+    } catch (_) { try { this.timeUp(); } catch(__) {} }
+    finally { this._zeroChecking = false; }
+  };
+
   /* the three facts an invigilator needs, in the header */
   Exam.clockNote = function(){
     const dur = Math.round(this.durationMs()/60000);
@@ -1181,8 +1324,12 @@ textarea.form-input{min-height:80px;resize:vertical}
        it WILL have, so the invigilator never reads a dash where a time belongs */
     const startShown = st || this.now();
     const endShown = end || (startShown + dur * 60000);
+    const win = (typeof this.windowCloseAt === 'function') ? this.windowCloseAt() : 0;
+    const overrun = (win && endShown && win > 0 && endShown > win)
+      ? ' · window closes ' + hhmm(win) + ' — this sitting still runs to ' + hhmm(endShown)
+      : '';
     return (subs > 1 ? subs + ' subjects · one clock · ' : '')
-      + dur + ' min · started ' + hhmm(startShown) + ' · ends ' + hhmm(endShown) + ' (school time)';
+      + dur + ' min · started ' + hhmm(startShown) + ' · ends ' + hhmm(endShown) + ' (school time)' + overrun;
   };
 
   /* the subjects in this paper, in order — used for the clock note and for the
@@ -1300,13 +1447,29 @@ textarea.form-input{min-height:80px;resize:vertical}
       localStorage.setItem(this.deadlineKey() + '-state', JSON.stringify(st));
     }catch(_){}
   };
+  /* V12.93 (item 2) — who owns this clock. `identityRef()` answers 'GUEST' when
+     the candidate has not been named yet, and 'GUEST' is the same string for
+     everybody: two learners on one laptop shared one deadline, so the second one
+     opened the paper at 00:00 and could not answer at all. An unnamed sitting now
+     gets a token that is stable for this sitting (sessionStorage survives a
+     reload) but distinct from every other candidate. */
+  Exam.clockRef = function(){
+    const id = this.identityRef();
+    if (id && id !== 'GUEST') return id;
+    try {
+      let t = sessionStorage.getItem('cbt-sit-token');
+      if (!t) { t = 'S' + Math.random().toString(36).slice(2,8).toUpperCase(); sessionStorage.setItem('cbt-sit-token', t); }
+      return 'GUEST' + t;
+    } catch(_) { return 'GUEST' + String(this.clientRef || '').slice(0,6).toUpperCase(); }
+  };
   Exam.deadlineKey = function(code){
     const c = String(code || (this.data && this.data.code) || '').toUpperCase().replace(/[^A-Z0-9]/g,'');
     /* V12.90 — keyed on the LEARNER. The old fallback was `clientRef || 'anon'`,
        and for an open paper with no admission number typed that meant every
        candidate on the device shared one saved clock (and one draft, and one
        submission reference). */
-    return 'cbt-deadline-' + c + '-' + this.identityRef();
+    const who = (typeof this.clockRef === 'function') ? this.clockRef() : this.identityRef();
+    return 'cbt-deadline-' + c + '-' + who;
   };
 
   /* ---- THE INTERRUPTION POLICY (V12.84) -------------------------------
@@ -1374,6 +1537,10 @@ textarea.form-input{min-height:80px;resize:vertical}
     const credit = Math.min(away, cap);
     this.deadline += credit;
     this.interruptTotalMs = (this.interruptTotalMs || 0) + credit;
+    /* V12.93 (item 2) — the minutes handed back belong to the sitting, so they are
+       written on the server too: a reload, a second machine or a laptop whose
+       storage is cleared must still find the time the candidate was owed. */
+    if (this._clockSource === 'server' && credit > 0) { try { this.creditOnServer(credit); } catch(_) {} }
     (this.interruptLog = this.interruptLog || []).push({ away_ms: away, credited_ms: credit, at: new Date().toISOString() });
     try { localStorage.setItem(this.deadlineKey(), String(this.deadline)); } catch(_) {}
     try { this.saveDraft(); } catch(_) {}
@@ -1642,16 +1809,19 @@ textarea.form-input{min-height:80px;resize:vertical}
         t.textContent = m + ':' + String(ss).padStart(2, '0');
         if (this.remaining <= 60) t.classList.add('urgent');
       }
+      if (this._clockSource === 'server' && !this._done && this.remaining > 0
+          && (!this._lastPeekAt || (Date.now() - this._lastPeekAt) > 60000)) {
+        try { this.repeek('tick'); } catch(_) {}
+      }
       if (this.remaining <= 0) {
         clearInterval(this.timer); this.timer = null;
         /* never submit on behalf of a candidate who is not looking at the page */
         if (this.pausedAt || (typeof document !== 'undefined' && document.hidden)) return;
-        /* V12.90 — a zero on the screen is a claim; verify it against the one
-           number before taking the paper away. If there is time left, the paper
-           is released instead of closed. */
-        if (this.recoverClock('tick')) return;
-        toast('Time up.', 'warning');
-        this.timeUp();
+        /* V12.90/V12.93 — a zero on the screen is a claim; the server (and, on an
+           un-migrated database, the earned-time rule) is asked before the paper is
+           closed for answers. If there is time left, the paper is released
+           instead of closed. */
+        this.zeroCheck();
       }
     };
     update();
@@ -1662,6 +1832,9 @@ textarea.form-input{min-height:80px;resize:vertical}
     if (this._done) return;
     this._done = true;
     try { this.releaseSitting(); } catch(_) {}   /* the sitting is over: free the device */
+    /* V12.93 — the server's clock for this learner is closed with the paper, so a
+       reissued attempt (a re-sit the school grants) begins with its full time. */
+    try { if (this._clockSource === 'server' && window.sb) await window.sb.rpc('sc_cbt_clock', { p_code: String(this.data.code||''), p_student_ref: this.clockRef(), p_duration_min: Math.round(this.durationMs()/60000), p_action: 'finish', p_credit_ms: 0, p_client_ref: this.clientRef||null }); } catch(_) {}
     clearInterval(this.timer);
     try { if (window.CBTSpeech) CBTSpeech.stop(); } catch(_) {}   /* V10.8: audio never outlives the exam */
     if (this.monitor) try { this.monitor.stop(); } catch (e) {}
@@ -1976,9 +2149,13 @@ textarea.form-input{min-height:80px;resize:vertical}
            short at the window's end is exactly the "time up at 20 minutes on a
            25-minute paper" complaint. */
     const _explicit = state.close_at ? new Date(state.close_at).getTime() : 0;
+    /* V12.93 — an EXPIRED window is not a hard close: it stops new entries only.
+       A hard close is a teacher action (closed/archived) or an explicit hard stop
+       the school typed. */
+    const _hardStop = (typeof this.hardCloseAt === 'function') ? this.hardCloseAt() : 0;
     const _hardClosed = (state.state === 'archived' || state.state === 'closed'
       || state.state === 'closed_by_teacher'
-      || (state.state === 'expired' && Number.isFinite(_explicit) && _explicit > 0));
+      || (_hardStop > 0 && this.now() > _hardStop));
     if (_hardClosed) {
       this.netBanner('off', '⛔ This paper closed while your connection was down ('
         + (state.message || 'the school closed it') + '). Your answers are still on this device — send them now and your tutor will see them.');
@@ -2009,10 +2186,26 @@ textarea.form-input{min-height:80px;resize:vertical}
        It is now used for exactly what it means: a closing time the SCHOOL
        typed. If the sitting is inside it, the candidate's own clock stands.
        ============================================================== */
+    /* V12.93 (item 2) — A CLOSING TIME STOPS NEW ENTRIES; IT DOES NOT SHORTEN A
+       SITTING THAT IS ALREADY UNDER WAY.
+       The school reported a 25-minute paper telling candidates "time is up" at 20
+       minutes. `close_at` is the exam WINDOW's end (and the product auto-fills it
+       from a date, so it is often midnight), and clamping a seated candidate to it
+       cut them off mid-paper — while the server itself accepts a submission until
+       close + duration. A candidate who is already sitting keeps the paper's own
+       duration; the invigilator is TOLD that the window closes earlier. Only an
+       explicit hard stop (`closes_at_explicit`, which the payload carries only
+       when the school ticks it) still ends a live sitting. */
     const hard = (typeof this.hardCloseAt === 'function') ? this.hardCloseAt() : 0;
     if (hard && hard > 0 && this.now() > hard) {
-      this.netBanner('off', '⛔ This paper closed at the time the school set. Your answers are still on this device — send them now.');
+      this.netBanner('off', '⛔ This paper closed at the hard stop the school set. Your answers are still on this device — send them now.');
       try { this.timeUp('server_closed'); } catch (_) {}
+      return state;
+    }
+    const winClose = (typeof this.windowCloseAt === 'function') ? this.windowCloseAt() : 0;
+    if (winClose && winClose > 0 && this.now() > winClose && Number(this.remainingMs ? this.remainingMs() : 0) > 1500) {
+      this.netBanner('on', '⏱ The exam window has closed for new entries, but your own '
+        + Math.max(1, Math.round(this.remainingMs() / 60000)) + ' minute(s) continue. Nothing has been taken from you.');
       return state;
     }
     /* and a paper that finds itself out of time with time left is released */

@@ -610,8 +610,9 @@ const AT={
     const body='<div class="notice" style="background:'+(days.length?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'"><b>'
       +esc(d.verdict||'')+'</b>'+(days.length?'<br>Every one of these counts as “not present” for all '+Number(d.learners||0)+' learner(s) until it is marked.':'' )+'</div>'
       +(days.length?'<p style="font-size:.84rem;color:#475569">Tick the day(s) you want to mark — one, several, or all — then choose the status. Marking a day never touches a day that is already marked.</p>'
-      +'<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th><input type="checkbox" onchange="AT._tickAll(this.checked)"></th><th>Day</th><th>Learners in class</th></tr></thead><tbody>'
-      +days.map(x=>'<tr><td><input type="checkbox" class="at-md" value="'+esc(x.day)+'"></td><td><b>'+esc(x.label||x.day)+'</b></td><td>'+Number(d.learners||0)+'</td></tr>').join('')
+      +'<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th><input type="checkbox" onchange="AT._tickAll(this.checked)"></th><th>Day</th><th>Learners in class</th><th>One pupil at a time</th></tr></thead><tbody>'
+      +days.map(x=>'<tr><td><input type="checkbox" class="at-md" value="'+esc(x.day)+'"></td><td><b>'+esc(x.label||x.day)+'</b></td><td>'+Number(d.learners||0)+'</td>'
+          +'<td><button type="button" class="btn btn-sm btn-outline" onclick="AT.fillDay(\''+String(cls).replace(/'/g,"\\'")+'\',\''+esc(x.day)+'\')">👤 Fill pupil by pupil</button></td></tr>').join('')
       +'</tbody></table></div>'
       +'<div class="form-group" style="margin-top:10px;max-width:260px"><label>Mark the selected day(s) as</label><select class="form-select" id="at-md-status"><option value="present">Present</option><option value="late">Late</option><option value="absent">Absent</option><option value="excused">Excused</option></select></div>'
       :'');
@@ -620,6 +621,73 @@ const AT={
     openModal('🗓️ Days with no register · '+esc(cls),body,btns);
   },
   _tickAll(on){document.querySelectorAll('.at-md').forEach(c=>c.checked=!!on);},
+  /* ==================================================================
+     V12.93 (item 5) — "MARK SELECTED" COULD ONLY SAY ONE THING ABOUT
+     EVERYBODY. A register is a per-LEARNER, per-DAY fact: one pupil was
+     in hospital, another arrived late, the rest were present. The old
+     dialog applied a single status to the whole class at once, and the
+     only way to record the truth was to mark the day wrongly.
+     This opens the day itself: every learner in the class, their mark if
+     one exists, and a plain choice per pupil. It writes through
+     sc_attendance_mark_days with a p_marks array, which stores exactly
+     the rows chosen here.
+     ================================================================== */
+  async fillDay(cls, day){
+    let d=null;
+    try{
+      const r=await sb.rpc('sc_attendance_day_roster',{p_class:cls,p_day:day});
+      if(r&&r.error)throw new Error(r.error.message);
+      d=r&&r.data;
+    }catch(e){
+      openModal('👤 '+esc(day),'<div class="notice notice-error"><b>The class list could not be read.</b><br>'+esc(String(e.message||e))
+        +'</div><p style="font-size:.85rem">Run <b>database/complete-schema.sql</b> once (V12.93 adds the day roster), then try again.</p>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      return;
+    }
+    if(!d||d.ok===false){
+      openModal('👤 '+esc(day),'<div class="notice notice-error"><b>'+esc((d&&d.error)||'Not available on this build.')+'</b></div>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');return;
+    }
+    const learners=d.learners||[];
+    if(!learners.length){
+      openModal('👤 '+esc(day),'<div class="notice"><b>No active learners in '+esc(cls)+'.</b></div>','<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      return;
+    }
+    const opts=(cur)=>['present','absent','late','excused'].map(v=>'<option value="'+v+'"'+(String(cur||'').toLowerCase()===v?' selected':'')+'>'+v.charAt(0).toUpperCase()+v.slice(1)+'</option>').join('');
+    const rows=learners.map((x,i)=>'<tr><td>'+esc(x.name||x.ref||'')+'<br><small style="color:#64748b">'+esc(x.ref||'')+'</small></td>'
+      +'<td><select class="form-select at-day-mark" data-student="'+esc(x.student_id)+'">'
+      +'<option value=""'+(x.status?'':' selected')+'>— not marked —</option>'+opts(x.status)+'</select></td></tr>').join('');
+    this._dayJob={cls:cls,day:day};
+    openModal('👤 Register · '+esc(cls)+' · '+esc(day),
+      '<div class="notice" style="background:#f0f9ff;border-color:#bae6fd;color:#075985"><b>'+learners.length+' learner(s).</b> '
+      +'Each pupil is marked on this day only — nothing else on the register changes. A pupil left at “not marked” is left exactly as it is.</div>'
+      +'<div style="display:flex;gap:8px;margin:10px 0"><button type="button" class="btn btn-sm btn-outline" onclick="AT._dayAll(\'present\')">All present</button>'
+      +'<button type="button" class="btn btn-sm btn-outline" onclick="AT._dayAll(\'absent\')">All absent</button>'
+      +'<button type="button" class="btn btn-sm btn-outline" onclick="AT._dayAll(\'\')">Clear all</button></div>'
+      +'<div class="table-wrap" style="max-height:380px;overflow:auto"><table><thead><tr><th>Learner</th><th>Mark for '+esc(day)+'</th></tr></thead><tbody>'+rows+'</tbody></table></div>',
+      '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'
+      +'<button class="btn btn-primary" onclick="AT.saveDay()">💾 Save this day</button>');
+  },
+  _dayAll(v){document.querySelectorAll('.at-day-mark').forEach(sel=>{sel.value=v;});},
+  async saveDay(){
+    const job=this._dayJob||{};
+    if(!job.cls||!job.day){toast('Reopen the day and try again.','warning');return;}
+    const marks=[...document.querySelectorAll('.at-day-mark')]
+      .filter(sel=>String(sel.value||'').trim()!=='')
+      .map(sel=>({student_id:sel.dataset.student,status:sel.value}));
+    if(!marks.length){toast('Nothing changed — every pupil was left unmarked.','info');return;}
+    let d=null;
+    try{
+      const r=await sb.rpc('sc_attendance_mark_days',{p_class:job.cls,p_days:[job.day],p_status:'present',p_learner:null,p_marks:marks});
+      if(r&&r.error)throw new Error(r.error.message);
+      d=r&&r.data;
+    }catch(e){toast('Nothing was marked: '+String(e.message||e),'danger',10000);return;}
+    if(!d||d.ok===false){toast((d&&d.error)||'Nothing was marked.','danger',9000);return;}
+    try{ closeModal(); }catch(_){}
+    toast('✓ '+Number(d.marked||marks.length)+' learner(s) marked for '+job.day+'. Push to report sheets when the register is complete.','success',9000);
+    try{ await this.load(); }catch(_){}
+    try{ await this.missingDays(); }catch(_){}
+  },
   async markDays(cls){
     const picked=[...document.querySelectorAll('.at-md')].filter(c=>c.checked).map(c=>c.value);
     const status=(document.getElementById('at-md-status')||{}).value||'present';
@@ -798,6 +866,30 @@ const AT={
       });
     }catch(_){}
 
+    /* V12.93 (item 6) — THE ONLY PROOF THAT MATTERS: read back the ATTENDANCE
+       COLUMNS on the report sheet itself. "It said success" was the complaint;
+       this asks the same table the tutor's report-card page asks, and reports the
+       learner-by-learner truth (how many learners have a mark in an Attendance
+       column, and how many columns received one). */
+    let attProof={columns:0,learners:0,rows:0,missing:[]};
+    try{
+      const cols=await sb.from('assessment_columns').select('id,subject,class,term,session,name')
+        .eq('class',cls).ilike('name','%attend%').limit(200);
+      const mine=(cols&&cols.data||[]).filter(c=>window.SCTerm?SCTerm.periodEq(c,{term,session}):true);
+      attProof.columns=mine.length;
+      if(mine.length){
+        const r2=await sb.from('report_scores').select('column_id,student_id_ref,student_name,score')
+          .in('column_id',mine.map(c=>c.id)).limit(20000);
+        const seen=new Set();
+        (r2&&r2.data||[]).forEach(x=>{ if(x.score!=null){ attProof.rows++; seen.add(String(x.student_id_ref||x.student_name||'').toLowerCase()); } });
+        attProof.learners=seen.size;
+        (this.students||[]).forEach(st=>{
+          const k=String(st.admission_no||st.full_name||'').toLowerCase();
+          if(!seen.has(k)&&!seen.has(String(st.full_name||'').toLowerCase())) attProof.missing.push(st.full_name);
+        });
+      }
+    }catch(_){}
+
     /* REBUILD the published sheet, so the report card cannot print the old figure */
     let rebuilt=null;
     if(window.SCPush&&SCPush.rebuildSheets){
@@ -815,6 +907,13 @@ const AT={
                 + Number(subjRes.scored_columns||0) +' Attendance column(s).</div>'
               : '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f">The card-level figure is saved, but the per-subject pass did not run: '
                 + esc(subjRes.error||'no subject columns for this class') + '. Each subject row will show the card figure.</div>')
+          +'<div class="notice" style="background:'+(attProof.rows?"#f0fdf4;border-color:#86efac;color:#166534":"#fffbeb;border-color:#fcd34d;color:#78350f")+'">'
+          + (attProof.rows
+              ? '<b>On the report sheets now:</b> '+attProof.rows+' attendance mark(s) across '+attProof.columns+' Attendance column(s), covering '+attProof.learners+' learner(s). '
+                + 'Open <b>Report Cards</b>, choose this class and press <b>Load</b> — the figure is in the Attendance column of every subject row.'
+                + (attProof.missing.length?' <b>'+attProof.missing.length+'</b> learner(s) still have no mark: '+esc(attProof.missing.slice(0,6).join(', '))+(attProof.missing.length>6?'…':''):'')
+              : 'No Attendance column carries a mark yet for this period ('+attProof.columns+' column(s) exist). Nothing was proven on the sheet — press Push again after the register is complete, or create an <b>Attendance</b> column on the report-card page.')
+          + '</div>'
           +(rebuilt&&rebuilt.rebuilt!=null?'<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Report sheets rebuilt: '+esc(rebuilt.rebuilt)+'.</b> Open Report Cards and the figure is printed on every subject row — no Build press needed.</div>'
             :(rebuilt&&rebuilt.error?'<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f">The figure is saved; the sheet rebuild was refused: '+esc(rebuilt.error)+'. Open Report Cards and press <i>Load / Build</i>.</div>':'')),
         note:missing.length?'The learners listed as “not found” have no report_cards row for this period yet — press Build on the report-card page for this class, then push again. Nothing was lost; the count is on record.':'',
