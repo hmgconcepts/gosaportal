@@ -69,14 +69,18 @@ ok(push.indexOf("if p_dry_run then\n    return") > 0 || /if p_dry_run then[\s\S]
 
 console.log('\n3. the score actually reaches the subject column');
 ok(/c\.name ilike 'attendance%'/i.test(push), 'it targets the subject\'s own Attendance column');
-ok(/least\(round\(pct \/ 100 \* col\.max_mark, 2\), col\.max_mark\)/i.test(push),
+/* V12.93 — the claim is the CAP, not the name of the variable that holds the
+   column's maximum: least(..., max) can never exceed the column's mark. */
+ok(/least\(round\(pct\s*\/\s*100\s*\*\s*\w+\s*,\s*2\),\s*\w+\)/i.test(push),
   'the percentage is scaled to that column\'s max, never above it');
 ok(/insert into public\.report_scores/i.test(push), 'the mark is written through report_scores');
-ok(/update public\.report_scores\s*set score = sc/i.test(push.replace(/\s+/g, ' ')),
+/* V12.93 — the overwrite is an upsert now (one statement, no read-then-write
+   race): ON CONFLICT … DO UPDATE SET score = excluded.score. Same claim. */
+ok(/on conflict \(column_id, ?student_id_ref[\s\S]{0,240}?do update[\s\S]{0,240}?score=excluded\.score/i.test(push),
   'and an existing mark is overwritten (that is the point of a push)');
 ok(/exception when others then\s*null/i.test(push.replace(/\s+/g, ' ')),
   'one missing column cannot abort the whole push');
-ok(/on conflict \(class, term, session, student_id_ref, subject\)\s*do update/i.test(push.replace(/\s+/g, ' ')),
+ok(/on conflict \(class,\s*term,\s*session,\s*student_id_ref,\s*subject\)\s*do update/i.test(push.replace(/\s+/g, ' ')),
   're-pushing updates the same row rather than duplicating it');
 
 console.log('\n4. the sheet can read it back');

@@ -41,7 +41,12 @@ const noPolicy = await q(`
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
    order by 1`);
-const DENY_ALL_OK = new Set(['cbt_edit_log', 'cbt_results_recovery_log', 'cbt_retake_allowances']);
+/* V12.93 — tables that are deliberately unreachable from a client role. Every
+   read and write goes through a SECURITY DEFINER function whose arguments (a
+   learner's own reference, a staff check) are the only way in. A deny-all policy
+   set is the correct posture here, not an oversight. */
+const DENY_ALL_OK = new Set(['cbt_edit_log', 'cbt_results_recovery_log', 'cbt_retake_allowances',
+  'cbt_attempt_clocks']);
 for (const r of noPolicy.filter(x => x.policies === 0)) {
   add(DENY_ALL_OK.has(r.relname) ? 'INFO' : 'WARN', 'RLS-DENY-ALL',
       `table ${r.relname} has RLS enabled with NO policies — deny-all for every client role`);
@@ -74,13 +79,17 @@ const anon = await q(`
    and asserted on every run. These are exactly the RPCs the signed-out pages
    call (submit_admission on apply.html, verify_certificate on
    verify-certificate.html, lookup_login_email on forgot-password.html, the
-   cbt_* / sc_cbt_* public-exam family on cbt-exam.html, the licence banner and
+   cbt_* / sc_cbt_* public-exam family on cbt-exam.html (V12.93 adds
+   sc_cbt_clock — the exam page runs signed-out, and the only thing that function
+   returns is the end of the caller's OWN sitting: it takes an exam code and the
+   candidate's own reference, writes one row per (exam, learner) and reveals no
+   mark, no other learner and no list), the licence banner and
    keep-alive heartbeat that run on every page) plus the predicates that RLS
    policies evaluate. A function that is NOT in this list and is still reachable
    by anon is a regression, and is reported as HIGH. */
 const ANON_BY_DESIGN = new RegExp(
   '^(cbt_get_public_exam|cbt_submit|cbt_store_pending|cbt_proctor_register' +
-  '|sc_cbt_(resolve_code|take_link|save_flags|window_state)' +
+  '|sc_cbt_(resolve_code|take_link|save_flags|window_state|clock)' +
   '|lookup_login_email|submit_admission|submit_exam_registration|get_exam_registration_link' +
   '|verify_certificate' +
   '|sc_(keep_alive|heartbeat_health|installed_packs|license_status|license_locked|currency' +
