@@ -1,55 +1,64 @@
 {
-  "name": "School Connect — Build & Run a Free School Platform | HMG Concepts",
-  "short_name": "School Connect",
-  "description": "Free no-code generator that builds complete school management platforms with voting, push notifications, PWA install and SEO lead-gen.",
+  "name": "God of Seed Academy",
+  "short_name": "GoSA",
+  "description": "God of Seed Academy \u2014 school management, results, CBT and attendance.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "minimal-ui", "browser"],
+  "display_override": [
+    "window-controls-overlay",
+    "minimal-ui",
+    "browser"
+  ],
   "orientation": "portrait-primary",
   "background_color": "#ffffff",
-  "theme_color": "#4f46e5",
-  "categories": ["education", "productivity", "business"],
-  "lang": "en-US",
-  "dir": "ltr",
-  "shortcuts": [
+  "theme_color": "#0f766e",
+  "categories": [
+    "education",
+    "productivity"
+  ],
+  "lang": "en",
+  "icons": [
     {
-      "name": "Start Building",
-      "short_name": "Build",
-      "url": "./builder.html",
-      "description": "Open the 6-step wizard to generate a school platform",
-      "icons": [{ "src": "assets/img/logo.svg", "sizes": "192x192", "type": "image/svg+xml" }]
+      "src": "assets/img/logo-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "name": "Voting Demo",
-      "short_name": "Voting",
-      "url": "./voting.html",
-      "description": "See the voting & polls module in action",
-      "icons": [{ "src": "assets/img/logo.svg", "sizes": "192x192", "type": "image/svg+xml" }]
+      "src": "assets/img/logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "name": "Notifications",
-      "short_name": "Alerts",
-      "url": "./notifications.html",
-      "description": "Open the multi-channel notification center",
-      "icons": [{ "src": "assets/img/logo.svg", "sizes": "192x192", "type": "image/svg+xml" }]
+      "src": "assets/img/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/img/logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
-  "icons": [
-    { "src": "assets/img/logo.svg", "sizes": "48x48",   "type": "image/svg+xml", "purpose": "any" },
-    { "src": "assets/img/logo.svg", "sizes": "72x72",   "type": "image/svg+xml", "purpose": "any" },
-    { "src": "assets/img/logo.svg", "sizes": "96x96",   "type": "image/svg+xml", "purpose": "any" },
-    { "src": "assets/img/logo.svg", "sizes": "144x144", "type": "image/svg+xml", "purpose": "any" },
-    { "src": "assets/img/logo.svg", "sizes": "192x192", "type": "image/svg+xml", "purpose": "any maskable" },
-    { "src": "assets/img/logo.svg", "sizes": "512x512", "type": "image/svg+xml", "purpose": "any maskable" }
-  ],
-  "screenshots": [
+  "shortcuts": [
     {
-      "src": "assets/img/og-cover.svg",
-      "sizes": "1200x630",
-      "type": "image/svg+xml",
-      "form_factor": "wide",
-      "label": "School Connect — Free school management platform"
+      "name": "Dashboard",
+      "short_name": "Home",
+      "url": "./dashboard.html"
+    },
+    {
+      "name": "Report Cards",
+      "short_name": "Results",
+      "url": "./report-cards.html"
+    },
+    {
+      "name": "Attendance",
+      "short_name": "Attendance",
+      "url": "./attendance.html"
     }
   ],
   "prefer_related_applications": false
