@@ -970,6 +970,43 @@ def build(raw: str) -> tuple[str, dict]:
         else:
             out += '\n' + prelude
 
+    # ---- 10a2. blank lines outside dollar-quoted bodies (V12.94) -------------
+    # The 1,000,000-byte box is the binding constraint, and a run of empty lines
+    # between two statements carries no meaning at all. Inside a `$$ ... $$` body
+    # a blank line can be part of a literal, so the rewrite walks the text and
+    # touches nothing while a dollar quote is open.
+    def _squeeze_blanks(text):
+        out, i, n = [], 0, len(text)
+        in_dollar = False
+        tag = ''
+        blank_run = 0
+        lines = text.split('\n')
+        for line in lines:
+            if not in_dollar:
+                for m in re.finditer(r'\$([A-Za-z_][A-Za-z0-9_]*)?\$', line):
+                    if in_dollar and m.group(0) == tag:
+                        in_dollar = False
+                    elif not in_dollar:
+                        in_dollar = True
+                        tag = m.group(0)
+                if line.strip() == '':
+                    blank_run += 1
+                    if blank_run > 1:
+                        continue
+                else:
+                    blank_run = 0
+                out.append(line)
+            else:
+                out.append(line)
+                for m in re.finditer(r'\$([A-Za-z_][A-Za-z0-9_]*)?\$', line):
+                    if m.group(0) == tag:
+                        in_dollar = False
+        return '\n'.join(out)
+    _before = len(out)
+    out = _squeeze_blanks(out)
+    if len(out) != _before:
+        stats['blank-lines-collapsed'] = _before - len(out)
+
     # ---- 10b. comment-on statements fitted to one short line (V12.86) --------
     # The pack is pasted into a 1,000,000-byte box. These `comment on` values are
     # documentation for whoever opens the database; the full wording lives in the
@@ -1240,6 +1277,66 @@ def main():
     if len(out.encode('utf-8')) != before_k:
         print(f'  comment-on    {before_k - len(out.encode("utf-8")):>10,} B  moved to the raw file '
               f'(databases docs, no object)')
+    # ---- 12. comment prose, when (and only when) the box demands it ----------
+    # A run of `--` lines carries no meaning to Postgres, inside a function body or
+    # between statements, but this file has to fit a 1,000,000-byte box. The raw
+    # schema keeps every word, so the shipped pack drops comments only when the
+    # build would otherwise be refused, and only where it is provably inert:
+    #   • never inside a string literal (single-quote parity is tracked per line),
+    #   • never a line carrying a V5.8 / V12.x marker (the audits and the release
+    #     notes rely on those, and a maintainer needs to know which release a fix
+    #     came from),
+    #   • never code — only lines whose first non-space characters are `--`.
+    def _drop_comment_lines(text, need):
+        out, freed = [], 0
+        in_str = False          # inside a '...' literal (may span lines)
+        in_block = False        # inside a /* ... */ comment
+        for line in text.split('\n'):
+            stripped = line.strip()
+            opens = '/*' in line and '*/' not in line
+            closes = '*/' in line and not opens
+            # a line strictly INSIDE a block comment is prose: keep the opening
+            # line (it carries the V12.x marker a maintainer searches for) and the
+            # closing line, drop the middle.
+            middle_of_block = in_block and not closes
+            inert = (not in_str and (
+                        (not in_block and stripped.startswith('--')) or middle_of_block))
+            keep = 'V5.8' in line or ('V12.' in line and not middle_of_block)
+            if inert and not keep and freed < need:
+                freed += len(line.encode('utf-8')) + 1
+                if opens:
+                    in_block = True
+                continue
+            if opens:
+                in_block = True
+            if closes:
+                in_block = False
+            # Re-read the quote state from this line. The scan stops at a `--`
+            # that is not inside a string: an apostrophe in a comment ("the
+            # school's price list") must never be mistaken for a string delimiter,
+            # or every line after it would be treated as un-strippable.
+            i = 0
+            while i < len(line):
+                c = line[i]
+                if c == "'":
+                    if in_str and line[i+1:i+2] == "'":
+                        i += 2
+                        continue
+                    in_str = not in_str
+                elif c == '-' and not in_str and line[i+1:i+2] == '-':
+                    break
+                i += 1
+            out.append(line)
+        if freed:
+            stats['comment-lines-dropped'] = freed
+        return '\n'.join(out)
+
+    _pre = len(out.encode('utf-8')) + len(HEADER_TMPL(len(out.encode('utf-8'))).encode('utf-8'))
+    if _pre > LIMIT:
+        # keep a real margin: the next release must not have to trim prose to add a
+        # three-line function. 20 KB of a 1,000,000 B box is about 2%.
+        out = _drop_comment_lines(out, _pre - LIMIT + 20000)
+
     body = out
     size = len(body.encode('utf-8'))
     for _ in range(6):

@@ -199,7 +199,15 @@ ok('UTME subject tabs + repair persist both question columns',all(x in cbt+manag
 ok('Report outputs use sample layout classes',all(x in report for x in ['sample-report','class-sheet','subject-sheet','AFFECTIVE DOMAIN','PSYCHOMOTOR DOMAIN','OFFICIAL']))
 ok('Report Cards routes all three print actions through ReportEngine',all(x in rc for x in ['ReportEngine.renderStudent','ReportEngine.renderClass','ReportEngine.renderSubject']))
 ok('Official reports exclude implicit raw CBT/LMS data and preserve blank cells','raw CBT/reading/LMS attempts are NOT injected' in report and 'scoreCell(row,field)' in report and 'data-has-score' in rc)
-ok('Report grid scopes scores by subject and does not save blank as zero',".eq('subject',this.ctx.subject)" in rc and "String(el.value||'').trim()===''" in rc)
+# V12.94 — the grid no longer filters with `.eq('subject', ...)` on the query:
+# it loads every subject's rows for the class once and keys them by subject, which
+# is strictly stronger (the old byte-equality match dropped rows written under a
+# different spelling, and the map then showed one figure for every subject). What
+# must be true now: the key carries the subject, and a shared whole-class row is
+# distinguishable from a subject's own mark.
+ok('Report grid scopes scores by subject and does not save blank as zero',
+   ("map[ref + '|' + s.column_id + '|'" in rc) and ("_subjKey(raw)" in rc)
+   and ("data-shared" in rc) and ("String(el.value||'').trim()===''" in rc))
 ok('Report card prints explicit promotion decision','loadPromotionStatus' in report and 'PROMOTION NOT YET DECIDED' in report and 'promotion-status' in report)
 ok('Bulk CBT push filters by purpose and delegates to authorized canonical server writer',all(x in report for x in ['openBulkCBTExportModal','be-class','be-subject','be-term','be-session','be-purpose','pushOneCBTExam',"rpc('sc_cbt_bulk_push_exam_v2'"]))
 profile=(ROOT/'profile.html').read_text();timetable=(ROOT/'timetable-generator.html').read_text();enterprise=(ROOT/'assets/js/enterprise.js').read_text()
