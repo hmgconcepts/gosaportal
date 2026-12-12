@@ -1733,37 +1733,89 @@ const ReportEngine = {
          the results are added up. A batch that fails says WHICH exams failed and
          leaves the ones already committed in place — the push is idempotent, so
          pressing again only re-writes what is missing. */
-      const CHUNK = Number(window.SC_BULK_PUSH_CHUNK || 4);
-      const chunks = [];
-      for (let i = 0; i < ids.length; i += CHUNK) chunks.push(ids.slice(i, i + CHUNK));
-      let out = { ok:false, saved:0, verified:0, created_columns:0, healed_columns:0,
+      /* V12.94 (items 2/3/6) — ADAPTIVE BATCHING, AND A RESULT YOU CANNOT MISS.
+         A fixed chunk of four exams still dies on ONE exam with six hundred
+         results: Postgres cancels the statement and the operator gets
+         "statement timeout" with no idea which exam, or whether anything landed.
+         So a chunk that fails on a timeout is SPLIT IN HALF and retried, down to
+         a single exam; a single exam that still times out is reported by NAME with
+         the row count, the remedy, and the fact that nothing from it was written.
+         Every attempt is also shown live, so the dialog is never a blank wait. */
+      const CHUNK = Math.max(1, Number(window.SC_BULK_PUSH_CHUNK || 4));
+      const out = { ok:false, saved:0, verified:0, created_columns:0, healed_columns:0,
                   skipped_prep:0, skipped_unverified:0, skipped_unidentified:0, skipped_manual:0,
                   exam_count:0, total_results:0, sheets:[], exams:[], errors:[] };
-      const failed = [];
-      for (let ci = 0; ci < chunks.length; ci++) {
-        if (btn) btn.textContent = '⏳ Pushing ' + (ci+1) + ' of ' + chunks.length + '…';
+      const failed = [], okExams = [], log = [];
+      const isTimeout = (m) => /statement timeout|canceling statement|57014|timeout|timed out/i.test(String(m||''));
+      const examName = (id) => { const e=(this._bulkCBT.exams||[]).find(x=>String(x.id)===String(id));
+        return e ? ((e.code||'') + (e.title?' · '+e.title:'')) : String(id).slice(0,8); };
+
+      const paint = (line) => {
+        log.push(line);
+        try{
+          const box=document.getElementById('sc-push-log');
+          if(box) box.innerHTML = log.slice(-9).map(l=>'<div>'+this.esc(l)+'</div>').join('');
+        }catch(_){ }
+      };
+      try{
+        openModal('⏳ Pushing CBT scores — live log',
+          '<div id="sc-push-log" style="font:12px/1.7 ui-monospace,Menlo,monospace;background:#0f172a;color:#e2e8f0;border-radius:10px;padding:12px;min-height:120px">'
+          +(log.length?log.slice(-9).map(l=>'<div>'+this.esc(l)+'</div>').join(''):'<div>starting…</div>')+'</div>'
+          +'<p style="font-size:.82rem;color:#475569;margin:10px 0 0">You can close this window; the push continues and the result is shown at the end. Nothing is written twice.</p>',
+          '<button class="btn btn-outline" onclick="closeModal()">Hide</button>');
+      }catch(_){ }
+
+      const pushOne = async (chunk) => {
         const part = await rpc.rpc('sc_cbt_bulk_push_batch_v1',{
-          p_exam_ids: chunks[ci], p_destination: dest==='__exam__'?null:dest, p_create_missing: auto,
+          p_exam_ids: chunk, p_destination: dest==='__exam__'?null:dest, p_create_missing: auto,
           p_max_mark: maxMark, p_verified_only: verifiedOnly, p_attempt_policy: attemptPolicy,
           p_subject_filter: subjectFilter||null, p_require_midterm: purpose==='midterm'
         });
         const msg = part.error ? (part.error.message||'Server bulk push failed')
                   : ((part.data && (part.data.message||part.data.error)) || (part.data && part.data.ok===true ? '' : 'Server did not confirm the batch'));
-        if (part.error || !part.data || part.data.ok !== true) {
-          failed.push(msg + ' [exams: ' + chunks[ci].length + ']');
-          continue;
+        return { part, msg };
+      };
+
+      const runChunk = async (chunk) => {
+        paint('→ pushing ' + chunk.length + ' exam(s): ' + chunk.map(examName).join(', '));
+        const { part, msg } = await pushOne(chunk);
+        if (!part.error && part.data && part.data.ok === true) {
+          const d = part.data;
+          ['saved','verified','created_columns','healed_columns','skipped_prep','skipped_unverified',
+           'skipped_unidentified','skipped_manual','exam_count','total_results'].forEach(k => {
+            out[k] = Number(out[k]||0) + Number(d[k]||0);
+          });
+          if (Array.isArray(d.sheets)) out.sheets = out.sheets.concat(d.sheets);
+          if (Array.isArray(d.exams)) out.exams = out.exams.concat(d.exams);
+          if (Array.isArray(d.errors)) out.errors = out.errors.concat(d.errors);
+          okExams.push(...chunk);
+          out.ok = Number(out.saved) > 0;
+          paint('✓ saved ' + Number(d.saved||0) + ' row(s) from ' + chunk.length + ' exam(s)');
+          return true;
         }
-        const d = part.data;
-        ['saved','verified','created_columns','healed_columns','skipped_prep','skipped_unverified',
-         'skipped_unidentified','skipped_manual','exam_count','total_results'].forEach(k => {
-          out[k] = Number(out[k]||0) + Number(d[k]||0);
-        });
-        if (Array.isArray(d.sheets)) out.sheets = out.sheets.concat(d.sheets);
-        if (Array.isArray(d.exams)) out.exams = out.exams.concat(d.exams);
-        if (Array.isArray(d.errors)) out.errors = out.errors.concat(d.errors);
-        out.ok = Number(out.saved) > 0;
+        if (chunk.length > 1 && isTimeout(msg)) {
+          const half = Math.ceil(chunk.length/2);
+          paint('⚠ timeout on a batch of ' + chunk.length + ' — splitting into ' + half + ' and ' + (chunk.length-half));
+          await runChunk(chunk.slice(0, half));
+          await runChunk(chunk.slice(half));
+          return true;
+        }
+        const label = chunk.length === 1 ? examName(chunk[0]) : chunk.length + ' exam(s)';
+        failed.push(label + ' — ' + msg);
+        paint('✗ ' + label + ' FAILED: ' + msg);
+        return false;
+      };
+
+      for (let i = 0; i < ids.length; i += CHUNK) {
+        if (btn) btn.textContent = '⏳ Pushing ' + (Math.min(i+CHUNK, ids.length)) + ' of ' + ids.length + '…';
+        await runChunk(ids.slice(i, i + CHUNK));
       }
-      if (failed.length && Number(out.saved) === 0) throw new Error(failed[0]);
+      window.__scPushLog = log;
+      window.__scPushOkExams = okExams;
+      if (failed.length && Number(out.saved) === 0) {
+        /* every attempt failed: say ALL of it, by name, not just the first */
+        throw new Error(failed.join('  •  '));
+      }
       window.__scPushFailures = failed;
       result = { data: out };
       if(window.App&&App.logActivity)App.logActivity('bulk-push-cbt','report_scores',Number(out.saved||0)+' rows from '+ids.length+' CBTs');
@@ -1794,7 +1846,9 @@ const ReportEngine = {
               +(out.healed_columns?' · '+Number(out.healed_columns)+' destination column(s) repaired (a rehearsal label removed — no mark touched)':'')+'.</div>'
               +'<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>The published report sheets for this class and period are being rebuilt</b> so the report card prints these marks immediately — no Build press needed.</div>'
               +'<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Read back from the database:</b> the report card selects these exact rows for this term and session. Open it and the marks are there.</div>',
-            note:'Overlapping CBTs were merged into one score per student, subject and destination using the '+attemptPolicy+' attempt policy. Retrying is idempotent.',
+            note:'Overlapping CBTs were merged into one score per student, subject and destination using the '+attemptPolicy+' attempt policy. Retrying is idempotent.'
+              +(failed.length?'<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#92400e;margin-top:8px"><b>'+failed.length+' exam(s) did not go through:</b><br>'+failed.map(x=>this.esc(x)).join('<br>')
+                +'<br><span style="font-size:.85rem">Those marks were NOT changed. Re-select only those exams and press again — a successful exam is never written twice.</span></div>':''),
             openHref:'report-cards.html',openLabel:'Report Cards'});
           return;
         }
