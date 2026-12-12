@@ -211,6 +211,139 @@ The page now carries a **quality rules** section beside the library and the
 five-minute guide: specificity, one next step, no surprises, consistent voice, and
 "check the band" — the five things that actually go wrong on a report card.
 
+## Round 45 — a school day has two attendances
+
+### The modelling error behind item 9
+`public.attendance` held **one row per learner per day**. A school day is attended
+twice — morning and afternoon — and a learner can be present at 8am and collected at
+break. One row cannot express that, so the push could only ever say "here" or "not
+here", and half-days were invisible.
+
+`slot` ('am', 'pm', and 'day' for a whole-day mark) is now a first-class column,
+uniqueness moved from `(student_id, date)` to `(student_id, date, slot)`, and every
+row written before this release became `'day'` — **no history lost, no figure already
+pushed changed**.
+
+- `sc_attendance_mark_days(..., p_slot)` writes one session; omitting the argument
+  keeps the old whole-day behaviour, so no caller breaks.
+- `sc_attendance_register(class, day)` returns the whole class with **both sessions
+  side by side**, so the register page needs one round trip, not one per learner.
+- The register page gained a **Session** selector (Whole day / Morning / Afternoon);
+  load, save and the bulk-mark actions all carry it, and the save toast names the
+  session so a teacher never wonders which half of the day they just wrote.
+
+### The score needed no new arithmetic — and that is the point
+`sc_push_attendance_per_subject` already scored present+late over *recorded rows* in
+the range. With two rows per day that ratio is the truth by construction: present in
+both sessions = full mark, present in one = exactly half, and a register nobody took
+leaves the denominator instead of being invented as an absence.
+
+Proven by `tools/verification/t92-attendance-slots.mjs` (**23/0**, in the gate):
+
+| Scenario | Report card |
+|---|---|
+| Ada present morning **and** afternoon, 4 days | **5/5** |
+| Bola present mornings only, 4 days | **2.5/5** — exactly half |
+| One afternoon recovered for Bola | **3.13/5** (5 of 8 sessions), one row, overwritten |
+| An afternoon nobody recorded | **3.57/5** (5 of 7) — no absence invented |
+| A caller that names no session | still writes a whole-day row; old figure unchanged |
+
+### Also in this round
+- **Bulk push acknowledged on click (item 2).** The handler used to await two queries
+  before showing anything; any failure there was silent, which is why the button
+  looked dead. It now opens a progress dialog immediately and converts every failure
+  into a visible message that states nothing was written.
+- **Class teachers get "Push to report sheets" (item 8).** The button was
+  `data-admin-only`, so the role filter hid it in the teacher portal. It is staff-only
+  now; the server still checks the class.
+
+## Round 46 — the gaps the two-session change exposed
+
+### "Days with no register" now sees sessions
+A day with only the morning taken was reported as **covered**, when in fact the
+afternoon is missing and the push will score that day on one session. The report now
+separates two different failures a head teacher must not confuse:
+
+| What the register holds for a day | What the report says |
+|---|---|
+| Morning and afternoon | covered — nothing to do |
+| One whole-day mark | covered — a day mark is a day |
+|Morning only *(or afternoon only)* | **partial**: names the missing session, with a button that opens that day in that session, ready to mark |
+| Nothing | fully missing — every learner scores nothing for it until it is marked |
+
+Proven in `t92` (now **28/0**): every day covered → no gap and **no false alarm**; one
+session removed → a partial gap naming `pm`; the whole day removed → a full gap and a
+verdict a head teacher can act on.
+
+### The bulk CBT push now warns before it destroys anything
+The push replaces whatever is already in the destination column. It used to say so
+afterwards. `executeBulkCBTPush()` now counts the existing marks in the destination
+columns **from the ledger** and, if there are any, stops at a confirmation that names
+the exams, the real number of marks about to be overwritten, and the columns — while
+saying plainly that the previous figures cannot be recovered. If the count cannot be
+read it does not assume the columns are empty; it still asks. Cancel writes nothing.
+
+### A 344-byte budget is not a plan
+The published schema is **999,656 B** against Supabase's 1,000,000-byte limit. It fit
+only by retiring an RPC I had shipped last round that no page called
+(`sc_attendance_register`) — the page reads the ledger directly. That is the last of
+the free space: the next schema change needs the file split into base + migrations.
+
+## Round 47 — the schema is now safe AND complete
+
+### Safe: the 1 MB cap stopped being the architect
+`complete-schema.sql` had reached 999,656 bytes against Supabase's 1,000,000-byte
+SQL-editor limit — 344 bytes of headroom, which is not headroom. The last schema
+change was paid for by deleting a working RPC.
+
+The install path is now **three parts**, contiguous slices of the same file, each
+far below the cap:
+
+| Part | Bytes | What is in it |
+|---|---|---|
+| `database/schema/01-structure.sql` | 345,000 | extensions, types, tables, columns, indexes, constraints, seed data |
+| `database/schema/02-functions.sql` | 324,600 | all 310 RPCs |
+| `database/schema/03-security.sql` | 345,300 | policies, triggers, grants, RLS |
+
+They are cut at statement boundaries and **asserted to reconstruct
+`complete-schema.sql` byte for byte** — nothing is reordered, so applying 01, 02, 03
+is identical to applying the single file. `complete-schema.sql` remains the artefact
+every tool, gate and comparison uses, and the build no longer refuses to write just
+because that file passed 1 MB: the cap now belongs to the parts.
+
+`tools/prune-schema-duplicates.py` (dry-run by default) and
+`tools/verify-schema-equivalence.mjs` (nine-section catalogue diff) make any future
+compaction provable rather than hopeful.
+
+### Complete: every call, table, column and bucket is now checked
+`tools/audit-schema-completeness.py` reads the **real catalogue** (dumped by
+`tools/schema-catalog.mjs` from a live PostgreSQL, not by guessing at SQL text) and
+cross-checks it against every page and script. It found three genuine defects:
+
+1. **`students.class_name` did not exist.** The fee sheet asks PostgREST for
+   `students(full_name,class_name,admission_no)`; the table only had `class`, so
+   that embedded read failed and the sheet rendered without class names. Added as a
+   **generated** column, so it can never drift from `class`.
+2. **The `branding` and `signatures` buckets were never created.** Settings and My
+   Profile upload the crest and the principal's signature there; only `archives` was
+   seeded, so every upload answered *Bucket not found*. Both are seeded now, public
+   read, staff write.
+3. **`platform-health.html` probed `select('count')` on `sc_keepalive_sources`** — a
+   column that does not exist, so the health console reported a healthy table as
+   broken. It probes `source` now.
+
+Its first run claimed 307 gaps; almost all were the audit's own parser blaming the
+outer table for columns inside PostgREST embeddings (`cbt_exams(title,subject,...)`).
+The parser now understands `alias:col`, `col::cast`, `col->>json`, `embed(...)` and
+`embed!inner(...)`, which is the difference between a gate people trust and one they
+switch off. **Result: 143 tables, 5 views, 310 functions, 146 RPCs, 2 buckets — 0 gaps.**
+
+### Verification
+`audit-schema-completeness` **COMPLETE** · `verify-complete-schema` ALL PASS ·
+equivalence gate: the only catalogue difference vs V12.94 is the intended
+`students.class_name` · `audit-v5` **513/0** · `audit-wiring` ALL PASS ·
+`audit-template-drift` 69/69 · `t92` **28/0** · `t91` 12/0 · `t90` 6/0 · `t89` 17/0.
+
 ## Open
 * `t87` (push reaches the card) and `tmp-bulk-timeout` are slow in this sandbox
   (load average 8 on 2 shared cores); both are being re-measured.

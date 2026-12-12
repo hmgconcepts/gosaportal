@@ -940,7 +940,7 @@ const PH={
       }catch(e){ checks.push({name:'sc_heartbeat', ok:false, detail:e.message}); }
       // sc_keepalive_sources readable
       try{
-        const r=await sb.from('sc_keepalive_sources').select('count').limit(1);
+        const r=await sb.from('sc_keepalive_sources').select('source').limit(1);   /* V12.94 — 'count' is not a column; the probe reported a healthy table as broken */
         checks.push({name:'sc_keepalive_sources (14 layers)', ok:!r.error, detail: r.error?r.error.message:`Table exists — ${r.data?r.data.length:0} sources tracked`});
       }catch(e){ checks.push({name:'sc_keepalive_sources', ok:false, detail:e.message}); }
       // sc_license_status
