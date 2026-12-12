@@ -735,19 +735,46 @@ const AT={
       this._cols=(r&&r.data)||[];
     }catch(_){ this._cols=[]; }
   },
+  /* V12.94 (item 7) — the option list for the term/session drop-downs.
+     Falls back to a single option (the current period) so the modal still works
+     before any academic period is configured. */
+  _periodOptions(kind, current){
+    const values = Array.isArray(this._periods) ? this._periods.map(p => (p&&p[kind])||'').filter(Boolean) : [];
+    const uniq = [];
+    values.forEach(v => { if(!uniq.some(x => String(x).toLowerCase() === String(v).toLowerCase())) uniq.push(v); });
+    if (current && !uniq.some(v => String(v).toLowerCase() === String(current).toLowerCase())) uniq.unshift(current);
+    if (!uniq.length) return '<option value="">— no academic period configured —</option>';
+    return uniq.map(v => '<option value="'+esc(v)+'"'+(String(v).toLowerCase()===String(current||'').toLowerCase()?' selected':'')+'>'+esc(v)+'</option>').join('');
+  },
+  /* load the school's academic periods once, so both drop-downs are real lists */
+  async loadPeriods(){
+    this._periods = this._periods || [];
+    try{
+      const r = await sb.from('academic_periods').select('term,session,starts_on,ends_on').order('starts_on',{ascending:false}).limit(60);
+      if(!r.error && Array.isArray(r.data)) this._periods = r.data;
+    }catch(_){ }
+    return this._periods;
+  },
   async pushToReports(){
     const cls=document.getElementById('at-class').value;
     if(!cls){toast('Choose a class first.','warning');return;}
     const cur=window.SCTerm?await SCTerm.resolve(sb):{term:'',session:'',notices:[]};
+    await this.loadPeriods();
     await this.loadColumnsFor(cls,cur.term,cur.session);
     const cov=this._coverage;
     openModal('🚀 Push attendance → report sheets · '+cls,
       '<p style="font-size:.85rem;color:var(--gray-600)">Counts each learner\'s <b>present + late</b> days between the two dates and writes <b>present / school days</b> onto their report sheet for this term. Re-pushing updates the same rows — never duplicates.</p>'+
-      (cur.complete?'':'<div class="notice notice-error" style="margin-bottom:10px"><b>No term/session is recorded as current.</b> Type them below — a score written without a period can never appear on a report card.</div>')+
+      (cur.complete?'':'<div class="notice notice-error" style="margin-bottom:10px"><b>No term/session is recorded as current.</b> Choose one below — a score written without a period can never appear on a report card.</div>')+
       (cov&&cov.missingDays&&cov.missingDays.length?'<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f;margin-bottom:10px"><b>'+cov.missingDays.length+' school day(s) in this term have no register saved.</b> Those days will count as “not present” for every learner. Take them first if the class met: <a href="attendance.html" style="font-weight:800">open the register</a>.</div>':'')+
       '<div class="grid grid-2">'+
-      '<div class="form-group"><label>Term</label><input class="form-input" id="atp-term" value="'+(cur.term||'')+'" '+(cur.complete?'':'')+'></div>'+
-      '<div class="form-group"><label>Session</label><input class="form-input" id="atp-session" value="'+(cur.session||'')+'"></div>'+
+      /* V12.94 (item 7) — TERM AND SESSION MUST BE CHOSEN, NOT TYPED.
+         A typed period is a period that can be spelled differently from the one
+         the report card joins on: "First term", "FIRST TERM", "1st Term" all look
+         right and none of them matches, so the push "succeeds" and the card stays
+         blank. These are drop-downs built from the school's own academic periods,
+         with the current one preselected. Nothing is typed. */
+      '<div class="form-group"><label>Term</label><select class="form-input" id="atp-term">'+this._periodOptions('term',cur.term||'')+'</select></div>'+
+      '<div class="form-group"><label>Session</label><select class="form-input" id="atp-session">'+this._periodOptions('session',cur.session||'')+'</select></div>'+
       '<div class="form-group"><label>Term start date</label><input class="form-input" id="atp-start" type="date" value="'+(cur.start||'')+'"></div>'+
       '<div class="form-group"><label>Term end date (or today)</label><input class="form-input" id="atp-end" type="date" value="'+(cur.end||scDay(new Date()))+'"></div>'+
       '<div class="form-group"><label>Column these scores appear in</label><select class="form-input" id="atp-column">'+
