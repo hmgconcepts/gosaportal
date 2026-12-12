@@ -4642,6 +4642,7 @@ create or replace function public.sc_push_attendance_per_subject(
   p_column text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare st record; subj text; pres int; tot int; days int; pct numeric; sc numeric; cmx numeric;
+  sess_per_day int := 1; reg_sessions int := 0;
   cid uuid; n int:=0; made int:=0; ver int:=0; learners int:=0; preview jsonb:='[]'::jsonb; subj_list text[];
   cols_touched text[]:='{}';
   sheet jsonb:='{}'::jsonb;
@@ -4653,6 +4654,10 @@ begin
     return jsonb_build_object('ok',false,'error','Give the term and session before pushing: a row without them can never appear on a report card, so nothing was written.'); end if;
   select count(distinct a.date) into days from public.attendance a
    where public.sc_normalize_name(a.class)=public.sc_normalize_name(p_class) and a.date between p_start and p_end;
+  select count(*) into reg_sessions from public.attendance a2
+   where public.sc_normalize_name(a2.class)=public.sc_normalize_name(p_class)
+     and a2.date between p_start and p_end and lower(coalesce(a2.slot,'day')) in ('am','pm');
+  sess_per_day := case when coalesce(reg_sessions,0) > 0 then 2 else 1 end;
   if coalesce(days,0)=0 then
     return jsonb_build_object('ok',false,'error','The register is empty for this class in the chosen range, so there is nothing honest to push.'); end if;
   /* EVERY subject the class is taught gets the same figure in ITS OWN column.
@@ -4685,10 +4690,10 @@ and public.sc_normalize_name(x.session)=public.sc_normalize_name(p_session)
   for st in select id, full_name, admission_no, class from public.students
              where public.sc_normalize_name(class)=public.sc_normalize_name(p_class)
                and coalesce(status,'active') not in ('left','inactive') loop
-    select count(*) filter (where lower(status) in ('present','late')), count(*) into pres, tot
+    select count(*) filter (where lower(status) in ('present','late')) into pres
       from public.attendance where student_id=st.id and date between p_start and p_end;
     learners:=learners+1;
-    tot:=greatest(coalesce(days,0),coalesce(tot,0));
+    tot:=coalesce(days,0) * greatest(1, coalesce(sess_per_day,1));
     pct:=case when tot>0 then least(100,round(coalesce(pres,0)::numeric*100/tot,2)) else 0 end;
     foreach subj in array coalesce(subj_list,'{}') loop
       cid:=null; cmx:=null;
@@ -4759,7 +4764,7 @@ and public.sc_normalize_name(x.session)=public.sc_normalize_name(p_session)
       end if;
     end loop;
   end loop;
-  if p_dry_run then return jsonb_build_object('ok', true, 'dry_run', true, 'preview', coalesce(preview, '[]'::jsonb),
+  if p_dry_run then return jsonb_build_object('ok', true, 'dry_run', true, 'sessions_per_day', sess_per_day, 'school_days', days, 'chances', coalesce(days,0)*greatest(1,coalesce(sess_per_day,1)), 'preview', coalesce(preview, '[]'::jsonb),
     'would_write',jsonb_array_length(coalesce(preview,'[]'::jsonb)),'days',days,
     'subjects',coalesce(array_length(subj_list,1),0),'students',learners,'subject_list',to_jsonb(subj_list)); end if;
   select count(*) into ver from public.report_scores rs where rs.source='attendance'
@@ -4767,7 +4772,7 @@ and public.sc_normalize_name(x.session)=public.sc_normalize_name(p_session)
     and public.sc_normalize_name(rs.term)=public.sc_normalize_name(p_term)
     and public.sc_normalize_name(rs.session)=public.sc_normalize_name(p_session);
   sheet:=public.sc_report_publish(p_class,p_term,p_session,true);
-  return jsonb_build_object('ok',n>0,'saved',n,'verified',ver,'rows',n,'students',learners,
+  return jsonb_build_object('ok',n>0,'sessions_per_day',sess_per_day,'school_days',days,'chances',coalesce(days,0)*greatest(1,coalesce(sess_per_day,1)),'saved',n,'verified',ver,'rows',n,'students',learners,
     'marks_written',n,'scored_columns',coalesce(array_length(cols_touched,1),0),'days',days,
     'subjects',coalesce(array_length(subj_list,1),0),'subject_list',to_jsonb(subj_list),
     'created_columns',made,'sheet',sheet,

@@ -1,12 +1,12 @@
 {
  "_meta": {
-  "built_bytes": 1000386,
-  "built_from_bytes": 1602794,
+  "built_bytes": 1000979,
+  "built_from_bytes": 1603917,
   "removed": {
    "banner-rule": 439,
    "banner-trimmed": 116,
    "blank-squeezed": 1,
-   "block-comment-bytes": 15760,
+   "block-comment-bytes": 16290,
    "body-comment-bytes": 1300,
    "comment-fitted": 277,
    "comment-lines-dropped": 5755,
