@@ -703,10 +703,26 @@ const AT={
     toast('✓ '+Number(d.marked||0)+' register entr(ies) saved across '+Number(d.days||picked.length)+' day(s) as '+esc(status)+'. Push to report sheets to send the new figure to the card.','success',9000);
     try{await this.load();}catch(_){}
   },
+  /* V12.94 (item 3) — every column the class actually has, by name. */
+  _columnOptions(){
+    try{
+      const cols=(this._cols||[]);
+      if(!cols.length) return '';
+      return cols.map(c=>'<option value="'+esc(c.name)+'">'+esc(c.name)+' · max '+esc(String(c.max_mark))+'</option>').join('');
+    }catch(_){ return ''; }
+  },
+  async loadColumnsFor(cls,term,session){
+    try{
+      const r=await sb.from('assessment_columns').select('name,max_mark,subject,position')
+        .eq('class',cls).order('position');
+      this._cols=(r&&r.data)||[];
+    }catch(_){ this._cols=[]; }
+  },
   async pushToReports(){
     const cls=document.getElementById('at-class').value;
     if(!cls){toast('Choose a class first.','warning');return;}
     const cur=window.SCTerm?await SCTerm.resolve(sb):{term:'',session:'',notices:[]};
+    await this.loadColumnsFor(cls,cur.term,cur.session);
     const cov=this._coverage;
     openModal('🚀 Push attendance → report sheets · '+cls,
       '<p style="font-size:.85rem;color:var(--gray-600)">Counts each learner\'s <b>present + late</b> days between the two dates and writes <b>present / school days</b> onto their report sheet for this term. Re-pushing updates the same rows — never duplicates.</p>'+
@@ -716,7 +732,11 @@ const AT={
       '<div class="form-group"><label>Term</label><input class="form-input" id="atp-term" value="'+(cur.term||'')+'" '+(cur.complete?'':'')+'></div>'+
       '<div class="form-group"><label>Session</label><input class="form-input" id="atp-session" value="'+(cur.session||'')+'"></div>'+
       '<div class="form-group"><label>Term start date</label><input class="form-input" id="atp-start" type="date" value="'+(cur.start||'')+'"></div>'+
-      '<div class="form-group"><label>Term end date (or today)</label><input class="form-input" id="atp-end" type="date" value="'+(cur.end||scDay(new Date()))+'"></div></div>'+
+      '<div class="form-group"><label>Term end date (or today)</label><input class="form-input" id="atp-end" type="date" value="'+(cur.end||scDay(new Date()))+'"></div>'+
+      '<div class="form-group"><label>Column these scores appear in</label><select class="form-input" id="atp-column">'+
+        '<option value="">The class\'s own Attendance column (recommended)</option>'+
+        this._columnOptions()+
+      '</select><div style="font-size:.76rem;color:#64748b;margin-top:4px">Leave this alone unless your school keeps attendance under a different heading. The figure is scaled to that column\'s maximum.</div></div></div>'+
       (cur.source?'<p style="font-size:.78rem;color:#64748b">Period read from: '+esc(cur.source)+'</p>':''),
       '<button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="AT.pushRun(\''+cls.replace(/'/g,"\\'")+'\')">🚀 Push now</button>');
   },
@@ -803,13 +823,19 @@ const AT={
        exactly which subject columns would receive an attendance mark ---- */
     let subj={ok:false,dry_run:true,preview:[],subjects:0,warning:''};
     try{
-      const dr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:true});
+      const dr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:true,p_column:(this._pushJob&&this._pushJob.column)||null});
       if(dr&&!dr.error&&dr.data) subj=dr.data;
       else if(dr&&dr.error) subj.warning=dr.error.message||String(dr.error);
     }catch(e){ subj.warning=String(e.message||e); }
     const subjRows=(subj.preview||[]).slice(0,60).map(x=>'<tr><td>'+esc(x.student||'')+'</td><td>'+esc(x.subject||'')+'</td><td>'+esc(String(x.percent!=null?x.percent:''))+'%</td><td><b>'+esc(String(x.score!=null?x.score:''))+'</b> / '+esc(String(x.max_mark!=null?x.max_mark:''))+'</td><td>'+esc(x.column||'')+'</td></tr>').join('');
 
-    this._pushJob={cls,term,session,start,end};
+    /* V12.94 (item 3) — THE SCHOOL CHOOSES THE COLUMN.
+       sc_push_attendance_per_subject has taken a p_column since this release but
+       the page never passed it, so the school could not say WHICH column the
+       attendance figure should land in. The selector below is that choice; blank
+       means "the class's own Attendance column", which is the default. */
+    const chosen=(document.getElementById('atp-column')||{}).value||'';
+    this._pushJob={cls,term,session,start,end,column:chosen};
     openModal('🚀 Attendance → report sheets · '+esc(cls)+' — preview',
       '<div class="notice" style="background:'+(overwrite?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0f9ff;border-color:#bae6fd;color:#075985')+'">'
       +'<b>'+fresh+' new</b> · <b>'+overwrite+' will be OVERWRITTEN</b> · '+same+' already identical.'
@@ -845,7 +871,7 @@ const AT={
     /* the per-SUBJECT pass: same register, each subject's own Attendance column */
     let subjRes={ok:false};
     try{
-      const sr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:false});
+      const sr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:false,p_column:(this._pushJob&&this._pushJob.column)||null});
       if(sr&&!sr.error&&sr.data) subjRes=sr.data;
       else if(sr&&sr.error) subjRes={ok:false,error:sr.error.message||String(sr.error)};
     }catch(e){ subjRes={ok:false,error:String(e.message||e)}; }
