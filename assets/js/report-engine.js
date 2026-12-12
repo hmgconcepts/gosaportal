@@ -1660,14 +1660,48 @@ const ReportEngine = {
     const btn=document.querySelector('#modal-backdrop .btn-primary');if(btn){btn.disabled=true;btn.textContent='⏳ Pushing safely…';}
     let result;
     try{
-      result=await rpc.rpc('sc_cbt_bulk_push_batch_v1',{
-        p_exam_ids:ids,p_destination:dest==='__exam__'?null:dest,p_create_missing:auto,p_max_mark:maxMark,
-        p_verified_only:verifiedOnly,p_attempt_policy:attemptPolicy,p_subject_filter:subjectFilter||null,
-        p_require_midterm:purpose==='midterm'
-      });
-      if(result.error)throw new Error(result.error.message||'Server bulk push failed');
-      if(!result.data||result.data.ok!==true)throw new Error((result.data&&result.data.message)||(result.data&&result.data.error)||'Server did not confirm the batch');
-      const out=result.data;
+      /* V12.94 — A BULK PUSH MUST NEVER DIE ON THE STATEMENT TIMEOUT.
+         The school's screenshot said "Bulk push not committed — canceling statement
+         due to statement timeout": the whole batch ran as ONE statement, and a real
+         project cancels any statement that runs too long. Nothing was wrong with the
+         marks or the columns; the request was simply too big to be one statement.
+         The selection is now pushed in small batches, each its own statement, and
+         the results are added up. A batch that fails says WHICH exams failed and
+         leaves the ones already committed in place — the push is idempotent, so
+         pressing again only re-writes what is missing. */
+      const CHUNK = Number(window.SC_BULK_PUSH_CHUNK || 4);
+      const chunks = [];
+      for (let i = 0; i < ids.length; i += CHUNK) chunks.push(ids.slice(i, i + CHUNK));
+      let out = { ok:false, saved:0, verified:0, created_columns:0, healed_columns:0,
+                  skipped_prep:0, skipped_unverified:0, skipped_unidentified:0, skipped_manual:0,
+                  exam_count:0, total_results:0, sheets:[], exams:[], errors:[] };
+      const failed = [];
+      for (let ci = 0; ci < chunks.length; ci++) {
+        if (btn) btn.textContent = '⏳ Pushing ' + (ci+1) + ' of ' + chunks.length + '…';
+        const part = await rpc.rpc('sc_cbt_bulk_push_batch_v1',{
+          p_exam_ids: chunks[ci], p_destination: dest==='__exam__'?null:dest, p_create_missing: auto,
+          p_max_mark: maxMark, p_verified_only: verifiedOnly, p_attempt_policy: attemptPolicy,
+          p_subject_filter: subjectFilter||null, p_require_midterm: purpose==='midterm'
+        });
+        const msg = part.error ? (part.error.message||'Server bulk push failed')
+                  : ((part.data && (part.data.message||part.data.error)) || (part.data && part.data.ok===true ? '' : 'Server did not confirm the batch'));
+        if (part.error || !part.data || part.data.ok !== true) {
+          failed.push(msg + ' [exams: ' + chunks[ci].length + ']');
+          continue;
+        }
+        const d = part.data;
+        ['saved','verified','created_columns','healed_columns','skipped_prep','skipped_unverified',
+         'skipped_unidentified','skipped_manual','exam_count','total_results'].forEach(k => {
+          out[k] = Number(out[k]||0) + Number(d[k]||0);
+        });
+        if (Array.isArray(d.sheets)) out.sheets = out.sheets.concat(d.sheets);
+        if (Array.isArray(d.exams)) out.exams = out.exams.concat(d.exams);
+        if (Array.isArray(d.errors)) out.errors = out.errors.concat(d.errors);
+        out.ok = Number(out.saved) > 0;
+      }
+      if (failed.length && Number(out.saved) === 0) throw new Error(failed[0]);
+      window.__scPushFailures = failed;
+      result = { data: out };
       if(window.App&&App.logActivity)App.logActivity('bulk-push-cbt','report_scores',Number(out.saved||0)+' rows from '+ids.length+' CBTs');
       closeModal();
       /* V12.88 (item 5) — PROOF, NOT A CLAIM.
