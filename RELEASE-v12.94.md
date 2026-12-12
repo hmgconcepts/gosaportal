@@ -145,6 +145,72 @@ Passes 18/0 standalone, in gate order, and after the new schema build. The earli
 gate failures coincided with a schema file being rebuilt between gate invocations —
 a harness artefact, now documented.
 
+## Round 43 — the three errors in the screenshots
+
+### A. "duplicate key value violates unique constraint report_scores_uq" (item 5)
+Two defects, one report:
+* the row lookup in `sc_save_report_score` matched **column + ref + name + term +
+  session but not the subject**, so a corrected mark for one subject could update
+  *another subject's* row — the same "one score for every subject" family of bug;
+* when the lookup missed a cell that the unique constraint could still see (a
+  term stored as "First  Term", a name with a trailing space), the INSERT collided
+  and the tutor saw a raw `23505` instead of a saved mark.
+
+Fixed: the subject takes part in the match, and a collision is resolved as an
+**UPDATE** inside an exception handler — the tutor's mark always wins.
+`tools/verification/t90-score-edit.mjs` pins all three cases (6/0).
+
+### B. "Bulk push not committed — canceling statement due to statement timeout" (items 8/9/10)
+Nothing was wrong with the marks or columns: the whole selection was sent as **one
+statement**, and a real project cancels a statement that runs too long. The batch
+is now sent in **chunks of four exams**, each its own statement, with the results
+added up; a chunk that fails names the exams that failed and leaves the committed
+ones in place (the push is idempotent, so pressing again only writes what is
+missing). This is why the earlier "everything passes but nothing lands" pattern
+appeared: the single statement died and the transaction rolled back.
+
+### C. Attendance: the school chooses the column (item 3)
+`sc_push_attendance_per_subject` has taken `p_column` since this release, but the
+attendance page never passed it — so the "option to select the column" did not
+exist on screen. The push modal now lists the class's real columns by name and
+passes the choice through; blank means "the class's own Attendance column", scaled
+to that column's maximum.
+
+### D. The logo in the sidebar, login and install banner (item 2)
+The circled icons are the **old 512×279 PNGs**: the mark occupies a third of a wide
+canvas, so `object-fit:contain` inside a 44 px box drew a speck. This release ships
+square opaque 512/192/180 PNGs rendered from the school's own `logo.svg`, plus a
+GoSA `manifest.json`; every page points at them. If the deployed site still shows
+the speck, it is serving the previous build — the files in this ZIP are correct and
+`audit-every-page` confirms every reference resolves.
+
+## Round 44 — end-to-end proof, and the two screens finished
+
+### Every pipe now has a test that reads the CARD, not the ledger
+`tools/verification/t91-end-to-end-push.mjs` (12/0, in the gate) builds the school's
+real template and proves, through the same query the report card page runs:
+
+* **one physical assignment** — the only one all term — reaches the Assignment
+  column (4/5), and correcting it to 5 and pushing again **replaces** the mark,
+  one row, no duplicate;
+* **one single-subject CBT** pushed by a class teacher reaches the CBT EXAM column
+  (17/20) with **nothing leaking into English**;
+* **attendance per learner per day** reaches the school's own Attendance column and
+  is scaled to that column's maximum (4 of 4 days → 5; 1 of 4 → 1.25);
+* the **published sheet** carries the sum, so "Load / Build" shows the marks.
+
+### Class comments (whole class) — enterprise grid (item 11)
+Find the learners who still need a remark (missing teacher comment / missing
+principal comment / over 400 characters), search by name or admission number,
+write one remark and **apply it to every visible learner** behind a confirmation,
+export exactly what is on screen to CSV, and jump to the library. Nothing is saved
+until "Save all comments" is pressed, and blank fields are still never erased.
+
+### Report card comments page (item 12)
+The page now carries a **quality rules** section beside the library and the
+five-minute guide: specificity, one next step, no surprises, consistent voice, and
+"check the band" — the five things that actually go wrong on a report card.
+
 ## Open
 * `t87` (push reaches the card) and `tmp-bulk-timeout` are slow in this sandbox
   (load average 8 on 2 shared cores); both are being re-measured.

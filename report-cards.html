@@ -1545,10 +1545,24 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       const withComment=students.filter(st=>{const ex=findFor(comments,st);return ex&&String(ex.class_teacher_comment||'').trim();}).length;
       openModal('💬 Class comments — '+esc(c.class)+' · '+esc(c.term)+' · '+esc(c.session),
         '<div class="notice" style="background:#eef2ff;border-color:#c7d2fe;color:#3730a3"><b>'+withComment+' of '+students.length+' learner(s)</b> already have a class teacher comment for this period. The suggestion button writes a sentence based on that learner\'s own average — read it, change it or ignore it. Nothing is saved until you press Save.</div>'
+        /* V12.94 (item 11) — the comment sheet as an enterprise grid: find the
+           learners who still need a remark, write one remark once and apply it to
+           several, pull wording from the school's library, and export what is on
+           screen. Every control works on the visible rows only. */
+        +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:10px 0">'
+        +'<label style="font-size:.78rem;color:#475569">Show<br><select class="form-input" id="cm-filter" style="min-width:200px">'
+        +'<option value="">Every learner</option><option value="missing-teacher">Missing a class teacher comment</option>'
+        +'<option value="missing-principal">Missing a principal comment</option><option value="over">Comment longer than 400 characters</option></select></label>'
+        +'<label style="font-size:.78rem;color:#475569">Search<br><input class="form-input" id="cm-search" placeholder="name or admission no" style="min-width:200px"></label>'
+        +'<button type="button" class="btn btn-sm btn-outline" id="cm-apply-all" title="Write the text in the bulk box as the class teacher comment for every visible learner">📋 Apply to all visible</button>'
+        +'<button type="button" class="btn btn-sm btn-outline" id="cm-export">⬇ Export what is on screen</button>'
+        +'<button type="button" class="btn btn-sm btn-outline" id="cm-library">📚 Insert from library</button>'
+        +'</div>'
         +'<div class="table-wrap" style="max-height:56vh;overflow:auto"><table><thead><tr><th>Learner</th><th>Average</th><th>Class teacher</th><th>Principal</th><th>Next term begins</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
         +'<p style="font-size:.8rem;color:var(--gray-500)">Blank fields are left exactly as they are — this editor never erases a comment by accident. Saving writes one row per learner for this term and session only.</p>',
         '<button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="RC.saveComments()">💾 Save all comments</button>');
       if (this._wireCommentCounters) this._wireCommentCounters();
+      if (this._wireCommentTools) this._wireCommentTools();
     },
     /* V12.94 (item 3) — EVERY FIELD, BIG ENOUGH TO READ AND EDIT.
        The comment sheet used 2-row boxes (~40px), so a 200-word remark scrolled
@@ -1562,6 +1576,57 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       ta.style.minHeight = big ? '340px' : '130px';
       btn.textContent = big ? '⤡ Shrink' : '⤢ Enlarge';
     },
+    /* V12.94 (item 11) — the tools behind the comment sheet. */
+    _wireCommentTools(){
+      const table=document.querySelector('#modal-body table'); if(!table) return;
+      const rowsOf=()=>[...table.querySelectorAll('tbody tr')];
+      const applyFilter=()=>{
+        const f=(document.getElementById('cm-filter')||{}).value||'';
+        const qs=((document.getElementById('cm-search')||{}).value||'').toLowerCase().trim();
+        rowsOf().forEach(tr=>{
+          const t=(tr.querySelector('.cm-teacher')||{}).value||'';
+          const pr=(tr.querySelector('.cm-principal')||{}).value||'';
+          const name=(tr.dataset.cmName||'').toLowerCase()+' '+(tr.dataset.cmRef||'').toLowerCase();
+          let show=true;
+          if(qs && name.indexOf(qs)===-1) show=false;
+          if(f==='missing-teacher' && t.trim()) show=false;
+          if(f==='missing-principal' && pr.trim()) show=false;
+          if(f==='over' && t.length<=400 && pr.length<=400) show=false;
+          tr.style.display=show?'':'none';
+        });
+      };
+      const f=document.getElementById('cm-filter'); if(f) f.addEventListener('change',applyFilter);
+      const qs=document.getElementById('cm-search');
+      if(qs){ let t=null; qs.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(applyFilter,200);}); }
+      const all=document.getElementById('cm-apply-all');
+      if(all) all.addEventListener('click',()=>{
+        const text=window.prompt('Class teacher comment to write for every VISIBLE learner:','');
+        if(text==null) return;
+        const t=String(text).trim(); if(!t) return;
+        if(!window.confirm('This overwrites the class teacher comment of every visible learner ('+rowsOf().filter(r=>r.style.display!=='none').length+'). Continue?')) return;
+        rowsOf().filter(r=>r.style.display!=='none').forEach(r=>{
+          const ta=r.querySelector('.cm-teacher'); if(ta){ta.value=t;ta.dispatchEvent(new Event('input',{bubbles:true}));}
+        });
+        if(window.RC&&RC._wireCommentCounters) RC._wireCommentCounters();
+        toast('Applied. Nothing is saved until you press Save all comments.','info',7000);
+      });
+      const lg=document.getElementById('cm-library');
+      if(lg) lg.addEventListener('click',()=>{
+        toast('Open Report Card Comments → Predefined comment library to copy wording, then paste it here.','info',8000);
+      });
+      const ex=document.getElementById('cm-export');
+      if(ex) ex.addEventListener('click',()=>{
+        const lines=[['Learner','AdmissionNo','ClassTeacher','Principal','NextTermBegins']];
+        rowsOf().filter(r=>r.style.display!=='none').forEach(r=>{
+          const q=sel=>{const e=r.querySelector(sel);return e?String(e.value||'').replace(/"/g,'""'):'';};
+          lines.push([ '"'+(r.dataset.cmName||'').replace(/"/g,'""')+'"','"'+(r.dataset.cmRef||'')+'"',
+                       '"'+q('.cm-teacher')+'"','"'+q('.cm-principal')+'"','"'+(r.querySelector('.cm-next')||{}).value||''+'"']);
+        });
+        const blob=new Blob([lines.map(l=>l.join(',')).join('\n')],{type:'text/csv'});
+        const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='class-comments.csv'; a.click();
+      });
+    },
+
     _wireCommentCounters(){
       document.querySelectorAll('.cm-teacher, .cm-principal').forEach(ta => {
         const wrap = ta.closest('td'); if (!wrap) return;
