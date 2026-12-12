@@ -344,6 +344,83 @@ equivalence gate: the only catalogue difference vs V12.94 is the intended
 `students.class_name` · `audit-v5` **513/0** · `audit-wiring` ALL PASS ·
 `audit-template-drift` 69/69 · `t92` **28/0** · `t91` 12/0 · `t90` 6/0 · `t89` 17/0.
 
+## Round 48 — the push tells you what happened, and 45 days is 90 chances
+
+### A result you cannot miss (items 2, 3, 6)
+Three things were wrong with the bulk CBT push, and only one of them was the SQL.
+
+1. **A fixed chunk of four exams still dies on ONE big exam.** A single CBT with six
+   hundred results exceeds the statement timeout on its own, and the operator got
+   "statement timeout" with no idea which exam, or whether the rest landed. The push
+   is now **adaptive**: a chunk that times out is split in half and retried, down to a
+   single exam; a single exam that still times out is named, with the fact that
+   nothing from it was written and what to do about it.
+2. **The dialog was a blank wait.** There is now a live log — which exam is in flight,
+   how many rows each batch saved, which batch split and why — streaming into the
+   modal as it happens.
+3. **Every outcome ends in a summary.** Full success, partial success and total
+   failure all land on a panel that states rows saved, marks verified by reading the
+   ledger back, columns created or repaired, what was skipped and why, and — when
+   something failed — the exams that were **not** written, by name, with the reminder
+   that re-selecting only those never double-writes a successful one.
+
+The overwrite confirmation stays where it was: before anything is written, counting
+the real marks in the destination columns, and refusing to assume they are empty when
+the count cannot be read.
+
+### The attendance push now asks the question the school asks (item 9)
+45 school days, two sessions a day, is **90 chances**. The push divided by the rows
+that happened to exist, so a partly-marked term could flatter every learner and a
+learner who missed every afternoon still looked perfect.
+
+The denominator is now **school days × sessions per day**, detected from the school's
+own registers (2 when AM/PM marks exist for the class, 1 for a single daily register).
+`sc_push_attendance_per_subject` returns `school_days`, `sessions_per_day` and
+`chances` so the page and the card can say "78 of 100" rather than "78%".
+
+Proven in `t92` (**32/0**): a full term of 50 school days produces **100 sessions** for
+one learner, the push reports 2 sessions a day and 100 chances, and a learner present
+78 times scores **78.00 on a 100-mark column** — not full marks. The coverage report
+still warns, before the push, about every day and every missing session, because a
+register nobody took now costs the learner a chance.
+
+### Term and session are chosen, not typed (item 7)
+The attendance push modal accepted typed term/session text, which is how a push
+"succeeds" into a period the report card never joins on — *First term*, *FIRST TERM*
+and *1st Term* are three different strings. Both are drop-downs built from the
+school's `academic_periods`, with the current period preselected and no free text.
+
+## Round 49 — the last 28 KB measured, and the two load-bearing copies
+
+The audit said 28 KB of superseded function bodies could come out of the published
+schema. `tools/compact-schema.py` now tests that claim instead of repeating it: it
+applies the file, asks PostgreSQL which body each function *actually* ends up with,
+and removes only copies that are neither the live body nor needed by something that
+validates eagerly (a policy, a check, a view, a `language sql` body).
+
+**Result: 2 statements, 1,394 bytes.** Every other duplicate is load-bearing — its
+earlier copy is referenced by an object that is validated at creation time, before
+the live copy is declared. The 28 KB was never junk; it is the price of a file that
+must also install in order. What came out is proven safe by the equivalence gate:
+all nine catalogue sections identical, including `md5(prosrc)` for all 315 functions.
+
+`complete-schema.sql` is now **1,000,056 B**, re-cut into the three install parts
+(concatenation verified byte for byte). `verify-complete-schema` still passes: the
+published file and the cumulative raw build the same database object for object.
+
+### The logo: verified, and it is not the code
+Checked the actual bytes in the shipped tree:
+
+| File | Size | Format |
+|---|---|---|
+| `assets/img/logo-512.png` | **512 x 512** | PNG, colour type 2 (opaque) |
+| `assets/img/logo-192.png` | **192 x 192** | PNG, opaque |
+| `assets/img/apple-touch-icon.png` | **180 x 180** | PNG, opaque |
+
+Every page points at `assets/img/logo-512.png` and the manifest at `logo.svg`. The
+wide speck in the screenshot is the **previous deployment** still serving the old
+512x279 file. Nothing in the ZIP can change that; a redeploy can.
+
 ## Open
 * `t87` (push reaches the card) and `tmp-bulk-timeout` are slow in this sandbox
   (load average 8 on 2 shared cores); both are being re-measured.
