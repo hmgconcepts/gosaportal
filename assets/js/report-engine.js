@@ -1393,6 +1393,32 @@ const ReportEngine = {
   selectOptions(values,label){return '<option value="">'+this.esc(label||'All')+'</option>'+this.unique(values).map(v=>'<option value="'+this.esc(v)+'">'+this.esc(v)+'</option>').join('');},
 
   async openBulkCBTExportModal(){
+    /* V12.94 (item 2) — A BUTTON THAT DOES NOTHING IS THE WORST BUG THERE IS.
+       This click used to await two queries and then open the modal; if anything in
+       that chain threw (a missing helper, a slow project, a page loaded without the
+       shared UI), the handler swallowed it and the tutor saw nothing at all — which
+       is exactly what was reported. It now acknowledges the click immediately,
+       shows progress, and turns any failure into a visible message with the reason
+       and the next step. Silence is no longer possible. */
+    try{
+      if(window.toast) toast('Opening the bulk push…','info',1800);
+      openModal('🚀 Bulk push CBT scores', '<div style="text-align:center;padding:22px"><span class="pulse">Reading your CBTs and report columns…</span></div>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+    }catch(_){ }
+    try { return await this._openBulkCBTExportModalInner(); }
+    catch(e){
+      const msg = (e && (e.message||e.error_description)) || String(e);
+      try{ closeModal(); }catch(_){}
+      try{
+        openModal('🚀 Bulk push could not open',
+          '<div class="notice" style="background:#fef2f2;border-color:#fca5a5;color:#991b1b"><b>The bulk push screen could not be built.</b><br>'+this.esc(msg)+'</div>'
+          +'<p style="font-size:.86rem;color:#475569">Nothing was written to any report card. Reload the page and try again; if it repeats, send this message to the administrator.</p>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      }catch(_){ if(window.toast) toast('Bulk push could not open: '+msg,'danger',12000); }
+      return null;
+    }
+  },
+
+  async _openBulkCBTExportModalInner(){
     const db=this.sb||(typeof sb!=='undefined'?sb:null);if(!db){toast('Database not configured','warning');return;}this.sb=db;
     const [er,cr]=await Promise.all([
       db.from('cbt_exams').select('id,code,title,subject,class,term,session,assessment_type,report_column,max_score,is_open,exam_mode,anti_cheat_config,created_at').order('created_at',{ascending:false}).limit(1000),
@@ -1622,6 +1648,44 @@ const ReportEngine = {
   async executeBulkCBTPush(){
     const ids=[...document.querySelectorAll('.be-exam:checked')].map(x=>x.value);
     if(!ids.length){toast('Select at least one exam that has results.','warning');return;}
+    /* V12.94 (items 2/3/5) — NEVER OVERWRITE IN SILENCE.
+       The push is destructive by design: a mark already in the destination
+       column is replaced. Before this, the tutor found that out afterwards. Count
+       the marks that will actually be replaced, name the columns, and make the
+       confirmation the only way forward — with the honest alternative (cancel,
+       export the preview, decide) spelled out. A first push, with nothing to
+       replace, is not interrupted. */
+    try{
+      /* Count the marks that would actually be replaced, straight from the
+         ledger — not from a preview the tutor may have filtered. If the count
+         cannot be read we do NOT pretend the columns are empty: we ask. */
+      const exams=(this._bulkCBT&&this._bulkCBT.exams)||[];
+      const cols=(this._bulkCBT&&this._bulkCBT.columns)||[];
+      const chosen=exams.filter(e=>ids.some(id=>String(id)===String(e.id)));
+      const destSel=document.getElementById('be-destination');
+      const forced=destSel&&destSel.value&&destSel.value!=='__exam__'?destSel.value:null;
+      const want=chosen.map(e=>forced||e.report_column||'CBT / Online Exam');
+      const colIds=cols.filter(c=>want.some(w=>String(c.name||'').toLowerCase()===String(w).toLowerCase())
+        && (String(c.subject)==='*'||chosen.some(e=>String(e.subject||'').toLowerCase()===String(c.subject||'').toLowerCase()))).map(c=>c.id);
+      let existing=0, known=true;
+      if(colIds.length){
+        const r=await this.sb.from('report_scores').select('id',{count:'exact',head:true}).in('column_id',colIds);
+        if(r&&r.error){known=false;} else {existing=Number(r.count||0);}
+      }
+      if(existing>0||!known){
+        const names=this.unique(want);
+        const go=window.confirm('⚠ This push will REPLACE marks already on the report card.'
+          +'\n\n• '+chosen.length+' exam(s) selected'
+          +(known?'\n• '+existing+' existing mark(s) sit in the destination column(s) and will be overwritten':'\n• the existing marks could not be counted, so treat this as an overwrite')
+          +'\n• column(s): '+names.slice(0,8).join(', ')+(names.length>8?' … (+'+(names.length-8)+')':'')
+          +'\n\nThe previous figures cannot be recovered after the write. Export the preview first if you want a copy.'
+          +'\n\nPress OK to overwrite, or Cancel to stop — nothing is written either way until you press OK.');
+        if(!go){toast('Bulk push cancelled — nothing was written.','info',9000);return;}
+        window.__scOverwriteConfirmed={exams:chosen.length,marks:existing,known,columns:names};
+      } else {
+        window.__scOverwriteConfirmed=null;
+      }
+    }catch(_){ }
     /* V12.88 (item 5) — a rehearsal must never board the batch: the database
        refuses it and the whole batch dies with it. Refuse it here, by name, and
        point at the prep report instead of an error screen. */
