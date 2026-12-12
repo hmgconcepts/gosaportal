@@ -1,22 +1,22 @@
 {
  "_meta": {
-  "built_bytes": 996668,
-  "built_from_bytes": 1598130,
+  "built_bytes": 1000386,
+  "built_from_bytes": 1602794,
   "removed": {
-   "banner-rule": 435,
+   "banner-rule": 439,
    "banner-trimmed": 116,
    "blank-squeezed": 1,
-   "block-comment-bytes": 15991,
+   "block-comment-bytes": 15760,
    "body-comment-bytes": 1300,
    "comment-fitted": 277,
    "comment-lines-dropped": 5755,
    "covered-grant": 34,
    "covered-revoke": 17,
-   "deindented": 30986,
+   "deindented": 30926,
    "duplicate-enable-rls": 28,
    "duplicate-grant": 12,
    "duplicate-install-marker": 28,
-   "inline-prose-shortened": 151,
+   "inline-prose-shortened": 154,
    "notify-moved-last": 1,
    "outer-comment-bytes": 10440,
    "progress-select": 166,
@@ -64,6 +64,7 @@
   "column public.assignments.is_cbt",
   "column public.assignments.source",
   "column public.assignments.teacher_id",
+  "column public.attendance.slot",
   "column public.attendance.student_id",
   "column public.attendance.student_name",
   "column public.attendance_checkins.status",
@@ -462,6 +463,7 @@
   "column public.students.admission_no",
   "column public.students.admission_year",
   "column public.students.arm",
+  "column public.students.class_name",
   "column public.students.credit_balance",
   "column public.students.department",
   "column public.students.first_session",
@@ -733,7 +735,7 @@
    "p_class text, p_day date"
   ],
   "sc_attendance_mark_days": [
-   "p_class text, p_days date[], p_status text default 'present', p_learner uuid default null, p_marks jsonb default null"
+   "p_class text, p_days date[], p_status text default 'present', p_learner uuid default null, p_marks jsonb default null, p_slot text default null"
   ],
   "sc_attendance_missing_days": [
    "p_class text, p_term text, p_session text"
@@ -1431,6 +1433,7 @@
   "public.assignment_scores_cbt_exam_id_idx",
   "public.assignment_scores_cbt_subject_unique",
   "public.assignments_cbt_exam_id_idx",
+  "public.attendance_class_date_slot_idx",
   "public.cbt_attempt_clocks_exam_idx",
   "public.cbt_exams_bank_hash_idx",
   "public.cbt_exams_normalized_code_idx",
