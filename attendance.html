@@ -486,7 +486,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       </div>
     </header>
     <div class="app-content">
-      <div class="card" style="margin-bottom:16px;background:#eef2ff;border-color:#c7d2fe"><h3 style="margin-top:0">📋 Class E-Register / Attendance</h3><p style="color:var(--gray-700);line-height:1.7;margin:0">Select a class to show every registered student in that class. Class/subject teachers can mark each learner Present, Absent, Late or Excused by clicking one button. Parents/students can read scoped attendance where allowed. <b>V10.1:</b> QR/ID check-ins now mark the day's register PRESENT automatically (a teacher's explicit mark always wins), and 🚀 Push to report sheets writes each student's present/total counts onto their report card.</p></div><div class="card" style="margin-bottom:16px"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="form-group"><label>Class</label><select class="form-select" id="at-class" onchange="AT.load()"><option value="">— choose class —</option></select></div><div class="form-group"><label>Date</label><input class="form-input" id="at-date" type="date" onchange="AT.load()" title="Pick ANY date — past registers load as saved for review or correction"></div><button class="btn btn-outline" onclick="AT.load()">Load register</button><button class="btn btn-primary" data-staff-only onclick="AT.saveAll()">Save all marks</button><button class="btn btn-outline" data-staff-only onclick="AT.printRegister()">🖨️ Print register</button><button class="btn btn-outline" data-staff-only id="at-scan-btn" onclick="AT.toggleScan()">📷 Scan ID cards</button><button class="btn btn-outline" data-staff-only onclick="AT.missingDays()" title="School days in this term with no register saved — open them and mark them here">🗓️ Days with no register</button><button class="btn btn-primary" data-admin-only onclick="AT.pushToReports()" title="Fill every student's attendance count on their report sheet for this class + term">🚀 Push to report sheets</button></div></div><div id="at-scan-wrap" style="display:none;margin-bottom:16px" class="card"><h3 style="margin-top:0">📷 Scan to mark present</h3><p style="color:var(--gray-600);font-size:.85rem;margin:4px 0 10px">Load the class register first, then scan each student's physical ID card (QR or barcode) — their row flips to <b>Present</b> instantly and is highlighted. A plugged-in USB/Bluetooth barcode scanner works page-wide with no camera. Click <b>Save all marks</b> when done (unscanned students keep their current mark — set the dropdown default to Absent first if you prefer scan-only marking).</p><video id="at-video" style="width:100%;max-width:420px;border-radius:12px;display:none" muted playsinline></video><canvas id="at-canvas" style="display:none"></canvas><div id="at-scan-log" style="font-size:.85rem;color:var(--gray-600);margin-top:8px"></div></div><div id="at-register"><p style="color:var(--gray-500)">Choose a class to open the e-register.</p></div>
+      <div class="card" style="margin-bottom:16px;background:#eef2ff;border-color:#c7d2fe"><h3 style="margin-top:0">📋 Class E-Register / Attendance</h3><p style="color:var(--gray-700);line-height:1.7;margin:0">Select a class to show every registered student in that class. Class/subject teachers can mark each learner Present, Absent, Late or Excused by clicking one button. Parents/students can read scoped attendance where allowed. <b>V10.1:</b> QR/ID check-ins now mark the day's register PRESENT automatically (a teacher's explicit mark always wins), and 🚀 Push to report sheets writes each student's present/total counts onto their report card.</p></div><div class="card" style="margin-bottom:16px"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="form-group"><label>Class</label><select class="form-select" id="at-class" onchange="AT.load()"><option value="">— choose class —</option></select></div><div class="form-group"><label>Date</label><input class="form-input" id="at-date" type="date" onchange="AT.load()" title="Pick ANY date — past registers load as saved for review or correction"></div><div class="form-group"><label>Session</label><select class="form-select" id="at-slot" onchange="AT.load()" title="A school day is attended twice: in the morning and in the afternoon. Mark them separately and a learner who came in the morning but was collected at break scores half a day — which is the truth."><option value="day">Whole day</option><option value="am">Morning (AM)</option><option value="pm">Afternoon (PM)</option></select></div><button class="btn btn-outline" onclick="AT.load()">Load register</button><button class="btn btn-primary" data-staff-only onclick="AT.saveAll()">Save all marks</button><button class="btn btn-outline" data-staff-only onclick="AT.printRegister()">🖨️ Print register</button><button class="btn btn-outline" data-staff-only id="at-scan-btn" onclick="AT.toggleScan()">📷 Scan ID cards</button><button class="btn btn-outline" data-staff-only onclick="AT.missingDays()" title="School days in this term with no register saved — open them and mark them here">🗓️ Days with no register</button><button class="btn btn-primary" data-staff-only onclick="AT.pushToReports()" title="Fill every student's attendance count on their report sheet for this class + term">🚀 Push to report sheets</button></div></div><div id="at-scan-wrap" style="display:none;margin-bottom:16px" class="card"><h3 style="margin-top:0">📷 Scan to mark present</h3><p style="color:var(--gray-600);font-size:.85rem;margin:4px 0 10px">Load the class register first, then scan each student's physical ID card (QR or barcode) — their row flips to <b>Present</b> instantly and is highlighted. A plugged-in USB/Bluetooth barcode scanner works page-wide with no camera. Click <b>Save all marks</b> when done (unscanned students keep their current mark — set the dropdown default to Absent first if you prefer scan-only marking).</p><video id="at-video" style="width:100%;max-width:420px;border-radius:12px;display:none" muted playsinline></video><canvas id="at-canvas" style="display:none"></canvas><div id="at-scan-log" style="font-size:.85rem;color:var(--gray-600);margin-top:8px"></div></div><div id="at-register"><p style="color:var(--gray-500)">Choose a class to open the e-register.</p></div>
 <div id="at-attendance-gap" style="margin-top:16px"></div>
     </div>
     <footer style="padding:20px 28px;border-top:1px solid var(--gray-200);font-size:0.82rem;color:var(--gray-500);text-align:center">
@@ -589,6 +589,14 @@ const AT={
      not even see which days those were: they had to walk the calendar. The list
      is read from the server, one row per missing school day, and any day can be
      marked from here — one at a time, or all of them at once. */
+  /* open a specific day in a specific session, ready to mark */
+  async openSession(day, slot){
+    try{ closeModal(); }catch(_){}
+    const d=document.getElementById('at-date'); if(d) d.value=day;
+    const sl=document.getElementById('at-slot'); if(sl) sl.value=(slot==='am'?'am':'pm'), this.slot=sl.value;
+    await this.load();
+    try{ toast('Register opened for '+day+' — '+((slot==='am')?'morning':'afternoon')+'. Mark and save.','info',6000); }catch(_){}
+  },
   async missingDays(){
     const cls=(document.getElementById('at-class')||{}).value;
     if(!cls){toast('Choose a class first.','warning');return;}
@@ -609,6 +617,15 @@ const AT={
     const days=d.days||[];
     const body='<div class="notice" style="background:'+(days.length?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'"><b>'
       +esc(d.verdict||'')+'</b>'+(days.length?'<br>Every one of these counts as “not present” for all '+Number(d.learners||0)+' learner(s) until it is marked.':'' )+'</div>'
+      /* V12.94 (item 9) — a day with only the morning taken is NOT covered: the
+         afternoon is missing, so the push will score that day on one session.
+         Say which session, and offer to open it, instead of calling the day done. */
+      +((d.partial||[]).length?'<div class="notice" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a8a;margin-top:8px"><b>'
+        +Number(d.partial_count||(d.partial||[]).length)+' day(s) have only one session.</b> The missing half is what the push will score, so it is worth closing first.'
+        +'<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">'
+        +(d.partial||[]).slice(0,12).map(x=>'<button class="btn btn-sm btn-outline" onclick="AT.openSession(\''+esc(x.day)+'\',\''+esc((x.missing||['pm'])[0])+'\')">'
+            +esc(x.label||x.day)+' — open '+(((x.missing||['pm'])[0])==='am'?'morning':'afternoon')+'</button>').join('')
+        +'</div></div>':'')
       +(days.length?'<p style="font-size:.84rem;color:#475569">Tick the day(s) you want to mark — one, several, or all — then choose the status. Marking a day never touches a day that is already marked.</p>'
       +'<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th><input type="checkbox" onchange="AT._tickAll(this.checked)"></th><th>Day</th><th>Learners in class</th><th>One pupil at a time</th></tr></thead><tbody>'
       +days.map(x=>'<tr><td><input type="checkbox" class="at-md" value="'+esc(x.day)+'"></td><td><b>'+esc(x.label||x.day)+'</b></td><td>'+Number(d.learners||0)+'</td>'
@@ -678,7 +695,7 @@ const AT={
     if(!marks.length){toast('Nothing changed — every pupil was left unmarked.','info');return;}
     let d=null;
     try{
-      const r=await sb.rpc('sc_attendance_mark_days',{p_class:job.cls,p_days:[job.day],p_status:'present',p_learner:null,p_marks:marks});
+      const r=await sb.rpc('sc_attendance_mark_days',{p_class:job.cls,p_days:[job.day],p_status:'present',p_learner:null,p_marks:marks,p_slot:(document.getElementById('at-slot')||{}).value||'day'});
       if(r&&r.error)throw new Error(r.error.message);
       d=r&&r.data;
     }catch(e){toast('Nothing was marked: '+String(e.message||e),'danger',10000);return;}
@@ -694,7 +711,7 @@ const AT={
     if(!picked.length){toast('Tick at least one day.','warning');return;}
     let d=null;
     try{
-      const r=await sb.rpc('sc_attendance_mark_days',{p_class:cls,p_days:picked,p_status:status,p_learner:null});
+      const r=await sb.rpc('sc_attendance_mark_days',{p_class:cls,p_days:picked,p_status:status,p_learner:null,p_slot:(document.getElementById('at-slot')||{}).value||'day'});
       if(r&&r.error)throw new Error(r.error.message);
       d=r&&r.data;
     }catch(e){toast('Nothing was marked: '+String(e.message||e),'danger',10000);return;}
@@ -1082,8 +1099,18 @@ const AT={
        correct or reprint any previous day instead of always starting blank. */
     const date=document.getElementById('at-date').value||scDay(new Date());
     let saved={};
-    try{ const r=await sb.from('attendance').select('student_id,status').eq('class',cls).eq('date',date).limit(500);
-      (r.data||[]).forEach(a=>{saved[a.student_id]=String(a.status||'').toLowerCase();}); }catch(_){ }
+    /* V12.94 (item 9) — morning and afternoon are separate registers. A learner
+       can be present at 8am and collected at break; one row a day cannot say so.
+       The chosen session is read, a whole-day row already saved is shown as a
+       fallback so nothing looks blank, and the session is remembered for saving. */
+    this.slot=document.getElementById('at-slot')?document.getElementById('at-slot').value:'day';
+    try{ const r=await sb.from('attendance').select('student_id,status,slot').eq('class',cls).eq('date',date).limit(1500);
+      const want=this.slot||'day';
+      (r.data||[]).forEach(a=>{
+        const sl=String(a.slot||'day').toLowerCase();
+        if(sl===want){ saved[a.student_id]=String(a.status||'').toLowerCase(); }
+        else if(want==='day'&&sl!=='day'){ /* keep a session row visible rather than blank */ if(!(a.student_id in saved)) saved[a.student_id]=String(a.status||'').toLowerCase(); }
+      }); }catch(_){ }
     const savedCount=Object.keys(saved).length;
     const sel=(s)=>{const cur=saved[s.id]||'present';const opt=(v,l)=>'<option value="'+v+'"'+(cur===v?' selected':'')+'>'+l+'</option>';
       return '<select class="form-select" id="ats-'+s.id+'">'+opt('present','Present')+opt('absent','Absent')+opt('late','Late')+opt('excused','Excused')+'</select>';};
@@ -1117,10 +1144,11 @@ const AT={
   async saveAll(){ 
     if(!this.students.length){toast('Load a class first','warning');return;} 
     const date=document.getElementById('at-date').value||scDay(new Date()); 
-    const rows=this.students.map(s=>({student_id:s.id,student_name:s.full_name,class:s.class,date:date,status:document.getElementById('ats-'+s.id).value,recorded_by:(window.SC_PROFILE&&SC_PROFILE.id)||null})); 
-    const {error}=await sb.from('attendance').upsert(rows,{onConflict:'student_id,date'}); 
+    const slot=(document.getElementById('at-slot')?document.getElementById('at-slot').value:'day')||'day';
+    const rows=this.students.map(s=>({student_id:s.id,student_name:s.full_name,class:s.class,date:date,slot:slot,status:document.getElementById('ats-'+s.id).value,recorded_by:(window.SC_PROFILE&&SC_PROFILE.id)||null})); 
+    const {error}=await sb.from('attendance').upsert(rows,{onConflict:'student_id,date,slot'}); 
     if(error){toast(error.message,'danger');return;} 
-    toast('Attendance saved for '+rows.length+' student(s)','success'); 
+    toast('Attendance saved for '+rows.length+' student(s) — '+(slot==='am'?'morning':slot==='pm'?'afternoon':'whole day'),'success'); 
   }
 }; 
 document.addEventListener('DOMContentLoaded',()=>{ AT.init(); try{ if(window.AttFill) AttFill.mount('at-attendance-gap',{classSelect:'at-class'}); }catch(_){} if(window.Super&&Super.scanner) Super.scanner.attach(function(raw){ if(AT.students&&AT.students.length) AT.markScanned(raw); }); });
