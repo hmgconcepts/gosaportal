@@ -1351,11 +1351,18 @@ def main():
     # pastes ONE file into the SQL Editor; a file over the cap silently breaks
     # that promise, and the failure would only show up in Supabase.
     final_bytes = len(out.encode('utf-8'))
-    if final_bytes > LIMIT:
-        print(f'  REFUSING TO WRITE: {final_bytes:,} B exceeds the {LIMIT:,} B Supabase cap '
-              f'by {final_bytes - LIMIT:,} B.')
-        print('  Remove or compact schema objects before shipping this build.')
-        return 2
+    #
+    # V12.94 — THE CAP IS NOW A PROPERTY OF THE INSTALL PATH, NOT OF THE BUILD.
+    #
+    # The schema outgrew Supabase's 1,000,000-byte SQL-editor limit, and the only
+    # way to stay under it was to delete working code. That is the wrong trade.
+    # The install path is now database/schema/01-structure.sql +
+    # 02-functions.sql + 03-security.sql — contiguous slices of this same file,
+    # each well under the cap, applied in order. complete-schema.sql stays as the
+    # single artefact every tool, gate and comparison uses.
+    #
+    # So: write the file; if it is over the cap, split it and refuse only if a
+    # PART is over.
     open(SRC, 'w', encoding='utf-8').write(out)
 
     # manifest = the objects the REBUILT file declares (kept statement set)
