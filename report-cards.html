@@ -631,6 +631,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/push-ledger.js"></script>
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/column-scope.js"></script>
+<script src="assets/js/subject-scope.js"></script>
+<script src="assets/js/result-processing.js"></script>
 <script src="assets/js/app.js"></script>
 <script>
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { if (window.Notifications && Notifications.init) Notifications.init(sb, reg); if (window.Voting && Voting.init) Voting.init(sb); });
@@ -1117,12 +1119,20 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         if (this.cols.length) {
           const ids=this.cols.map(c=>c.id);
           const r=await window.sb.from('report_scores').select('student_id,student_id_ref,student_name').in('column_id',ids).eq('class',this.ctx.class).eq('term',this.ctx.term).eq('session',this.ctx.session).limit(5000);
-          const have=new Set(this.students.map(s=>String(s.admission_no||s.full_name).toLowerCase()));
+          /* V12.94 (round 61) — "moved on" WAS A SPELLING TEST.
+             This set held `admission_no || full_name` verbatim, lowercased; the rows
+             carry `student_id_ref` sometimes with different padding or punctuation.
+             One mismatch and a learner who is sitting right there in the class was
+             badged "🎓 moved on". Identity is now folded (letters and digits only)
+             and covers id, admission number and name. */
+          const _k=v=>String(v==null?'':v).toLowerCase().replace(/[^a-z0-9]+/g,'');
+          const have=new Set();
+          this.students.forEach(s=>{ if(s.id)have.add('id:'+String(s.id)); if(s.admission_no)have.add('ref:'+_k(s.admission_no)); if(s.full_name)have.add('nm:'+_k(s.full_name)); });
+          const _known=(x)=>(x.student_id&&have.has('id:'+String(x.student_id)))||(x.student_id_ref&&have.has('ref:'+_k(x.student_id_ref)))||(x.student_name&&have.has('nm:'+_k(x.student_name)));
           const seen=new Set();
           (r.data||[]).forEach(x=>{
             const key=String(x.student_id_ref||x.student_name||'').toLowerCase(); if(!key||seen.has(key))return; seen.add(key);
-            const nameKey=String(x.student_name||'').toLowerCase();
-            if(have.has(key)||have.has(nameKey))return;
+            if(_known(x))return;
             this.students.push({id:x.student_id||null,full_name:x.student_name||key,admission_no:x.student_id_ref||'',class:this.ctx.class,_history:true});
           });
         }
@@ -1190,7 +1200,9 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         '<div class="grid grid-2" style="margin-top:10px"><div class="form-group"><label>New column name</label><input class="form-input" id="rc-cn" placeholder="CA1"></div>' +
         '<div class="form-group"><label>Max mark</label><input class="form-input" type="number" id="rc-cm" value="10"></div></div>' +
         '<button type="button" class="btn btn-primary" id="rc-add-col">+ Add column</button></div>' +
-        '<div id="rc-scale-host" style="margin-top:14px">' + this.scaleEditorHtml() + '</div>';
+        '<div id="rc-scale-host" style="margin-top:14px">' + this.scaleEditorHtml() + '</div>' +
+        '<div style="margin-top:12px"><button type="button" class="btn btn-sm btn-outline" onclick="RC.purgeMachineColumns()">🧹 Remove columns the system created for itself</button>'
+        + '<span style="font-size:.8rem;color:#64748b;margin-left:8px">Headings like <code>assignment.BSVRWT(5)</code> — never anything an admin typed.</span></div>';
       $('rc-add-col').addEventListener('click', () => this.addCol());
       $('rc-cols').querySelectorAll('[data-edit-col]').forEach(btn=>btn.addEventListener('click',()=>this.editCol(btn.dataset.editCol)));
       $('rc-cols').querySelectorAll('[data-del-col]').forEach(btn => btn.addEventListener('click', () => this.delCol(btn.dataset.delCol)));
@@ -1212,10 +1224,103 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
     async saveColEdit(id){
       if (!this._isAdminNow()) { toast('Only administrators can modify report-card columns. Teachers enter scores in the grid below.', 'warning', 7000); return; }const name=document.getElementById('rc-ec-name').value.trim(),max=Number(document.getElementById('rc-ec-max').value);if(!name||!(max>0)){toast('Enter a heading and maximum mark greater than zero.','warning');return;}const old=this.cols.find(x=>String(x.id)===String(id)),r=await window.sb.from('assessment_columns').update({name,max_mark:max}).eq('id',id);if(r.error){toast(r.error.message,'danger');return;}if(old&&old.name!==name){try{await window.sb.from('cbt_exams').update({report_column:name,max_score:max}).eq('class',this.ctx.class).eq('term',this.ctx.term).eq('session',this.ctx.session).eq('report_column',old.name);}catch(_){}}closeModal();toast('Column updated. Report headings and matching CBT mappings now use '+name+' ('+max+').','success');this.load();},
 
+    /* V12.94 (round 61, item 3) — THE COLUMNS THE SYSTEM MADE, GONE FOR GOOD.
+       A heading the school never designed cannot be a destination: it must not exist.
+       This finds them by their machine signature (NAME.CODE(max)), SHOWS every one
+       with the number of marks it holds, and deletes only after the operator agrees. */
+    async purgeMachineColumns(){
+      if(!this._isAdminNow()){ toast('Only an administrator can delete report-card columns.','warning'); return; }
+      const S=window.SCSubjects;
+      if(!S){ toast('The column checker is not loaded on this page.','warning'); return; }
+      const all=await window.sb.from('assessment_columns').select('*').limit(4000);
+      if(all.error){ toast(all.error.message,'danger'); return; }
+      const plan=S.purgePlan(all.data||[]);
+      if(!plan.count){ toast('Nothing to remove — every heading here was designed by an admin.','success',7000); return; }
+      let held={};
+      try{
+        const r=await window.sb.from('report_scores').select('column_id').in('column_id',plan.delete.map(c=>c.id)).limit(20000);
+        (r.data||[]).forEach(x=>{ held[x.column_id]=(held[x.column_id]||0)+1; });
+      }catch(_){ }
+      const rows=plan.delete.map(c=>'<tr><td>'+esc(c.name)+'</td><td>'+esc(c.class||'')+'</td><td>'+esc(c.subject||'')+'</td><td>'+esc(c.term||'')+'</td><td>'+(held[c.id]||0)+'</td></tr>').join('');
+      openModal('🧹 Columns the system created',
+        '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#92400e"><b>'+plan.count+' heading(s) were created by the software, not by you.</b> Their marks are kept in the database only through these columns, so deleting one deletes its marks — that is the point: they are not real report-card headings.</div>'
+        +'<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Heading</th><th>Class</th><th>Subject</th><th>Term</th><th>Marks held</th></tr></thead><tbody>'+rows+'</tbody></table></div>',
+        '<button class="btn btn-outline" onclick="closeModal()">Keep them</button>'
+        +'<button class="btn btn-primary" onclick="RC.doPurgeMachineColumns()">Delete these '+plan.count+' heading(s)</button>');
+      this._purge=plan;
+    },
+    async doPurgeMachineColumns(){
+      const plan=this._purge; if(!plan||!plan.delete.length){ closeModal(); return; }
+      let okN=0, failN=0, err='';
+      for(const c of plan.delete){
+        try{
+          await window.sb.from('report_scores').delete().eq('column_id',c.id);
+          const r=await window.sb.from('assessment_columns').delete().eq('id',c.id);
+          if(r.error){ failN++; err=r.error.message; } else okN++;
+        }catch(e){ failN++; err=String(e.message||e); }
+      }
+      closeModal();
+      toast('Removed '+okN+' heading(s)'+(failN?' · '+failN+' failed: '+err:'')+'.','success',9000);
+      this.load();
+    },
+
     async delCol(id){
       if (!this._isAdminNow()) { toast('Only administrators can modify report-card columns. Teachers enter scores in the grid below.', 'warning', 7000); return; }
       if (!confirm('Delete this column and its scores?')) return;
       const r=await SCDelete.byId(window.sb,'assessment_columns',id);if(!r.ok){toast(r.error,'danger');return;}toast('Assessment column deleted permanently.','success');this.load();
+    },
+
+    /* ==================================================================
+       V12.94 (round 62, items 6/7) — "THE PUSH SAID SUCCESS AND THE CARD IS BLANK."
+       ------------------------------------------------------------------
+       Guessing costs a day per round. This asks the database the four questions a
+       blank cell can come from, and prints the answer:
+         1. which columns exist for this class, subject and period (and who owns them)
+         2. how many marks sit in them — in total, and for THIS class
+         3. how many were rejected, and by which rule (class / period / subject)
+         4. what the page will therefore draw
+       ================================================================== */
+    async explainBlank(){
+      const c = this.ctx || this.ctxVals();
+      if (!c.class || !c.subject) { toast('Choose a class and a subject first.', 'warning'); return; }
+      const db = window.sb; if (!db) { toast('Database not configured.', 'warning'); return; }
+      const S = window.SCSubjects, C = window.SCCols;
+      const out = [];
+      let cols = [], all = [];
+      try { const r = await db.from('assessment_columns').select('*').limit(4000); all = r.data || []; } catch (e) { toast('Could not read the columns: ' + (e.message || e), 'danger'); return; }
+      const sameP = x => C ? C.periodOk(x, c) : true;
+      const own = x => { const v = String(x.class == null ? '' : x.class).trim(); return !v || v === '*' || (S ? S.key(v) === S.key(c.class) : v.toLowerCase() === String(c.class).toLowerCase()); };
+      const visible = all.filter(x => sameP(x) && own(x) && (String(x.subject || '').trim() === '' || String(x.subject).trim() === '*' || (S ? S.key(x.subject) === S.key(c.subject) : true)));
+      cols = visible;
+      out.push('<b>Context:</b> ' + esc(c.class) + ' · ' + esc(c.subject) + ' · ' + esc(c.term) + ' · ' + esc(c.session));
+      out.push('<b>Headings the page will draw:</b> ' + (cols.length ? cols.map(x => esc(x.name) + ' <small>[' + esc(x.class || '(no class)') + '/' + esc(x.subject || '(all subjects)') + ']</small>').join(' · ') : '<span style="color:#b91c1c">none</span>'));
+      const hidden = all.filter(x => !cols.some(y => String(y.id) === String(x.id)));
+      if (hidden.length) out.push('<b>Headings NOT drawn (' + hidden.length + '):</b> ' + hidden.slice(0, 8).map(x => esc(x.name) + ' <small>' + (sameP(x) ? 'other class/subject' : 'other term/session: ' + esc(x.term || '') + ' ' + esc(x.session || '')) + '</small>').join(' · '));
+      if (!cols.length) { this._whyBlock('No heading matches this class, subject and period.', out); return; }
+      let rows = [];
+      try { const r = await db.from('report_scores').select('*').in('column_id', cols.map(x => x.id)).limit(20000); rows = r.data || []; } catch (_) { }
+      const roster = this.students || [];
+      const inPeriod = rows.filter(x => !x.term && !x.session ? true : (C ? C.periodOk(x, c) : true));
+      const rightClass = S ? S.gateToRoster(inPeriod, roster, { class: c.class }) : inPeriod;
+      const rightSubject = rightClass.filter(x => !String(x.subject || '').trim() || (S ? S.key(x.subject) === S.key(c.subject) : true));
+      out.push('<b>Marks in those headings:</b> ' + rows.length + ' total · ' + inPeriod.length + ' in this period · ' + rightClass.length + ' for learners of this class · ' + rightSubject.length + ' for this subject.');
+      const names = new Set(rightSubject.map(x => String(x.student_id_ref || x.student_name || '')));
+      out.push('<b>Learners the page can print a mark for:</b> ' + names.size + ' of ' + roster.length + ' on the roster.');
+      const foreign = rows.filter(x => !rightClass.some(y => String(y.id) === String(x.id)));
+      if (foreign.length) {
+        const who = [...new Set(foreign.map(x => String(x.class || '?') + ' (' + String(x.student_name || '') + ')'))].slice(0, 6);
+        out.push('<span style="color:#92400e"><b>' + foreign.length + ' mark(s) put aside because the learner is not in this class:</b> ' + esc(who.join(', ')) + '</span>');
+      }
+      const verdict = rightSubject.length ? '<span style="color:#166534"><b>Marks are here.</b> If the grid still shows dashes, the grid is displaying a different period or subject — check the drop-downs.</span>'
+        : '<span style="color:#b91c1c"><b>No mark in this subject for this class and period.</b> The push either wrote to another heading, another period, or refused — its own report names which.</span>';
+      out.push(verdict);
+      this._whyBlock('Why this grid looks the way it does', out);
+    },
+    _whyBlock(title, lines){
+      openModal('🔎 ' + esc(title),
+        '<div style="font-size:.88rem;line-height:1.75">' + lines.map(l => '<div style="margin:4px 0">' + l + '</div>').join('') + '</div>'
+        + '<p style="font-size:.8rem;color:#64748b">Read live from the database just now. Nothing here is cached.</p>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
     },
 
     async renderGrid(){
@@ -1288,7 +1393,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       const pend = this._pending || (this._pending = new Map());
       const totalMax = this.cols.reduce((a, c) => a + Number(c.max_mark), 0);
       const canWrite = !this._familyMode;
-      let html = '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Scores — ' + esc(this.ctx.subject) + ' (' + esc(this.ctx.class) + ')</h3><div style="display:flex;gap:8px">' + (canWrite ? '<button type="button" class="btn btn-sm btn-primary" id="rc-save-all-scores" style="background:var(--gradient);border:none;color:white;font-weight:700">💾 Save All Scores</button>' : '') + '<button type="button" class="btn btn-sm btn-outline" id="rc-export-csv">⬇ Export</button></div></div><div class="table-wrap"><table><thead><tr><th>Student</th>' + this.cols.map(c => '<th>' + esc(c.name) + '<br><small>/' + c.max_mark + '</small></th>').join('') + '<th>Total<br><small>/' + totalMax + '</small></th><th>%</th><th>Grade</th></tr></thead><tbody>';
+      let html = '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Scores — ' + esc(this.ctx.subject) + ' (' + esc(this.ctx.class) + ')</h3><div style="display:flex;gap:8px">' + (canWrite ? '<button type="button" class="btn btn-sm btn-primary" id="rc-save-all-scores" style="background:var(--gradient);border:none;color:white;font-weight:700">💾 Save All Scores</button>' : '') + '<button type="button" class="btn btn-sm btn-outline" id="rc-export-csv">⬇ Export</button><button type="button" class="btn btn-sm btn-outline" id="rc-why-blank" title="Explain, from the database, why a mark does or does not appear">🔎 Why is this blank?</button></div></div><div class="table-wrap"><table><thead><tr><th>Student</th>' + this.cols.map(c => '<th>' + esc(c.name) + '<br><small>/' + c.max_mark + '</small></th>').join('') + '<th>Total<br><small>/' + totalMax + '</small></th><th>%</th><th>Grade</th></tr></thead><tbody>';
       if (!this.students.length) {
         html += '<tr><td colspan="' + (this.cols.length + 4) + '">No students found for class "' + esc(this.ctx.class) + '". Add students in the Students module first.</td></tr>';
       }
@@ -1306,7 +1411,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         }).join('');
         const pct = totalMax ? ((tot / totalMax) * 100).toFixed(1) : 0;
         const g = RC.grade(pct);
-        html += '<tr><td>' + esc(st.full_name) + (st._history ? ' <span class="badge" style="background:#e0e7ff;color:#3730a3" title="No longer in this class (promoted/graduated) — shown because saved scores exist for this term">🎓 moved on</span>' : '') + '</td>' + cells + '<td><strong>' + tot.toFixed(1) + '</strong></td><td>' + pct + '%</td><td>' + g + '</td></tr>';
+        html += '<tr><td>' + esc(st.full_name) + (st._history ? ' <span class="badge" style="background:#e0e7ff;color:#3730a3" title="This learner is not on the current roster of this class, but saved scores exist for this term (promoted, transferred or graduated)">🎓 not on this class roster</span>' : '') + '</td>' + cells + '<td><strong>' + tot.toFixed(1) + '</strong></td><td>' + pct + '%</td><td>' + g + '</td></tr>';
       });
       html += '</tbody></table></div>';
       if (canWrite) {
@@ -1314,6 +1419,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       }
       html += '</div>';
       $('rc-grid').innerHTML = html;
+      try{ const wb=document.getElementById('rc-why-blank'); if(wb&&!wb._wired){ wb._wired=1; wb.onclick=()=>RC.explainBlank(); } }catch(_){ }
       if (canWrite) {
         $('rc-grid').querySelectorAll('input[data-col]').forEach(inp => {
           /* remember the keystroke (so a re-render, a tab switch or a slow network

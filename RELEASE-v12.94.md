@@ -786,6 +786,99 @@ HANDLERS: 1681 handler call(s) checked across 133 page(s), 0 unreachable
 
 The sweep is now part of the release gates, so a dead button cannot ship again.
 
+## Round 61 — one class per sheet, one syllabus per learner
+
+**Other classes on the JSS 1 sheet (items 1, 12).** Every admin column is
+school-wide now, so rows are fetched *by column* — and a school-wide column collects
+the marks of EVERY class. The sheet's learner list is derived from those rows, so
+SSS 3 learners appeared on a JSS 1 broadsheet. New rule (`subject-scope.js`,
+`gateToRoster`): a row belongs to this sheet only when its **learner** is in this
+class — matched by id, admission number or folded name.
+
+**Senior subjects in a junior class (items 1, 2).** The Subjects page has carried
+`level` and `department` all along and nothing read them. Now:
+
+| Class | Rated in |
+|---|---|
+| JSS | junior subjects only |
+| SSS | senior **general** subjects + the subjects of the learner's own department |
+| bare `level`/`department` | everyone (an install that never filled them behaves as before) |
+
+**The learner who missed the paper (item 2).** A subject he offers but did not sit
+used to disappear. It now prints with no mark — a report card shows every subject he
+is examined in, absent or not.
+
+**"🎓 moved on" (item 10).** It was a spelling test: the roster set held
+`admission_no || full_name` verbatim, the rows carry `student_id_ref`, and one
+mismatch badged a learner who is sitting right there. Identity is folded to letters
+and digits and covers id, admission number and name; the badge now reads
+**"not on this class roster"** and means promoted / transferred / graduated.
+
+## Round 61 — why JSS 2 and SSS 2 got no attendance mark (item 11)
+
+Two causes, both fixed:
+
+1. The push accepted only the literal `'*'` as "school-wide". A column the admin
+   created with an **empty subject** matched nothing, so that class wrote nothing
+   while classes whose column carried `'*'` worked. Five predicates now accept
+   `''` as well.
+2. `subj_list` was built only from *subject-specific* columns. A school that
+   designed ONE Attendance column for every subject gave the push nothing to
+   iterate, so it **refused** with "No subject is registered for this class". It now
+   falls back to the subjects already in `report_scores`, then to a class-wide mark,
+   and never refuses.
+
+`t100` (**7/0**) proves both: a JSS 2 push into an empty-subject Attendance column
+writes, labels each subject when a register exists, and creates no shadow column.
+
+## Round 61 — removing the columns the system made (item 3)
+
+**🧹 Remove columns the system created for itself** on the Report Cards page: it finds
+headings with the machine signature (`assignment.BSVRWT(5)`,
+`CBT/Online Exam.7USMVG(10)`), lists every one with the number of marks it holds, and
+deletes only after you agree. `CA1`, `Attendance` and every heading an admin typed are
+never touched (`t99`, assertion 5).
+
+## Round 62 — the results processor
+
+`assets/js/result-processing.js` (the end-of-term processing console) filtered the
+admin's columns with an **exact class match**:
+
+```js
+const cols = allCols.filter(c => clsEq(c.class, cls) && inPeriod(c));
+```
+
+so every school-wide column (`class '*'` or blank) was invisible to it — the console
+declared a class to have no columns while the marks sat in the database. It now uses
+the same ownership rule as the rest of the product, and gates marks to the class
+roster, so a learner of another class can never be counted in this class's result.
+
+The module was also **never included by any page** — `report-cards.html` called
+`ResultProcessing.mount()` on an object that could never exist. It is loaded now.
+
+`t101` (**4/0**) runs the real processor: the school-wide Attendance and CA1
+headings are seen, the JSS 1 learner is counted, the SSS 3 learner is not.
+
+## Round 62 — "why is this blank?" (items 6/7)
+
+**🔎 Why is this blank?** on the report-card grid answers, from live data: which
+headings exist for this class/subject/period and who owns them; how many marks are in
+them (total · in period · for this class · for this subject); how many learners have
+a mark; which marks were put aside because the learner is in another class; and a
+verdict. No more guessing from a screenshot.
+
+## Round 62 — attendance for every class in one press (item 5)
+
+**🚀 Push attendance for EVERY class** on the Attendance page: one pass over every
+class with its own register and its own school days, and a line per class — school
+days, chances, marks written, headings it could not find, and the exact reason when a
+class fails. A class that cannot be written is named; none is skipped silently.
+
+## Round 62 — two more class-scope leaks found by the sweep
+
+`sc_push_status` (and its sibling) asked for columns by exact class, so school-wide
+columns were missing from the push-status panel too. Both now accept blank / `'*'`.
+
 ## Open
 * `t87` (push reaches the card) and `tmp-bulk-timeout` are slow in this sandbox
   (load average 8 on 2 shared cores); both are being re-measured.
