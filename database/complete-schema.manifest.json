@@ -1,18 +1,18 @@
 {
  "_meta": {
-  "built_bytes": 1000979,
-  "built_from_bytes": 1603917,
+  "built_bytes": 1003382,
+  "built_from_bytes": 1606587,
   "removed": {
    "banner-rule": 439,
    "banner-trimmed": 116,
    "blank-squeezed": 1,
-   "block-comment-bytes": 16290,
+   "block-comment-bytes": 16462,
    "body-comment-bytes": 1300,
    "comment-fitted": 277,
-   "comment-lines-dropped": 5755,
+   "comment-lines-dropped": 5908,
    "covered-grant": 34,
    "covered-revoke": 17,
-   "deindented": 30926,
+   "deindented": 30871,
    "duplicate-enable-rls": 28,
    "duplicate-grant": 12,
    "duplicate-install-marker": 28,

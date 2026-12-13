@@ -1,3 +1,140 @@
+grant execute on function public.sc_report_remap_cbt(uuid,text,uuid,boolean) to authenticated;
+/* V12.70 (item 10) — CHANGING A CBT'S REPORT COLUMN MOVES ITS SCORES.
+   thrown) — `sc_report_repair_all` can always sweep afterwards. */
+create or replace function public.sc_cbt_report_column_changed()
+returns trigger language plpgsql security definer set search_path=public as $$
+declare res jsonb; e public.cbt_exams%rowtype;
+begin
+  if coalesce(btrim(new.report_column),'') = coalesce(btrim(old.report_column),'') then
+    return new;
+  end if;
+  if coalesce(btrim(new.report_column),'') = '' then
+    return new;      -- mapping removed: leave the existing scores alone, do not guess a destination
+  end if;
+  begin
+    res := public.sc_report_remap_cbt(new.id, new.report_column, null, false);
+  exception when others then
+begin
+insert into public.sc_install_state(key, details)
+values ('v12.70-remap-failed-'||new.id::text,
+jsonb_build_object('exam',coalesce(new.code,''),'to',new.report_column,'error',sqlerrm,'at',now()))
+on conflict (key) do update set details = excluded.details;
+exception when others then null;
+end;
+return new;
+end;
+begin
+insert into public.sc_install_state(key, details)
+values ('v12.70-last-remap-'||new.id::text,
+jsonb_build_object('exam',coalesce(new.code,''),'to',new.report_column,'result',res,'at',now()))
+on conflict (key) do update set details = excluded.details;
+exception when others then null;
+end;
+return new;
+end $$;
+drop trigger if exists trg_cbt_report_column_moves_scores on public.cbt_exams;
+create trigger trg_cbt_report_column_moves_scores
+after update of report_column on public.cbt_exams
+for each row execute function public.sc_cbt_report_column_changed();
+create or replace function public.sc_report_recolumn(p_exam_id uuid, p_new_column text,
+p_dry_run boolean default false)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare me uuid := auth.uid(); e public.cbt_exams%rowtype; res jsonb; st record; n_rebuilt int := 0;
+begin
+if me is null or not (coalesce(public.is_staff(me),false) or coalesce(public.is_admin(me),false)) then
+return jsonb_build_object('ok',false,'error','Only staff can re-map CBT scores.');
+end if;
+select * into e from public.cbt_exams where id = p_exam_id;
+if not found then return jsonb_build_object('ok',false,'error','Exam not found.'); end if;
+res := public.sc_report_remap_cbt(p_exam_id, p_new_column, null, coalesce(p_dry_run,false));
+if coalesce(res->>'ok','false') <> 'true' then return res; end if;
+if not coalesce(p_dry_run,false) then
+for st in
+select distinct x.student_id, x.student_id_ref, x.student_name
+from public.report_scores x
+where x.source like 'cbt:%'
+and nullif(regexp_replace(x.source,'^cbt:',''),'')::uuid in
+(select cr.id from public.cbt_results cr where cr.exam_id = p_exam_id)
+loop
+begin
+perform public.sc_midterm_rebuild_one(st.student_id, st.student_id_ref, st.student_name,
+coalesce(e.class,''), coalesce(e.term,''), coalesce(e.session,''));
+n_rebuilt := n_rebuilt + 1;
+exception when others then null;
+end;
+end loop;
+begin perform public.sc_midterm_rank(coalesce(e.class,''), coalesce(e.term,''), coalesce(e.session,'')); exception when others then null; end;
+begin perform public.sc_terminal_rank(coalesce(e.class,''), coalesce(e.term,''), coalesce(e.session,'')); exception when others then null; end;
+end if;
+return res || jsonb_build_object('snapshots_rebuilt', n_rebuilt, 'column', p_new_column);
+end $$;
+revoke all on function public.sc_report_recolumn(uuid,text,boolean) from public, anon;
+grant execute on function public.sc_report_recolumn(uuid,text,boolean) to authenticated;
+create or replace function public.sc_report_repair_all(p_class text default null,
+p_term text default null,
+p_session text default null,
+p_dry_run boolean default false)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare me uuid := auth.uid(); aud jsonb; r record; remap jsonb;
+n_exams int := 0; n_moved int := 0; n_orphans int := 0; n_dupes int := 0;
+n_rebuilt int := 0; report jsonb := '[]'::jsonb;
+cur record; t_term text; t_session text; dry boolean := coalesce(p_dry_run,false);
+begin
+if me is null or not (coalesce(public.is_staff(me),false) or coalesce(public.is_admin(me),false)) then
+return jsonb_build_object('ok',false,'error','Only staff can repair report sources.');
+end if;
+select term, session into cur from public.academic_periods where is_current = true limit 1;
+t_term    := coalesce(nullif(btrim(p_term),''),    cur.term,    '');
+t_session := coalesce(nullif(btrim(p_session),''), cur.session, '');
+select count(*) into n_orphans from public.report_scores rs
+where rs.source like 'cbt:%'
+and nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid is not null
+and not exists (select 1 from public.cbt_results cr
+where cr.id = nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid)
+and (coalesce(btrim(p_class),'') = ''
+or regexp_replace(lower(btrim(coalesce(rs.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(btrim(coalesce(p_class,''))),'[^a-z0-9]','','g'));
+if n_orphans > 0 and not dry then
+delete from public.report_scores rs
+where rs.source like 'cbt:%'
+and nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid is not null
+and not exists (select 1 from public.cbt_results cr
+where cr.id = nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid)
+and (coalesce(btrim(p_class),'') = ''
+or regexp_replace(lower(btrim(coalesce(rs.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(btrim(coalesce(p_class,''))),'[^a-z0-9]','','g'));
+end if;
+for r in
+select distinct cr.exam_id, ce.report_column, ce.title
+from public.report_scores rs
+join public.cbt_results cr on cr.id = nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid
+join public.cbt_exams   ce on ce.id = cr.exam_id
+join public.assessment_columns ac on ac.id = rs.column_id
+where rs.source like 'cbt:%'
+and coalesce(btrim(ce.report_column),'') <> ''
+and lower(btrim(ac.name)) <> lower(btrim(ce.report_column))
+and (coalesce(btrim(p_class),'') = ''
+or regexp_replace(lower(btrim(coalesce(ce.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(btrim(coalesce(p_class,''))),'[^a-z0-9]','','g'))
+loop
+remap := public.sc_report_remap_cbt(r.exam_id, r.report_column, null, dry);
+n_exams := n_exams + 1;
+n_moved := n_moved + coalesce((remap->>'moved')::int, 0);
+report := report || jsonb_build_array(jsonb_build_object(
+'exam', coalesce(r.title,''), 'destination', coalesce(r.report_column,''),
+'moved', coalesce((remap->>'moved')::int,0), 'ok', coalesce((remap->>'ok')::boolean,false),
+'message', coalesce(remap->>'message', remap->>'error','')));
+end loop;
+select count(*) into n_dupes from (
+select rs.student_id_ref, rs.class, rs.subject, rs.term, rs.session,
+nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid rid, count(*) c
+from public.report_scores rs
+where rs.source like 'cbt:%'
+and (coalesce(btrim(p_class),'') = ''
+or regexp_replace(lower(btrim(coalesce(rs.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(btrim(coalesce(p_class,''))),'[^a-z0-9]','','g'))
+group by 1,2,3,4,5,6 having count(*) > 1) d;
+if n_dupes > 0 and not dry then
 delete from public.report_scores victim
 using (
 select rs.id,
