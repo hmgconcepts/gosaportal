@@ -580,6 +580,26 @@
 <script src="assets/js/term-context.js"></script>
 <script src="assets/js/push-ledger.js"></script>
 <script src="assets/js/report-engine.js"></script>
+<script src="assets/js/column-scope.js"></script>
+<script>
+/* V12.94 (round 59) — the last push report is reachable after the modal closed:
+   a button in the CBT toolbar and the address cbt.html#last-push-report. */
+document.addEventListener('DOMContentLoaded', function(){
+  try{
+    if(location.hash === '#last-push-report' && window.ReportEngine){ setTimeout(()=>ReportEngine.reopenLastPushReport(), 600); }
+    const bar = document.querySelector('[data-cbt-toolbar], .cbt-toolbar, #cbt-toolbar');
+    const host = bar || (document.querySelector('#cbt-bulk-actions') || (document.querySelector('.page-actions') || document.querySelector('main') || document.body));
+    if(host && !document.getElementById('cbt-last-report')){
+      const b = document.createElement('button');
+      b.id = 'cbt-last-report'; b.type = 'button'; b.className = 'btn btn-sm btn-outline';
+      b.textContent = '📊 Last push report';
+      b.title = 'Reopen the report from the last CBT push in this tab';
+      b.onclick = function(){ if(window.ReportEngine) ReportEngine.reopenLastPushReport(); };
+      host.appendChild(b);
+    }
+  }catch(_){}
+});
+</script>
 <script src="assets/js/analytics.js"></script>
 <script src="assets/js/app.js"></script>
 <script>
@@ -2412,7 +2432,11 @@ CBTUI.refresh();
     const cls=document.getElementById('ex-class')?.value||'', sub=document.getElementById('ex-subject')?.value||'', term=document.getElementById('ex-term')?.value||'', session=document.getElementById('ex-session')?.value||'';
     out.innerHTML='<option value="">— select a report-card column —</option>';
     if(!window.sb || !cls || !sub || !term || !session) return;
-    try { const {data,error}=await window.sb.from('assessment_columns').select('name,max_mark,position').eq('class',cls).in('subject',['*',sub]).eq('term',term).eq('session',session).order('position'); if(error) throw error;
+    try { /* V12.94 (round 56) — the picker asked for THIS class only, so a column
+       the admin designed for the whole school never appeared and the teacher could
+       not choose it (the server would have accepted it). */
+      const _raw=await window.sb.from('assessment_columns').select('name,max_mark,position,class,subject,term,session'); if(_raw.error) throw _raw.error;
+      const data=window.SCCols?SCCols.pick(_raw.data||[],{class:cls,subject:sub,term:term,session:session}):(_raw.data||[]);
       (data||[]).forEach(c=>{const o=document.createElement('option');o.value=String(c.name||'');o.dataset.max=Number(c.max_mark||0);o.textContent=c.name+(c.max_mark!=null?' (max '+c.max_mark+')':'');out.appendChild(o);});
       if(!(data||[]).length) out.innerHTML+='<option value="" disabled>No report-card columns yet — create them in Report Cards first</option>';out.onchange=()=>{const m=document.getElementById('ex-max'),o=out.options[out.selectedIndex];if(m&&o&&o.value)m.value=Number(o.dataset.max||0);};
     } catch(e){ console.warn('Report-card column lookup failed',e); }
