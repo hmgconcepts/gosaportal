@@ -490,6 +490,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <div id="at-attendance-gap" style="margin-top:16px"></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
   <button type="button" class="btn btn-outline" onclick="AT.openBoard()" data-staff-only>📅 Attendance board (learners × days)</button>
+  <button type="button" class="btn btn-outline" onclick="AT.pushAllClasses()" data-staff-only>🚀 Push attendance for EVERY class</button>
   <button type="button" class="btn btn-outline" onclick="AT.openClosures()" data-staff-only>🏖 School closures &amp; holidays</button>
   <button type="button" class="btn btn-outline" onclick="AT.openCoverage()" data-staff-only>📅 Days attendance was NOT taken</button>
 </div>
@@ -602,6 +603,78 @@ const AT={
     await this.load();
     try{ toast('Register opened for '+day+' — '+((slot==='am')?'morning':'afternoon')+'. Mark and save.','info',6000); }catch(_){}
   },
+  /* ==================================================================
+     V12.94 (round 62, item 5) — ONE PUSH FOR EVERY CLASS.
+     Attendance was pushed one class at a time, so a school of fourteen classes
+     pressed fourteen buttons and could not tell which ones had worked. This pushes
+     every class in one pass and prints a per-class line: school days, chances, marks
+     written, headings it could not find, and the exact error when a class failed.
+     Nothing is created and no class is silently skipped.
+     ================================================================== */
+  async pushAllClasses(){
+    if(!window.sb){ toast('Database not configured.','warning'); return; }
+    const cur = (window.SCTerm && SCTerm.resolve) ? await SCTerm.resolve(sb) : {};
+    const today = new Date().toISOString().slice(0,10);
+    openModal('🚀 Attendance → EVERY class',
+      '<div class="grid grid-2">'
+      +'<div class="form-group"><label>Term</label><select class="form-input" id="apa-term">'+this._periodOptions('term',cur.term||'')+'</select></div>'
+      +'<div class="form-group"><label>Session</label><select class="form-input" id="apa-session">'+this._periodOptions('session',cur.session||'')+'</select></div>'
+      +'<div class="form-group"><label>Term start</label><input class="form-input" type="date" id="apa-start" value="'+(cur.start||'')+'"></div>'
+      +'<div class="form-group"><label>Term end (or today)</label><input class="form-input" type="date" id="apa-end" value="'+(cur.end||today)+'"></div>'
+      +'</div>'
+      +'<p style="font-size:.85rem;color:#475569">Every class is pushed with its own register and its own school days. A class that cannot be pushed is NAMED with the reason — it is never skipped silently.</p>'
+      +'<div id="apa-out"></div>',
+      '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'
+      +'<button class="btn btn-primary" onclick="AT.runPushAllClasses()">🚀 Push every class</button>');
+  },
+  async runPushAllClasses(){
+    const out=document.getElementById('apa-out');
+    const term=(document.getElementById('apa-term')||{}).value||'';
+    const session=(document.getElementById('apa-session')||{}).value||'';
+    const start=(document.getElementById('apa-start')||{}).value||'';
+    const end=(document.getElementById('apa-end')||{}).value||'';
+    if(!term||!session||!start||!end){ toast('Choose the term, session and the two dates.','warning'); return; }
+    if(!out) return;
+    out.innerHTML='<p class="pulse">Pushing…</p>';
+    let classes=[];
+    try{
+      const r=await sb.from('classes').select('name').order('name').limit(300);
+      classes=((r&&r.data)||[]).map(x=>String(x.name||'').trim()).filter(Boolean);
+    }catch(_){ }
+    if(!classes.length) classes=(this._classes||[]).slice();
+    if(!classes.length){ out.innerHTML='<div class="notice notice-error">No classes are registered, so there is nothing to push.</div>'; return; }
+    const results=[];
+    for(const cls of classes){
+      let row={cls:cls, ok:false, marks:0, days:0, chances:0, missing:[], error:''};
+      try{
+        const r=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:false,p_column:null});
+        if(r&&r.error) row.error=r.error.message||String(r.error);
+        else{
+          const d=(r&&r.data)||{};
+          row.ok=d.ok===true;
+          row.marks=Number(d.marks_written||d.saved||0);
+          row.days=Number(d.school_days||0);
+          row.chances=Number(d.chances||0);
+          row.missing=(d.missing_destinations||[]);
+          if(!row.ok) row.error=d.error||d.message||'refused';
+        }
+      }catch(e){ row.error=String(e.message||e); }
+      results.push(row);
+      out.innerHTML=this._pushAllHtml(results, classes.length);
+    }
+    out.innerHTML=this._pushAllHtml(results, classes.length);
+    this._pushAllReport={results:results,term:term,session:session,start:start,end:end};
+  },
+  _pushAllHtml(results, total){
+    const okN=results.filter(r=>r.ok&&r.marks>0).length;
+    const rows=results.map(r=>'<tr><td><b>'+esc(r.cls)+'</b></td><td>'+(r.ok?'✅':'⚠️')+'</td><td>'+r.days+'</td><td>'+r.chances+'</td><td>'+r.marks+'</td>'
+      +'<td style="font-size:.8rem">'+(r.missing&&r.missing.length?'<span style="color:#92400e">'+esc(r.missing.join(', '))+'</span>':'—')+'</td>'
+      +'<td style="font-size:.8rem;color:#b91c1c">'+esc(r.error||'')+'</td></tr>').join('');
+    return '<div class="notice" style="background:'+(okN===results.length?'#f0fdf4;border-color:#86efac;color:#166534':'#fffbeb;border-color:#fcd34d;color:#78350f')+'" id="apa-summary">'
+      +'<b>'+okN+' of '+results.length+' class(es) written</b>'+(results.length<total?' · still working…':'')+'</div>'
+      +'<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Class</th><th></th><th>School days</th><th>Chances</th><th>Marks written</th><th>No heading found</th><th>Reason</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+  },
+
   /* V12.94 (round 60) — THE PER-DAY BOARD. Learners down, school days across,
      both sessions in every cell, the arrival time in the tooltip, and the totals
      the report card is built from. The grid is computed by the database
