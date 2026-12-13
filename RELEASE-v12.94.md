@@ -421,6 +421,73 @@ Every page points at `assets/img/logo-512.png` and the manifest at `logo.svg`. T
 wide speck in the screenshot is the **previous deployment** still serving the old
 512x279 file. Nothing in the ZIP can change that; a redeploy can.
 
+## Round 50 — multi-subject CBTs pushed nothing, and the real GoSA logo
+
+### The bug behind "no scores appear in the subjects of a multi-subject CBT"
+`sc_cbt_bulk_push_exam_v2` builds one row per student **per subject** from
+`cbt_results.subject_scores`. Its fallback branch carried
+`and upper(exam_subject) not like 'MULTI-SUBJECT%'` — so a multi-subject exam whose
+stored breakdown was empty produced **no rows at all**, and the batch still reported
+success, because nothing errored. The subjects simply stayed blank. That is why the
+marks never appeared no matter how many times the push was repeated.
+
+Three changes:
+
+1. **Rebuild from the answers.** When the stored breakdown is empty and the exam
+   spans subjects, the marks are recomputed with the same grader the submission path
+   uses (`sc_cbt_grade_result_row`, which returns `subject_scores`).
+2. **Never drop a subject.** If even that cannot name a section, every section in the
+   question bank receives the exam's own percentage. Cruder, and the school can
+   correct it — but a mark beats a silent blank.
+3. The fallback no longer excludes multi-subject exams.
+
+Proven by `tools/verification/t93-multisubject-cbt.mjs` (**9/0**, in the gate):
+
+| Case | Result |
+|---|---|
+| Multi-subject result with an **empty** breakdown | the mark reaches **Mathematics** *and* **English Language** (previously both blank) |
+| Answers cannot be re-scored | both subjects receive the exam percentage (75% of 20 = 15) — no subject left blank |
+| Stored breakdown 1/2 and 2/2 | **10/20 in Mathematics, 20/20 in English**, in one sitting |
+| Re-push | four rows (2 learners x 2 subjects), no duplicates |
+
+### The logo is now the uploaded crest
+The 500x500 crest you sent is the source: squared to 512, 192, 180 and 32 with sharp
+resampling, written over `logo-512.png`, `logo-192.png`, `apple-touch-icon.png`,
+`favicon-32.png`, plus `logo-1024.png` kept as the master for future sizes. Every page
+already points at these files, so **a redeploy is what puts the crest on screen** — the
+speck in the old screenshots was the previous deployment's file.
+
+## Round 51 — the last three: recover-all, per-category push, and the CA proof
+
+### One button for every stranded submission (item 7)
+Recovery meant opening each exam and pressing Recover inside it: sixty exams, sixty
+dialogs, and nothing told the operator when the pile was finally clear.
+
+**🛠️ Recover ALL stranded results** (beside the audit button) now: scans every CBT,
+flushes the server-side pending queue in batches of 25, replays this device's own
+queue once, **re-scans afterwards**, and reports exams scanned, recovered, failed and
+*still missing after* — with the before/after per exam in one table. A submission
+whose exam was deleted says so by name instead of failing silently.
+
+### Every category reaches its own column — verified, not assumed (item 4)
+`tools/verification/t94-cbt-categories.mjs` (**8/0**, in the gate) puts the school's
+six-column sheet under a midterm CBT and an assignment CBT:
+
+| Check | Result |
+|---|---|
+| Midterm CBT (12/15) | lands in **Midterm Test**, not CBT EXAM |
+| Assignment CBT (7/10) | lands in **Assignment CBT** |
+| Paper Exam column | nothing leaked into it |
+| A hand-entered C/A 1 mark of 8 | **survives** a later CBT push |
+| Re-push | two rows both times — overwritten, not duplicated |
+| The card itself | carries C/A 1, Midterm and Assignment side by side |
+
+That closes the CA gap left open in round 50: scores saved through
+`sc_save_report_score` and CBT pushes do not overwrite each other's columns.
+
+### The gate
+`work/run-all-tests.sh` now runs **129** suites including `t93` and `t94`.
+
 ## Open
 * `t87` (push reaches the card) and `tmp-bulk-timeout` are slow in this sandbox
   (load average 8 on 2 shared cores); both are being re-measured.
