@@ -488,6 +488,106 @@ That closes the CA gap left open in round 50: scores saved through
 ### The gate
 `work/run-all-tests.sh` now runs **129** suites including `t93` and `t94`.
 
+## Round 52 — the crest without the black box, and a recovery button that goes away
+
+### The logo had a black field because it was a JPEG on a square canvas
+The crest you sent is a disc photographed on black. Squaring it onto a white canvas
+left black corners. Both are gone now: the disc is cut out and the field is
+**transparent** (`logo-512.png`, `logo-192.png`, `favicon-32.png`, `logo-1024.png` are
+RGBA with an alpha-cleared surround), and `apple-touch-icon.png` stays opaque on
+**white**, because iOS draws its own mask and a transparent touch icon comes out black.
+Verified: colour type 6 (RGBA) for the logos, type 2 (RGB) for the touch icon.
+
+### "Recover all stranded" now cleans up after itself (item 1)
+The button is no longer permanent furniture. After every audit and after every sweep
+it counts what is actually stranded — the server-side queue plus this device's queue —
+and:
+
+* **something stranded** → button visible, labelled with the count: *Recover ALL stranded (12)*;
+* **nothing stranded** → button hidden, replaced by *"✓ Nothing is stranded. Every
+  submission on the server and on this device has been recovered…"*.
+
+The sweep already re-scans the server after recovering, so the state that decides the
+button is the state after the work, not a promise before it.
+
+### Your question about running only `complete-schema.sql` (item 5)
+**You are safe, and here is why.** The 1,000,000-byte figure is a limit of Supabase's
+SQL *editor*, not of PostgreSQL — and your run succeeded, so your project accepted the
+file. Every object in it uses `create or replace`, `if not exists` and
+`drop … if exists`, so running it again is also safe: it converges, it does not
+duplicate. The three parts exist only as a fallback for a project whose editor refuses
+the single file; **you do not need them**, and nothing in the app reads them.
+
+Current size: **1,002,420 B** — 2,420 B over the documented editor limit, which is why
+I am telling you the fallback exists rather than pretending the number is fine. If your
+editor ever refuses it, paste `01`, `02`, `03` in order instead; they are proven
+byte-identical to the single file.
+
+## Round 53 — a push may no longer invent a column, and the schema is under the cap
+
+### The root cause of "it said success but the card is blank"
+Both pushes could CREATE a column when none matched the destination:
+
+* `sc_push_attendance_per_subject` inserted an `Attendance` column (max 100) for the
+  subject it could not find a heading for;
+* `sc_cbt_push_columns_v3` inserted a column for the exam's destination heading.
+
+A created column is a column the admin did not design, so **the report card does not
+read it** — the push writes a mark onto a sheet nobody prints, reports success, and
+the tutor sees a blank. That is the failure behind the JSS 2 attendance report and
+behind the mystery columns appearing in the sheet.
+
+Both sites are gone. A push now writes **only** into a column that already exists,
+and when it cannot find one it:
+
+* skips that subject instead of guessing,
+* returns `missing_destinations` naming the heading and subject,
+* and says, in words, *"No column designed by the admin matches this destination — add
+  it in Settings, then push again."*
+
+The client no longer offers the choice: `p_create_missing` is always `false`.
+
+### Proven (`t94` now 12/0, `t92` 32/0)
+| Check | Result |
+|---|---|
+| Push to a heading the admin never created | **no column created**, destination named in the report |
+| Attendance push for a term with no sheet | **no column created**; nothing silently written |
+| Pushing again after the admin adds the column | writes normally (`t92`: 45-day term, 90 sessions, 78 present = 78.00) |
+
+### Side effect: the single file fits again
+Removing the two auto-create blocks took `complete-schema.sql` from 1,002,420 B to
+**999,320 B** — under Supabase's 1,000,000-byte editor ceiling, with 680 B spare. Your
+preferred way of working (paste the one file) is safe again, and the three parts remain
+as a fallback, re-cut and verified byte for byte.
+
+## Round 54 — the columns are the school's, not the class's
+
+The admin was right and I was wrong. Designing a report card creates **one template
+for the school**, and every class renders it — so a column visible on JSS 2's sheet
+must be a valid target for a JSS 2 push. Both pushes insisted on
+`class = <this class>`, so that column was "not found" for JSS 2 and the push wrote
+nothing (or, before round 53, invented a shadow column the card never printed).
+
+The lookup rule is now, in order of preference:
+
+1. the column for **this class**,
+2. the column for **'*'** (school-wide) or an empty class,
+3. the same heading, term, session and subject on **any** class.
+
+A row still carries its own class, so one shared column never mixes two classes —
+JSS 2's marks go into JSS 2's rows of that column. Applies to the attendance push and
+to the CBT push.
+
+Proven in `t92` (**35/0**) with the exact scenario from the report: an Attendance
+column designed once with class `*`, a JSS 2 class with two learners, four school days,
+mornings and afternoons —
+
+| Check | Result |
+|---|---|
+| JSS 2 attendance push | **writes** (it used to write nothing) |
+| The mark's column | the admin's column, class `"*"` |
+| A second Attendance column | **not created** |
+
 ## Open
 * `t87` (push reaches the card) and `tmp-bulk-timeout` are slow in this sandbox
   (load average 8 on 2 shared cores); both are being re-measured.
