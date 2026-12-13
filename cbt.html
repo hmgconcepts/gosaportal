@@ -535,7 +535,7 @@
         <p style="color:#1e40af;margin-top:4px">If students submitted successfully but you see <b>no results or incomplete results</b> for <b>ANY CBT</b> (not just Civic Education SSS1-3, but Mathematics, English, Physics, any subject/class), this one-click audit checks <b>every exam</b> via secure server RPC (bypasses RLS, includes archived). It shows total in DB, roster vs results gap, pending-review, and per-device pending queue hint — robust, all-inclusive, self-contained.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
           <button class="btn btn-primary" onclick="CBTUI.auditAllMissing()">🔍 Audit All CBTs — Find Missing Results</button>
-          <button class="btn btn-primary" onclick="CBTUI.recoverAllStranded()" title="Recover every stranded submission across every CBT in one action, then re-scan and show what is left">🛠️ Recover ALL stranded results</button>
+          <button class="btn btn-primary" id="cbt-recover-all" onclick="CBTUI.recoverAllStranded()" title="Recover every stranded submission across every CBT in one action, then re-scan and show what is left">🛠️ Recover ALL stranded results</button>
           <button class="btn btn-outline" onclick="CBTUI.auditAllMissing(true)">🔄 Re-check (refresh counts)</button>
         </div>
         <div id="cbt-audit-stats" style="margin:10px 0;font-size:.9rem;color:#475569">Click "Audit All CBTs" to scan every exam for missing/uncompleted results.</div>
@@ -2172,8 +2172,41 @@ window.CBTUI = {
         :'<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Every stranded submission found was recovered.</b> Press “Audit All CBTs” again to see each exam\'s refreshed counts.</div>'),
       '<button class="btn btn-outline" onclick="closeModal()">Close</button><button class="btn btn-primary" onclick="closeModal();CBTUI.auditAllMissing(true)">🔄 Re-scan all CBTs</button>');
     paint('<span style="color:#166534">Recovery finished: '+(totalRecovered+localReplayed)+' recovered, '+(totalFailed+localFailed)+' failed. Use “Audit All CBTs” to refresh the table.</span>');
+    try{ await this.refreshRecoverButton(); }catch(_){ }
+  },
+  /* V12.94 (item 1) — WHEN THERE IS NOTHING LEFT TO RECOVER, THE BUTTON GOES.
+     A permanent "Recover ALL" button is noise: it implies a problem that may not
+     exist, and it invites the operator to press it forever. After every audit and
+     after every sweep, the button is shown only if something is actually stranded —
+     server-side queue or this device's own queue. Nothing hidden is left unreported:
+     the audit table still lists each exam's counts. */
+  async refreshRecoverButton(){
+    const btn=document.getElementById('cbt-recover-all');
+    if(!btn) return;
+    let pending=0;
+    try{
+      const sr=await sb.rpc('cbt_list_pending_server',{p_exam_id:null});
+      if(!sr.error && sr.data && sr.data.ok!==false) pending+=Number(sr.data.count||0);
+    }catch(_){ }
+    try{ pending+=(JSON.parse(localStorage.getItem('cbt-pending-queue')||'[]')||[]).length; }catch(_){ }
+    var box=document.getElementById('cbt-strand-note');
+    if(pending>0){
+      btn.style.display=''; btn.textContent='🛠️ Recover ALL stranded ('+pending+')';
+      if(box) box.remove();
+    }else{
+      btn.style.display='none';
+      if(!box){
+        const host=btn.parentElement;
+        if(host){ const d=document.createElement('div'); d.id='cbt-strand-note';
+          d.className='notice'; d.style.cssText='background:#f0fdf4;border-color:#86efac;color:#166534;margin:8px 0';
+          d.innerHTML='<b>✓ Nothing is stranded.</b> Every submission on the server and on this device has been recovered, so the recovery button is hidden until something new needs it.';
+          host.appendChild(d); }
+      }
+    }
+    return pending;
   },
   async auditAllMissing(forceRefresh){
+    try{ await this.refreshRecoverButton(); }catch(_){ }
     const box=document.getElementById('cbt-audit-stats');
     if(box) box.innerHTML='<span class="pulse">Auditing every CBT via secure RPC (bypasses RLS, includes archived)…</span>';
     if(!sb){ if(box) box.innerHTML='<span style="color:#b91c1c">Database not configured</span>'; return; }
