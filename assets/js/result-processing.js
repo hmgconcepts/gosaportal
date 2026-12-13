@@ -84,8 +84,16 @@
 
       const students = (studentsR.data || []).filter(s => clsEq(s.class, cls) && String(s.status || 'active').toLowerCase() !== 'left');
       const allCols = colsR.data || [];
-      const cols = allCols.filter(c => clsEq(c.class, cls) && inPeriod(c));
-      const otherCols = allCols.filter(c => clsEq(c.class, cls) && !inPeriod(c));
+      /* V12.94 (round 62) — THE RESULTS PIPELINE ASKED FOR ONE CLASS'S COLUMNS.
+         `clsEq(c.class, cls)` is an exact match, so the school-wide columns the
+         admin designs for every class (class '*', or blank) were dropped here —
+         the processing screen then reported a class as "no columns / all blank"
+         while the marks sat in the database. Ownership is the same rule the rest of
+         the product uses: this class, then school-wide, then any. */
+      const _own = (c) => { const v = String(c.class == null ? '' : c.class).trim();
+        return !v || v === '*' || clsEq(v, cls); };
+      const cols = allCols.filter(c => _own(c) && inPeriod(c));
+      const otherCols = allCols.filter(c => _own(c) && !inPeriod(c));
 
       /* scores: by column, so the period is decided by the column — exactly as
          the report card decides it */
@@ -93,6 +101,11 @@
       if (cols.length) {
         const r = await db.from('report_scores').select('column_id,student_id,student_id_ref,student_name,subject,term,session,score').in('column_id', cols.map(c => c.id)).limit(20000).then(r => r, () => ({ data: [] }));
         scores = r.data || [];
+        /* and a mark is only this class's business when its LEARNER is in this
+           class — one school-wide column collects rows from every class */
+        try{
+          if (window.SCSubjects) scores = SCSubjects.gateToRoster(scores, students, { class: cls });
+        }catch(_){ }
       }
       /* ---------- which columns a learner is actually expected to have ----------
          Two kinds of column must never count as "missing": a rehearsal-typed

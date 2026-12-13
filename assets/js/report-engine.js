@@ -365,7 +365,62 @@ const ReportEngine = {
     // Once assessment columns exist for this report context, report_scores is the
     // only official source. Legacy results is a fallback solely for old contexts
     // that have never been configured in Report Cards.
-    const normalized=assessmentPack.configured?assessmentNormalized:legacyNormalized;
+    let normalized=assessmentPack.configured?assessmentNormalized:legacyNormalized;
+    /* V12.94 (round 61) — THREE FAULTS, ONE PLACE.
+       1. OTHER CLASSES ON THIS SHEET. Every admin column is school-wide now, so the
+          rows arrive by column and a JSS 1 sheet was printing SSS 3 learners whose
+          marks sat in the same school-wide column. A row is this class's business
+          only when its LEARNER is in this class — gateToRoster() is that rule.
+       2. THE WRONG SUBJECTS. The Subjects page records `level` and `department`;
+          nothing read them, so junior classes showed senior subjects and an SSS
+          learner was rated in subjects of departments he does not read. Only the
+          subjects he actuallyoffers survive.
+       3. THE LEARNER WHO MISSED THE PAPER. A subject he offers but did not sit
+          vanished from the sheet. It now appears with no mark (0), because a report
+          card must show every subject the learner is examined in.
+       */
+    try{
+      const S=window.SCSubjects||null;
+      if(S){
+        normalized=S.gateToRoster(normalized, students||[], {class:klass});
+        let reg=[];
+        try{ const sr=await db.from('subjects').select('name,level,department').limit(2000); reg=(sr&&sr.data)||[]; }catch(_){ }
+        if(reg.length){
+          const depts=[...new Set((students||[]).map(x=>String(x.department||'').trim()).filter(Boolean))];
+          const classSet=S.forClass(reg,{class:klass},depts);
+          const whoAmI=r=>{
+            const id=String(r.student_id||'');
+            if(id){const hit=(students||[]).find(x=>String(x.id)===id); if(hit) return hit;}
+            const ref=S.key(r.admission_no||r.student_id_ref);
+            if(ref){const hit=(students||[]).find(x=>S.key(x.admission_no)===ref); if(hit) return hit;}
+            const nm=S.key(r.student_name);
+            return (students||[]).find(x=>S.key(x.full_name)===nm)||null;
+          };
+          normalized=normalized.filter(r=>{
+            const st=whoAmI(r);
+            const off=S.offerings(reg,{class:klass,department:st?st.department:''});
+            return S.offered(r.subject, off.length?off:classSet);
+          });
+          /* the subject a learner offers but did not sit still prints */
+          const subjectsWithColumns=new Set((assessmentPack.columns||[]).map(c=>S.key(c.subject)));
+          const have={};
+          normalized.forEach(r=>{have[S.key(r.student_id||r.admission_no||r.student_name)+'|'+S.key(r.subject)]=1;});
+          const filled=[];
+          (students||[]).forEach(st=>{
+            const off=S.offerings(reg,{class:klass,department:st.department||''});
+            off.forEach(sub=>{
+              const k=S.key(st.id||st.admission_no||st.full_name)+'|'+S.key(sub);
+              if(have[k]) return;
+              if(!subjectsWithColumns.has(S.key(sub)) && !normalized.some(r=>S.key(r.subject)===S.key(sub))) return;
+              filled.push({student_id:st.id||'',student_name:st.full_name||'',admission_no:st.admission_no||'',
+                class:klass,subject:sub,term:term,session:session,
+                project:null,ca1:null,ca2:null,cbt:null,paper:null,total:0,max:100,_absentSubject:true});
+            });
+          });
+          normalized=normalized.concat(filled);
+        }
+      }
+    }catch(e){ console.warn('Subject scope skipped:', e); }
     /* the cohort the learner is ranked in — ALWAYS the whole class */
     const cohortRows = normalized;
     /* the learner's own rows — what the sheet prints. Selected from the cohort
