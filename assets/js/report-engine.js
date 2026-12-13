@@ -1767,7 +1767,7 @@ const ReportEngine = {
 
       const pushOne = async (chunk) => {
         const part = await rpc.rpc('sc_cbt_bulk_push_batch_v1',{
-          p_exam_ids: chunk, p_destination: dest==='__exam__'?null:dest, p_create_missing: auto,
+          p_exam_ids: chunk, p_destination: dest==='__exam__'?null:dest, /* V12.94 (item 8): never create a column */ p_create_missing: false,
           p_max_mark: maxMark, p_verified_only: verifiedOnly, p_attempt_policy: attemptPolicy,
           p_subject_filter: subjectFilter||null, p_require_midterm: purpose==='midterm'
         });
