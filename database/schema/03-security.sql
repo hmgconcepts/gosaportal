@@ -4779,6 +4779,7 @@ create or replace function public.sc_push_attendance_per_subject(
   p_column text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare st record; subj text; pres int; tot int; days int; pct numeric; sc numeric; cmx numeric;
+  missing text[]:='{}';
   sess_per_day int := 1; reg_sessions int := 0;
   cid uuid; n int:=0; made int:=0; ver int:=0; learners int:=0; preview jsonb:='[]'::jsonb; subj_list text[];
   cols_touched text[]:='{}';
@@ -4838,101 +4839,99 @@ and public.sc_normalize_name(x.session)=public.sc_normalize_name(p_session)
          (the normal template); the score is scaled to ITS maximum; p_column
          overrides the heading. */
       select c.id,c.max_mark into cid,cmx from public.assessment_columns c
-       where public.sc_normalize_name(c.class)=public.sc_normalize_name(p_class)
-         and public.sc_normalize_name(c.term)=public.sc_normalize_name(p_term)
+       /* V12.94 (item 6, admin report) — THE ADMIN'S COLUMNS ARE SCHOOL-WIDE.
+          two classes. */
+       where public.sc_normalize_name(c.term)=public.sc_normalize_name(p_term)
          and public.sc_normalize_name(c.session)=public.sc_normalize_name(p_session)
          and ( lower(btrim(c.name))=lower(btrim(coalesce(nullif(btrim(p_column),''),'Attendance')))
                or (nullif(btrim(p_column),'') is null and c.name ilike 'attendance%') )
          and (public.sc_normalize_name(c.subject)=public.sc_normalize_name(subj) or c.subject='*')
-       order by case when c.subject='*' then 1 else 0 end, c.position limit 1;
-      if cid is null and not p_dry_run then
-        insert into public.assessment_columns(class,subject,term,session,name,max_mark,weight,position,source,created_by)
-        values(p_class,subj,p_term,p_session,'Attendance',100,1,
-          coalesce((select max(position)+1 from public.assessment_columns
-                     where public.sc_normalize_name(class)=public.sc_normalize_name(p_class)
-                       and public.sc_normalize_name(term)=public.sc_normalize_name(p_term)
-                       and public.sc_normalize_name(session)=public.sc_normalize_name(p_session)),0),'attendance',auth.uid())
-        on conflict (class,subject,term,session,name) do nothing;
-        /* V12.94 — a school-wide ('*') Attendance column is a first-class target
-         (the normal template); the score is scaled to ITS maximum; p_column
-         overrides the heading. */
-      select c.id,c.max_mark into cid,cmx from public.assessment_columns c
-       where public.sc_normalize_name(c.class)=public.sc_normalize_name(p_class)
-         and public.sc_normalize_name(c.term)=public.sc_normalize_name(p_term)
-         and public.sc_normalize_name(c.session)=public.sc_normalize_name(p_session)
-         and ( lower(btrim(c.name))=lower(btrim(coalesce(nullif(btrim(p_column),''),'Attendance')))
-               or (nullif(btrim(p_column),'') is null and c.name ilike 'attendance%') )
-         and (public.sc_normalize_name(c.subject)=public.sc_normalize_name(subj) or c.subject='*')
-       order by case when c.subject='*' then 1 else 0 end, c.position limit 1;
-        if cid is not null then made:=made+1; end if;
-      end if;
-      if cid is null and p_dry_run then
-        preview:=preview||jsonb_build_object('student',st.full_name,'subject',subj,'percent',pct,
-          'score',least(round(pct/100*100,2),100),'max_mark',100,'column','Attendance (new)',
-          'column_id',null,'will_create',true);
-        continue;
-      end if;
-      continue when cid is null;
-      cmx:=coalesce(nullif(cmx,0),100);
-      sc:=least(round(pct/100*cmx,2),cmx);
-      if p_dry_run then
-        preview:=preview||jsonb_build_object('student',st.full_name,'subject',subj,'percent',pct,
-          'score',sc,'max_mark',cmx,'column','Attendance','column_id',cid,'will_create',false);
-      else
-        begin
-        insert into public.report_scores(column_id,student_id,student_id_ref,student_name,class,subject,term,session,score,source,updated_by,updated_at)
-        values(cid,st.id,coalesce(nullif(btrim(st.admission_no),''),'ADM-'||substr(st.id::text,1,8)),
-               st.full_name,st.class,subj,btrim(p_term),btrim(p_session),sc,'attendance',auth.uid(),now())
-        on conflict (column_id,student_id_ref,student_name,class,subject,term,session) do update
-          set student_id=coalesce(excluded.student_id,report_scores.student_id),score=excluded.score,
-              source=excluded.source,updated_by=excluded.updated_by,updated_at=now();
-        insert into public.report_subject_attendance(class,term,session,student_id,student_id_ref,student_name,
-               subject,present,total,percent,score,column_id,source,updated_by,updated_at)
-        values(p_class,btrim(p_term),btrim(p_session),st.id,
-               coalesce(nullif(btrim(st.admission_no),''),'ADM-'||substr(st.id::text,1,8)),st.full_name,
-               subj,coalesce(pres,0),coalesce(tot,0),pct,sc,cid,'register',auth.uid(),now())
-        on conflict (class,term,session,student_id_ref,subject) do update
-          set present=excluded.present,total=excluded.total,percent=excluded.percent,score=excluded.score,
-              column_id=excluded.column_id,updated_by=excluded.updated_by,updated_at=now();
-        if not (cid::text = any(cols_touched)) then cols_touched:=cols_touched||cid::text; end if;
-        n:=n+1;
-        exception when others then null;   -- one bad column can never abort the whole class
-        end;
-      end if;
-    end loop;
-  end loop;
-  if p_dry_run then return jsonb_build_object('ok', true, 'dry_run', true, 'sessions_per_day', sess_per_day, 'school_days', days, 'chances', coalesce(days,0)*greatest(1,coalesce(sess_per_day,1)), 'preview', coalesce(preview, '[]'::jsonb),
-    'would_write',jsonb_array_length(coalesce(preview,'[]'::jsonb)),'days',days,
-    'subjects',coalesce(array_length(subj_list,1),0),'students',learners,'subject_list',to_jsonb(subj_list)); end if;
-  select count(*) into ver from public.report_scores rs where rs.source='attendance'
-    and public.sc_normalize_name(rs.class)=public.sc_normalize_name(p_class)
-    and public.sc_normalize_name(rs.term)=public.sc_normalize_name(p_term)
-    and public.sc_normalize_name(rs.session)=public.sc_normalize_name(p_session);
-  sheet:=public.sc_report_publish(p_class,p_term,p_session,true);
-  return jsonb_build_object('ok',n>0,'sessions_per_day',sess_per_day,'school_days',days,'chances',coalesce(days,0)*greatest(1,coalesce(sess_per_day,1)),'saved',n,'verified',ver,'rows',n,'students',learners,
-    'marks_written',n,'scored_columns',coalesce(array_length(cols_touched,1),0),'days',days,
-    'subjects',coalesce(array_length(subj_list,1),0),'subject_list',to_jsonb(subj_list),
-    'created_columns',made,'sheet',sheet,
-    'message',case when n=0 then 'No attendance mark could be written.'
-                   else 'Attendance is in every subject''s own attendance column, and the sheet was republished.' end);
+       order by case when public.sc_normalize_name(c.class)=public.sc_normalize_name(p_class) then 0 else 1 end,
+                case when coalesce(btrim(c.subject),'')='*' then 1 else 0 end, c.position limit 1;
+      /* V12.94 (items 6, 8) — NO AUTOMATIC COLUMN. If the admin's sheet has no
+Attendance heading for this class/term/session/subject, say so and skip it:
+inventing one writes a mark the report card can never print. */
+select c.id,c.max_mark into cid,cmx from public.assessment_columns c
+/* V12.94 (item 6, admin report) — THE ADMIN'S COLUMNS ARE SCHOOL-WIDE.
+two classes. */
+where public.sc_normalize_name(c.term)=public.sc_normalize_name(p_term)
+and public.sc_normalize_name(c.session)=public.sc_normalize_name(p_session)
+and ( lower(btrim(c.name))=lower(btrim(coalesce(nullif(btrim(p_column),''),'Attendance')))
+or (nullif(btrim(p_column),'') is null and c.name ilike 'attendance%') )
+and (public.sc_normalize_name(c.subject)=public.sc_normalize_name(subj) or c.subject='*')
+order by case when public.sc_normalize_name(c.class)=public.sc_normalize_name(p_class) then 0 else 1 end,
+case when coalesce(btrim(c.subject),'')='*' then 1 else 0 end, c.position limit 1;
+if cid is null then
+missing:=missing||(subj||' → '||coalesce(nullif(btrim(p_column),''),'Attendance'));
+continue;
+end if;
+if cid is null and p_dry_run then
+preview:=preview||jsonb_build_object('student',st.full_name,'subject',subj,'percent',pct,
+'score',least(round(pct/100*100,2),100),'max_mark',100,'column','Attendance (new)',
+'column_id',null,'will_create',true);
+continue;
+end if;
+continue when cid is null;
+cmx:=coalesce(nullif(cmx,0),100);
+sc:=least(round(pct/100*cmx,2),cmx);
+if p_dry_run then
+preview:=preview||jsonb_build_object('student',st.full_name,'subject',subj,'percent',pct,
+'score',sc,'max_mark',cmx,'column','Attendance','column_id',cid,'will_create',false);
+else
+begin
+insert into public.report_scores(column_id,student_id,student_id_ref,student_name,class,subject,term,session,score,source,updated_by,updated_at)
+values(cid,st.id,coalesce(nullif(btrim(st.admission_no),''),'ADM-'||substr(st.id::text,1,8)),
+st.full_name,st.class,subj,btrim(p_term),btrim(p_session),sc,'attendance',auth.uid(),now())
+on conflict (column_id,student_id_ref,student_name,class,subject,term,session) do update
+set student_id=coalesce(excluded.student_id,report_scores.student_id),score=excluded.score,
+source=excluded.source,updated_by=excluded.updated_by,updated_at=now();
+insert into public.report_subject_attendance(class,term,session,student_id,student_id_ref,student_name,
+subject,present,total,percent,score,column_id,source,updated_by,updated_at)
+values(p_class,btrim(p_term),btrim(p_session),st.id,
+coalesce(nullif(btrim(st.admission_no),''),'ADM-'||substr(st.id::text,1,8)),st.full_name,
+subj,coalesce(pres,0),coalesce(tot,0),pct,sc,cid,'register',auth.uid(),now())
+on conflict (class,term,session,student_id_ref,subject) do update
+set present=excluded.present,total=excluded.total,percent=excluded.percent,score=excluded.score,
+column_id=excluded.column_id,updated_by=excluded.updated_by,updated_at=now();
+if not (cid::text = any(cols_touched)) then cols_touched:=cols_touched||cid::text; end if;
+n:=n+1;
+exception when others then null;   -- one bad column can never abort the whole class
+end;
+end if;
+end loop;
+end loop;
+if p_dry_run then return jsonb_build_object('ok', true, 'dry_run', true, 'sessions_per_day', sess_per_day, 'school_days', days, 'chances', coalesce(days,0)*greatest(1,coalesce(sess_per_day,1)), 'preview', coalesce(preview, '[]'::jsonb),
+'would_write',jsonb_array_length(coalesce(preview,'[]'::jsonb)),'days',days,
+'subjects',coalesce(array_length(subj_list,1),0),'students',learners,'subject_list',to_jsonb(subj_list)); end if;
+select count(*) into ver from public.report_scores rs where rs.source='attendance'
+and public.sc_normalize_name(rs.class)=public.sc_normalize_name(p_class)
+and public.sc_normalize_name(rs.term)=public.sc_normalize_name(p_term)
+and public.sc_normalize_name(rs.session)=public.sc_normalize_name(p_session);
+sheet:=public.sc_report_publish(p_class,p_term,p_session,true);
+return jsonb_build_object('ok',n>0,'missing_destinations',to_jsonb(missing),'sessions_per_day',sess_per_day,'school_days',days,'chances',coalesce(days,0)*greatest(1,coalesce(sess_per_day,1)),'saved',n,'verified',ver,'rows',n,'students',learners,
+'marks_written',n,'scored_columns',coalesce(array_length(cols_touched,1),0),'days',days,
+'subjects',coalesce(array_length(subj_list,1),0),'subject_list',to_jsonb(subj_list),
+'created_columns',made,'sheet',sheet,
+'message',case when n=0 then 'No attendance mark could be written.'
+else 'Attendance is in every subject''s own attendance column, and the sheet was republished.' end);
 end $$;
 revoke all on function public.sc_push_attendance_per_subject(text,text,text,date,date,boolean,text) from public, anon;
 grant execute on function public.sc_push_attendance_per_subject(text,text,text,date,date,boolean,text) to authenticated;
 alter table public.report_cards add column if not exists updated_at timestamptz default now();
 do $$ begin
-  if to_regclass('public.report_cards') is not null then
-    execute 'drop trigger if exists sc_updated_at on public.report_cards';
-    execute 'create trigger sc_updated_at before update on public.report_cards for each row execute function public.sc_set_updated_at()';
-  end if;
+if to_regclass('public.report_cards') is not null then
+execute 'drop trigger if exists sc_updated_at on public.report_cards';
+execute 'create trigger sc_updated_at before update on public.report_cards for each row execute function public.sc_set_updated_at()';
+end if;
 end $$;
 create or replace function public.sc_period_norm(p text)
 returns text language sql immutable parallel safe as $$
 select case
-         when k like '1%' or k like 'first%'  then 'first'
-         when k like '2%' or k like 'second%' then 'second'
-         when k like '3%' or k like 'third%'  then 'third'
-         when k like '4%' or k like 'fourth%' then 'fourth'
-         else k end
+when k like '1%' or k like 'first%'  then 'first'
+when k like '2%' or k like 'second%' then 'second'
+when k like '3%' or k like 'third%'  then 'third'
+when k like '4%' or k like 'fourth%' then 'fourth'
+else k end
 from (select regexp_replace(lower(btrim(coalesce(p,''))), '[^a-z0-9]+', '', 'g') k) s
 $$;
 revoke all on function public.sc_period_norm(text) from public, anon;
@@ -4950,155 +4949,155 @@ alter table public.student_term_metrics add column if not exists measured_by_rol
 alter table public.student_term_metrics add column if not exists source text not null default 'manual';
 alter table public.student_term_metrics add column if not exists vitals jsonb not null default '{}'::jsonb;
 create unique index if not exists student_term_metrics_period_uq
-  on public.student_term_metrics (student_id, public.sc_period_norm(term), public.sc_period_norm(session))
-  where student_id is not null;
+on public.student_term_metrics (student_id, public.sc_period_norm(term), public.sc_period_norm(session))
+where student_id is not null;
 create index if not exists student_term_metrics_period_idx
-  on public.student_term_metrics (public.sc_period_norm(term), public.sc_period_norm(session), student_id_ref);
+on public.student_term_metrics (public.sc_period_norm(term), public.sc_period_norm(session), student_id_ref);
 drop policy if exists metrics_teacher_write on public.student_term_metrics;
 drop policy if exists metrics_staff_write on public.student_term_metrics;
 create policy metrics_staff_write on public.student_term_metrics for all
-  using (public.is_staff(auth.uid())) with check (public.is_staff(auth.uid()));
+using (public.is_staff(auth.uid())) with check (public.is_staff(auth.uid()));
 create or replace function public.sc_metrics_bmi(p_h numeric, p_w numeric)
 returns numeric language sql immutable parallel safe as $$
 select case when coalesce(p_h,0)>0 and coalesce(p_w,0)>0
-  then round((p_w/((p_h/100.0)*(p_h/100.0)))::numeric,2) else null end $$;
+then round((p_w/((p_h/100.0)*(p_h/100.0)))::numeric,2) else null end $$;
 create or replace function public.sc_height_to_cm(p numeric, u text)
 returns numeric language sql immutable parallel safe as $$
 select case lower(btrim(coalesce(u,'cm'))) when 'm' then p*100 when 'mm' then p/10
-  when 'in' then p*2.54 when 'ft' then p*30.48 when 'ftin' then p*30.48 else p end $$;
+when 'in' then p*2.54 when 'ft' then p*30.48 when 'ftin' then p*30.48 else p end $$;
 create or replace function public.sc_weight_to_kg(p numeric, u text)
 returns numeric language sql immutable parallel safe as $$
 select case lower(btrim(coalesce(u,'kg'))) when 'g' then p/1000 when 'lb' then p*0.45359237
-  when 'lbs' then p*0.45359237 when 'st' then p*6.35029318 else p end $$;
+when 'lbs' then p*0.45359237 when 'st' then p*6.35029318 else p end $$;
 create or replace function public.sc_metrics_screen(p_h numeric, p_w numeric, p_age numeric)
 returns jsonb language sql immutable parallel safe as $$
 with b as (select public.sc_metrics_bmi(p_h,p_w) b, coalesce(p_age,0) a)
 select jsonb_build_object('bmi',(select b from b),'bmi_status',case
-  when (select b from b) is null then '' when (select a from b)<5 then 'not-screened'
-  when (select b from b)<14 then 'underweight' when (select b from b)<19 then 'healthy'
-  when (select b from b)<23 then 'overweight' else 'obese' end,'growth_flag',case
-  when coalesce(p_h,0)<=0 or coalesce(p_w,0)<=0 then 'incomplete'
-  when (select b from b)<13 or (select b from b)>=27 then 'screen-now' else 'ok' end)
+when (select b from b) is null then '' when (select a from b)<5 then 'not-screened'
+when (select b from b)<14 then 'underweight' when (select b from b)<19 then 'healthy'
+when (select b from b)<23 then 'overweight' else 'obese' end,'growth_flag',case
+when coalesce(p_h,0)<=0 or coalesce(p_w,0)<=0 then 'incomplete'
+when (select b from b)<13 or (select b from b)>=27 then 'screen-now' else 'ok' end)
 $$;
 create or replace function public.sc_metrics_save(p_rows jsonb)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare me uuid:=auth.uid(); mn text:=''; mrole text:=''; arr jsonb; item jsonb;
-  saved int:=0; rejected jsonb:='[]'::jsonb; ors jsonb:='[]'::jsonb;
-  rec public.student_term_metrics%rowtype; sid uuid; rf text; nm text; cl text;
-  vt text; vs text; hu text; wu text; hi numeric; wi numeric;
-  hc numeric; wk numeric; bp text; pb text; age numeric; scr jsonb; vd date; ex jsonb; vk text;
+saved int:=0; rejected jsonb:='[]'::jsonb; ors jsonb:='[]'::jsonb;
+rec public.student_term_metrics%rowtype; sid uuid; rf text; nm text; cl text;
+vt text; vs text; hu text; wu text; hi numeric; wi numeric;
+hc numeric; wk numeric; bp text; pb text; age numeric; scr jsonb; vd date; ex jsonb; vk text;
 begin
-  if me is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
-  if not public.is_staff(me) then
-    return jsonb_build_object('ok',false,'error','Staff only.'); end if;
-  select coalesce(nullif(btrim(full_name),''),'Staff'),coalesce(role,'') into mn,mrole
-    from public.profiles where id=me;
-  arr := case when jsonb_typeof(coalesce(p_rows,'[]'::jsonb))='array' then p_rows
-              when p_rows is null then '[]'::jsonb else jsonb_build_array(p_rows) end;
-  for item in select * from jsonb_array_elements(arr) loop
-    sid:=nullif(btrim(coalesce(item->>'student_id','')),'')::uuid;
-    rf:=btrim(coalesce(item->>'student_id_ref','')); nm:=btrim(coalesce(item->>'student_name',''));
-    cl:=btrim(coalesce(item->>'class','')); vt:=btrim(coalesce(item->>'term',''));
-    vs:=btrim(coalesce(item->>'session',''));
-    if sid is null and rf<>'' then
-      select id,coalesce(admission_no,''),coalesce(full_name,''),coalesce(class,'') into sid,rf,nm,cl
-        from public.students where regexp_replace(upper(coalesce(admission_no,'')),'[^A-Z0-9]','','g')
-             =regexp_replace(upper(rf),'[^A-Z0-9]','','g') limit 1;
-    elsif sid is null and nm<>'' then
-      select id,coalesce(admission_no,''),coalesce(full_name,''),coalesce(class,'') into sid,rf,nm,cl
-        from public.students where lower(btrim(full_name))=lower(nm)
-         and (cl='' or regexp_replace(lower(coalesce(class,'')),'[^a-z0-9]','','g')
-              =regexp_replace(lower(cl),'[^a-z0-9]','','g')) limit 1;
-    end if;
-    if vt='' or vs='' then
-      rejected:=rejected||jsonb_build_object('student',coalesce(nullif(nm,''),rf,'(unnamed)'),
-        'reason','Term and session are required — choose the period.'); continue; end if;
-    if coalesce(sid::text,'')='' then
-      rejected:=rejected||jsonb_build_object('student',coalesce(nullif(nm,''),rf,'(unnamed)'),
-        'reason','This learner is not on the register, so the measurement cannot be attached.'); continue; end if;
-    hu:=lower(btrim(coalesce(nullif(item->>'height_unit',''),'cm')));
-    wu:=lower(btrim(coalesce(nullif(item->>'weight_unit',''),'kg')));
-    hi:=nullif(btrim(coalesce(item->>'height_entered',item->>'height_cm','')),'')::numeric;
-    wi:=nullif(btrim(coalesce(item->>'weight_entered',item->>'weight_kg','')),'')::numeric;
-    hc:=public.sc_height_to_cm(hi,hu); wk:=public.sc_weight_to_kg(wi,wu);
-    bp:=btrim(coalesce(item->>'blood_pressure','')); pb:='';
-    if hc is not null and (hc<30 or hc>260) then pb:=pb||'height out of range (30-260 cm); '; end if;
-    if wk is not null and (wk<1 or wk>300) then pb:=pb||'weight out of range (1-300 kg); '; end if;
-    if bp<>'' and bp!~'^\d{2,3}\s*/\s*\d{2,3}$' then pb:=pb||'blood pressure should look like 110/70; '; end if;
-    if pb<>'' then rejected:=rejected||jsonb_build_object('student',nm,'reason',pb); continue; end if;
-    ex := coalesce(item->'vitals', item->'extended', '{}'::jsonb);
-    if jsonb_typeof(ex) <> 'object' then ex := '{}'::jsonb; end if;
-    foreach vk in array array['head_circumference_cm','muac_cm','hearing','dental',
-                                'allergies','disability','immunization','nutrition_note'] loop
-      if nullif(btrim(coalesce(item->>vk,'')),'') is not null then
-        ex := ex || jsonb_build_object(vk, item->>vk);
-      end if;
-    end loop;
-    if hc is null and wk is null and bp='' and btrim(coalesce(item->>'vision',''))=''
-       and btrim(coalesce(item->>'blood_group',''))='' and btrim(coalesce(item->>'genotype',''))=''
-       and btrim(coalesce(item->>'medical_note',''))='' and ex='{}'::jsonb then continue; end if;
-    select coalesce(extract(year from age(current_date,date_of_birth)),0) into age
-      from public.students where id=sid;
-    scr:=public.sc_metrics_screen(hc,wk,age);
-    vd:=coalesce(nullif(btrim(coalesce(item->>'measured_on','')),'')::date,current_date);
-    select * into rec from public.student_term_metrics m where m.student_id=sid
-       and public.sc_period_norm(m.term)=public.sc_period_norm(vt)
-       and public.sc_period_norm(m.session)=public.sc_period_norm(vs)
-     order by m.updated_at desc nulls last limit 1;
-    if not found then
-      select * into rec from public.student_term_metrics m where m.student_id is null
-         and regexp_replace(upper(coalesce(m.student_id_ref,'')),'[^A-Z0-9]','','g')
-             =regexp_replace(upper(rf),'[^A-Z0-9]','','g')
-         and public.sc_period_norm(m.term)=public.sc_period_norm(vt)
-         and public.sc_period_norm(m.session)=public.sc_period_norm(vs)
-       order by m.updated_at desc nulls last limit 1;
-    end if;
-    if rec.id is not null then
-      update public.student_term_metrics set
-        student_id=sid, student_id_ref=coalesce(nullif(rf,''),rec.student_id_ref),
-        student_name=coalesce(nullif(nm,''),rec.student_name), class=coalesce(nullif(cl,''),rec.class),
-        term=coalesce(nullif(vt,''),rec.term), session=coalesce(nullif(vs,''),rec.session),
-        height_cm=coalesce(hc,rec.height_cm), weight_kg=coalesce(wk,rec.weight_kg),
-        height_entered=coalesce(hi,rec.height_entered), weight_entered=coalesce(wi,rec.weight_entered),
-        height_unit=hu, weight_unit=wu,
-        bmi=coalesce((scr->>'bmi')::numeric,rec.bmi),
-        bmi_status=coalesce(nullif(scr->>'bmi_status',''),rec.bmi_status),
-        growth_flag=coalesce(nullif(scr->>'growth_flag',''),rec.growth_flag),
-        blood_pressure=coalesce(nullif(bp,''),rec.blood_pressure),
-        vision=coalesce(nullif(btrim(coalesce(item->>'vision','')),''),rec.vision),
-        blood_group=coalesce(nullif(btrim(coalesce(item->>'blood_group','')),''),rec.blood_group),
-        genotype=coalesce(nullif(btrim(coalesce(item->>'genotype','')),''),rec.genotype),
-        medical_note=coalesce(nullif(btrim(coalesce(item->>'medical_note','')),''),rec.medical_note),
-        vitals=coalesce(rec.vitals,'{}'::jsonb)||ex, measured_on=vd,
-        next_review_on=coalesce(nullif(btrim(coalesce(item->>'next_review_on','')),'')::date,rec.next_review_on),
-        recorded_by=me, measured_by_name=mn, measured_by_role=mrole,
-        source=coalesce(nullif(btrim(coalesce(item->>'source','')),''),rec.source), updated_at=now()
-      where id=rec.id returning * into rec;
-    else
-      insert into public.student_term_metrics(student_id,student_id_ref,student_name,class,term,session,
-        height_cm,weight_kg,height_unit,weight_unit,height_entered,weight_entered,bmi,bmi_status,growth_flag,
-        blood_pressure,vision,blood_group,genotype,medical_note,vitals,measured_on,next_review_on,
-        recorded_by,measured_by_name,measured_by_role,source)
-      values(sid,coalesce(rf,''),coalesce(nm,''),coalesce(cl,''),vt,vs,hc,wk,hu,wu,
-        hi,wi,(scr->>'bmi')::numeric,coalesce(scr->>'bmi_status',''),coalesce(scr->>'growth_flag',''),
-        bp,btrim(coalesce(item->>'vision','')),btrim(coalesce(item->>'blood_group','')),
-        btrim(coalesce(item->>'genotype','')),btrim(coalesce(item->>'medical_note','')),ex,vd,
-        nullif(btrim(coalesce(item->>'next_review_on','')),'')::date,me,mn,mrole,
-        coalesce(nullif(btrim(coalesce(item->>'source','')),''),'manual'))
-      returning * into rec;
-    end if;
-    saved:=saved+1;
-    ors:=ors||jsonb_build_object('id',rec.id,'student_id',rec.student_id,'student_name',rec.student_name,
-      'student_id_ref',rec.student_id_ref,'class',rec.class,'term',rec.term,'session',rec.session,
-      'height_cm',rec.height_cm,'weight_kg',rec.weight_kg,'height_unit',rec.height_unit,'weight_unit',rec.weight_unit,
-      'height_entered',rec.height_entered,'weight_entered',rec.weight_entered,'bmi',rec.bmi,
-      'bmi_status',rec.bmi_status,'growth_flag',rec.growth_flag,'blood_pressure',rec.blood_pressure,
-      'vision',rec.vision,'blood_group',rec.blood_group,'genotype',rec.genotype,'measured_on',rec.measured_on,
-      'vitals',rec.vitals);
-  end loop;
-  return jsonb_build_object('ok',true,'saved',saved,'attempted',jsonb_array_length(arr),
-    'rows',ors,'rejected',rejected,
-    'note',case when saved>0 then 'Stored and read back. The report card prints these figures.' else 'Nothing was stored.' end);
+if me is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
+if not public.is_staff(me) then
+return jsonb_build_object('ok',false,'error','Staff only.'); end if;
+select coalesce(nullif(btrim(full_name),''),'Staff'),coalesce(role,'') into mn,mrole
+from public.profiles where id=me;
+arr := case when jsonb_typeof(coalesce(p_rows,'[]'::jsonb))='array' then p_rows
+when p_rows is null then '[]'::jsonb else jsonb_build_array(p_rows) end;
+for item in select * from jsonb_array_elements(arr) loop
+sid:=nullif(btrim(coalesce(item->>'student_id','')),'')::uuid;
+rf:=btrim(coalesce(item->>'student_id_ref','')); nm:=btrim(coalesce(item->>'student_name',''));
+cl:=btrim(coalesce(item->>'class','')); vt:=btrim(coalesce(item->>'term',''));
+vs:=btrim(coalesce(item->>'session',''));
+if sid is null and rf<>'' then
+select id,coalesce(admission_no,''),coalesce(full_name,''),coalesce(class,'') into sid,rf,nm,cl
+from public.students where regexp_replace(upper(coalesce(admission_no,'')),'[^A-Z0-9]','','g')
+=regexp_replace(upper(rf),'[^A-Z0-9]','','g') limit 1;
+elsif sid is null and nm<>'' then
+select id,coalesce(admission_no,''),coalesce(full_name,''),coalesce(class,'') into sid,rf,nm,cl
+from public.students where lower(btrim(full_name))=lower(nm)
+and (cl='' or regexp_replace(lower(coalesce(class,'')),'[^a-z0-9]','','g')
+=regexp_replace(lower(cl),'[^a-z0-9]','','g')) limit 1;
+end if;
+if vt='' or vs='' then
+rejected:=rejected||jsonb_build_object('student',coalesce(nullif(nm,''),rf,'(unnamed)'),
+'reason','Term and session are required — choose the period.'); continue; end if;
+if coalesce(sid::text,'')='' then
+rejected:=rejected||jsonb_build_object('student',coalesce(nullif(nm,''),rf,'(unnamed)'),
+'reason','This learner is not on the register, so the measurement cannot be attached.'); continue; end if;
+hu:=lower(btrim(coalesce(nullif(item->>'height_unit',''),'cm')));
+wu:=lower(btrim(coalesce(nullif(item->>'weight_unit',''),'kg')));
+hi:=nullif(btrim(coalesce(item->>'height_entered',item->>'height_cm','')),'')::numeric;
+wi:=nullif(btrim(coalesce(item->>'weight_entered',item->>'weight_kg','')),'')::numeric;
+hc:=public.sc_height_to_cm(hi,hu); wk:=public.sc_weight_to_kg(wi,wu);
+bp:=btrim(coalesce(item->>'blood_pressure','')); pb:='';
+if hc is not null and (hc<30 or hc>260) then pb:=pb||'height out of range (30-260 cm); '; end if;
+if wk is not null and (wk<1 or wk>300) then pb:=pb||'weight out of range (1-300 kg); '; end if;
+if bp<>'' and bp!~'^\d{2,3}\s*/\s*\d{2,3}$' then pb:=pb||'blood pressure should look like 110/70; '; end if;
+if pb<>'' then rejected:=rejected||jsonb_build_object('student',nm,'reason',pb); continue; end if;
+ex := coalesce(item->'vitals', item->'extended', '{}'::jsonb);
+if jsonb_typeof(ex) <> 'object' then ex := '{}'::jsonb; end if;
+foreach vk in array array['head_circumference_cm','muac_cm','hearing','dental',
+'allergies','disability','immunization','nutrition_note'] loop
+if nullif(btrim(coalesce(item->>vk,'')),'') is not null then
+ex := ex || jsonb_build_object(vk, item->>vk);
+end if;
+end loop;
+if hc is null and wk is null and bp='' and btrim(coalesce(item->>'vision',''))=''
+and btrim(coalesce(item->>'blood_group',''))='' and btrim(coalesce(item->>'genotype',''))=''
+and btrim(coalesce(item->>'medical_note',''))='' and ex='{}'::jsonb then continue; end if;
+select coalesce(extract(year from age(current_date,date_of_birth)),0) into age
+from public.students where id=sid;
+scr:=public.sc_metrics_screen(hc,wk,age);
+vd:=coalesce(nullif(btrim(coalesce(item->>'measured_on','')),'')::date,current_date);
+select * into rec from public.student_term_metrics m where m.student_id=sid
+and public.sc_period_norm(m.term)=public.sc_period_norm(vt)
+and public.sc_period_norm(m.session)=public.sc_period_norm(vs)
+order by m.updated_at desc nulls last limit 1;
+if not found then
+select * into rec from public.student_term_metrics m where m.student_id is null
+and regexp_replace(upper(coalesce(m.student_id_ref,'')),'[^A-Z0-9]','','g')
+=regexp_replace(upper(rf),'[^A-Z0-9]','','g')
+and public.sc_period_norm(m.term)=public.sc_period_norm(vt)
+and public.sc_period_norm(m.session)=public.sc_period_norm(vs)
+order by m.updated_at desc nulls last limit 1;
+end if;
+if rec.id is not null then
+update public.student_term_metrics set
+student_id=sid, student_id_ref=coalesce(nullif(rf,''),rec.student_id_ref),
+student_name=coalesce(nullif(nm,''),rec.student_name), class=coalesce(nullif(cl,''),rec.class),
+term=coalesce(nullif(vt,''),rec.term), session=coalesce(nullif(vs,''),rec.session),
+height_cm=coalesce(hc,rec.height_cm), weight_kg=coalesce(wk,rec.weight_kg),
+height_entered=coalesce(hi,rec.height_entered), weight_entered=coalesce(wi,rec.weight_entered),
+height_unit=hu, weight_unit=wu,
+bmi=coalesce((scr->>'bmi')::numeric,rec.bmi),
+bmi_status=coalesce(nullif(scr->>'bmi_status',''),rec.bmi_status),
+growth_flag=coalesce(nullif(scr->>'growth_flag',''),rec.growth_flag),
+blood_pressure=coalesce(nullif(bp,''),rec.blood_pressure),
+vision=coalesce(nullif(btrim(coalesce(item->>'vision','')),''),rec.vision),
+blood_group=coalesce(nullif(btrim(coalesce(item->>'blood_group','')),''),rec.blood_group),
+genotype=coalesce(nullif(btrim(coalesce(item->>'genotype','')),''),rec.genotype),
+medical_note=coalesce(nullif(btrim(coalesce(item->>'medical_note','')),''),rec.medical_note),
+vitals=coalesce(rec.vitals,'{}'::jsonb)||ex, measured_on=vd,
+next_review_on=coalesce(nullif(btrim(coalesce(item->>'next_review_on','')),'')::date,rec.next_review_on),
+recorded_by=me, measured_by_name=mn, measured_by_role=mrole,
+source=coalesce(nullif(btrim(coalesce(item->>'source','')),''),rec.source), updated_at=now()
+where id=rec.id returning * into rec;
+else
+insert into public.student_term_metrics(student_id,student_id_ref,student_name,class,term,session,
+height_cm,weight_kg,height_unit,weight_unit,height_entered,weight_entered,bmi,bmi_status,growth_flag,
+blood_pressure,vision,blood_group,genotype,medical_note,vitals,measured_on,next_review_on,
+recorded_by,measured_by_name,measured_by_role,source)
+values(sid,coalesce(rf,''),coalesce(nm,''),coalesce(cl,''),vt,vs,hc,wk,hu,wu,
+hi,wi,(scr->>'bmi')::numeric,coalesce(scr->>'bmi_status',''),coalesce(scr->>'growth_flag',''),
+bp,btrim(coalesce(item->>'vision','')),btrim(coalesce(item->>'blood_group','')),
+btrim(coalesce(item->>'genotype','')),btrim(coalesce(item->>'medical_note','')),ex,vd,
+nullif(btrim(coalesce(item->>'next_review_on','')),'')::date,me,mn,mrole,
+coalesce(nullif(btrim(coalesce(item->>'source','')),''),'manual'))
+returning * into rec;
+end if;
+saved:=saved+1;
+ors:=ors||jsonb_build_object('id',rec.id,'student_id',rec.student_id,'student_name',rec.student_name,
+'student_id_ref',rec.student_id_ref,'class',rec.class,'term',rec.term,'session',rec.session,
+'height_cm',rec.height_cm,'weight_kg',rec.weight_kg,'height_unit',rec.height_unit,'weight_unit',rec.weight_unit,
+'height_entered',rec.height_entered,'weight_entered',rec.weight_entered,'bmi',rec.bmi,
+'bmi_status',rec.bmi_status,'growth_flag',rec.growth_flag,'blood_pressure',rec.blood_pressure,
+'vision',rec.vision,'blood_group',rec.blood_group,'genotype',rec.genotype,'measured_on',rec.measured_on,
+'vitals',rec.vitals);
+end loop;
+return jsonb_build_object('ok',true,'saved',saved,'attempted',jsonb_array_length(arr),
+'rows',ors,'rejected',rejected,
+'note',case when saved>0 then 'Stored and read back. The report card prints these figures.' else 'Nothing was stored.' end);
 exception when others then return jsonb_build_object('ok',false,'error',sqlerrm,'sqlstate',sqlstate);
 end $$;
 revoke all on function public.sc_metrics_save(jsonb) from public, anon;
@@ -5107,17 +5106,17 @@ create or replace function public.sc_metrics_list(p_class text default '', p_ter
 returns jsonb language plpgsql stable security definer set search_path=public as $$
 declare rows jsonb:='[]'::jsonb;
 begin
-  select coalesce(jsonb_agg(to_jsonb(m) order by m.student_name),'[]'::jsonb) into rows
-  from public.student_term_metrics m
-  where (coalesce(btrim(p_class),'')='' or public.sc_period_norm(m.class)=public.sc_period_norm(p_class))
-    and (coalesce(btrim(p_term),'')='' or public.sc_period_norm(m.term)=public.sc_period_norm(p_term))
-    and (coalesce(btrim(p_session),'')='' or public.sc_period_norm(m.session)=public.sc_period_norm(p_session));
-  return jsonb_build_object('ok',true,'rows',rows,'coverage',jsonb_build_object(
-    'rows',jsonb_array_length(rows),
-    'measured',(select count(*) from jsonb_array_elements(rows) e
-                where coalesce((e->>'height_cm')::numeric,0)>0 or coalesce((e->>'weight_kg')::numeric,0)>0),
-    'screen_now',(select count(*) from jsonb_array_elements(rows) e where e->>'growth_flag'='screen-now'),
-    'incomplete',(select count(*) from jsonb_array_elements(rows) e where e->>'growth_flag'='incomplete')));
+select coalesce(jsonb_agg(to_jsonb(m) order by m.student_name),'[]'::jsonb) into rows
+from public.student_term_metrics m
+where (coalesce(btrim(p_class),'')='' or public.sc_period_norm(m.class)=public.sc_period_norm(p_class))
+and (coalesce(btrim(p_term),'')='' or public.sc_period_norm(m.term)=public.sc_period_norm(p_term))
+and (coalesce(btrim(p_session),'')='' or public.sc_period_norm(m.session)=public.sc_period_norm(p_session));
+return jsonb_build_object('ok',true,'rows',rows,'coverage',jsonb_build_object(
+'rows',jsonb_array_length(rows),
+'measured',(select count(*) from jsonb_array_elements(rows) e
+where coalesce((e->>'height_cm')::numeric,0)>0 or coalesce((e->>'weight_kg')::numeric,0)>0),
+'screen_now',(select count(*) from jsonb_array_elements(rows) e where e->>'growth_flag'='screen-now'),
+'incomplete',(select count(*) from jsonb_array_elements(rows) e where e->>'growth_flag'='incomplete')));
 end $$;
 revoke all on function public.sc_metrics_list(text,text,text) from public, anon;
 grant execute on function public.sc_metrics_list(text,text,text) to authenticated;
@@ -5125,14 +5124,14 @@ create or replace function public.sc_metrics_history(p_student_id uuid default n
 returns jsonb language plpgsql stable security definer set search_path=public as $$
 declare rows jsonb;
 begin
-  select coalesce(jsonb_agg(jsonb_build_object('term',m.term,'session',m.session,'measured_on',m.measured_on,
-      'height_cm',m.height_cm,'weight_kg',m.weight_kg,'bmi',m.bmi,'bmi_status',m.bmi_status,
-      'growth_flag',m.growth_flag) order by m.measured_on nulls last),'[]'::jsonb) into rows
-  from public.student_term_metrics m
-  where (p_student_id is not null and m.student_id=p_student_id)
-     or (coalesce(btrim(p_ref),'')<>'' and regexp_replace(upper(coalesce(m.student_id_ref,'')),'[^A-Z0-9]','','g')
-         =regexp_replace(upper(btrim(p_ref)),'[^A-Z0-9]','','g'));
-  return jsonb_build_object('ok',true,'rows',rows,'count',jsonb_array_length(rows));
+select coalesce(jsonb_agg(jsonb_build_object('term',m.term,'session',m.session,'measured_on',m.measured_on,
+'height_cm',m.height_cm,'weight_kg',m.weight_kg,'bmi',m.bmi,'bmi_status',m.bmi_status,
+'growth_flag',m.growth_flag) order by m.measured_on nulls last),'[]'::jsonb) into rows
+from public.student_term_metrics m
+where (p_student_id is not null and m.student_id=p_student_id)
+or (coalesce(btrim(p_ref),'')<>'' and regexp_replace(upper(coalesce(m.student_id_ref,'')),'[^A-Z0-9]','','g')
+=regexp_replace(upper(btrim(p_ref)),'[^A-Z0-9]','','g'));
+return jsonb_build_object('ok',true,'rows',rows,'count',jsonb_array_length(rows));
 end $$;
 revoke all on function public.sc_metrics_history(uuid,text) from public, anon;
 grant execute on function public.sc_metrics_history(uuid,text) to authenticated;
@@ -5140,321 +5139,315 @@ create or replace function public.sc_trg_report_score_upsert() returns trigger
 language plpgsql security definer set search_path=public as $$
 declare tgt uuid;
 begin
-  select id into tgt from public.report_scores
-  where column_id=new.column_id
-    and lower(btrim(student_id_ref))=lower(btrim(new.student_id_ref))
-    and lower(btrim(subject))=lower(btrim(new.subject))
-    and public.sc_period_norm(term)=public.sc_period_norm(new.term)
-    and public.sc_period_norm(session)=public.sc_period_norm(new.session) limit 1;
-  if tgt is null then return new; end if;
-  update public.report_scores set score=new.score, student_name=new.student_name,
-    student_id=coalesce(new.student_id,report_scores.student_id), class=new.class,
-    term=new.term, session=new.session, source=new.source, updated_by=new.updated_by, updated_at=now()
-  where id=tgt;
-  return null;
+select id into tgt from public.report_scores
+where column_id=new.column_id
+and lower(btrim(student_id_ref))=lower(btrim(new.student_id_ref))
+and lower(btrim(subject))=lower(btrim(new.subject))
+and public.sc_period_norm(term)=public.sc_period_norm(new.term)
+and public.sc_period_norm(session)=public.sc_period_norm(new.session) limit 1;
+if tgt is null then return new; end if;
+update public.report_scores set score=new.score, student_name=new.student_name,
+student_id=coalesce(new.student_id,report_scores.student_id), class=new.class,
+term=new.term, session=new.session, source=new.source, updated_by=new.updated_by, updated_at=now()
+where id=tgt;
+return null;
 end $$;
 drop index if exists public.report_scores_one_row_per_mark;
 create unique index if not exists report_scores_one_row_per_mark
-  on public.report_scores (column_id, lower(btrim(student_id_ref)), lower(btrim(subject)),
-                           public.sc_period_norm(term), public.sc_period_norm(session));
+on public.report_scores (column_id, lower(btrim(student_id_ref)), lower(btrim(subject)),
+public.sc_period_norm(term), public.sc_period_norm(session));
 create or replace function public.sc_cbt_push_columns_v3(
-  p_exam_id uuid, p_destination text default null, p_create_missing boolean default true,
-  p_max_mark numeric default null, p_verified_only boolean default true,
-  p_attempt_policy text default 'best')
+p_exam_id uuid, p_destination text default null, p_create_missing boolean default true,
+p_max_mark numeric default null, p_verified_only boolean default true,
+p_attempt_policy text default 'best')
 returns jsonb language plpgsql security definer set search_path=public as $$
-declare me uuid:=auth.uid(); e public.cbt_exams%rowtype; dest text; parts jsonb:='[]'::jsonb;
-  subj text; lab text; cid uuid; cmx numeric; cc int:=0; healed int:=0; saved int:=0;
-  skp int:=0; si int:=0; tt int:=0; att int:=0; written int:=0; verified int:=0; sheet jsonb:='{}'::jsonb;
-  detail jsonb:='[]'::jsonb; src text:=('cbt:'||p_exam_id::text);
+declare missing_dest text[]:='{}'; me uuid:=auth.uid(); e public.cbt_exams%rowtype; dest text; parts jsonb:='[]'::jsonb;
+subj text; lab text; cid uuid; cmx numeric; cc int:=0; healed int:=0; saved int:=0;
+skp int:=0; si int:=0; tt int:=0; att int:=0; written int:=0; verified int:=0; sheet jsonb:='{}'::jsonb;
+detail jsonb:='[]'::jsonb; src text:=('cbt:'||p_exam_id::text);
 begin
-  if me is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
-  select * into e from public.cbt_exams where id=p_exam_id;
-  if not found then return jsonb_build_object('ok',false,'error','CBT exam not found'); end if;
-  if not (public.is_admin(me) or public.is_staff(me) or e.teacher_id=me
-          or public.teacher_can_manage_subject_class(me,e.subject,e.class)) then
-    return jsonb_build_object('ok',false,'error','Not authorized to push this CBT'); end if;
-  if public.sc_is_prep_assessment(e.assessment_type) then
-    return public.sc_prep_refusal(e.assessment_type, e.code);
-  end if;
-  if coalesce(trim(e.class),'')='' or coalesce(trim(e.term),'')='' or coalesce(trim(e.session),'')='' then
-    return jsonb_build_object('ok',false,'error','CBT is missing class, term or session'); end if;
-  dest:=coalesce(nullif(trim(p_destination),''),nullif(trim(e.report_column),''),public.sc_cbt_default_destination(e.class,e.term,e.session),'CBT / Online Exam');
-  select count(*) filter (where not p_verified_only or coalesce(r.engine_version,'') like 'v5.1%'),
-         count(*) filter (where p_verified_only and coalesce(r.engine_version,'') not like 'v5.1%')
-    into tt, skp from public.cbt_results r
-   where r.exam_id=e.id and coalesce(r.grading_status,'graded')='graded';
-  with base as (
-    select r.id result_id, coalesce(r.student_id,st.id) student_id,
-      coalesce(nullif(trim(r.student_id_ref),''),nullif(trim(st.admission_no),'')) student_ref,
-      coalesce(nullif(trim(r.student_name),''),st.full_name) student_name,
-      coalesce(nullif(trim(r.student_class),''),nullif(trim(st.class),''),e.class) class_name,
-      coalesce(nullif(trim(e.subject),''),'General') exam_subject,
-      case when jsonb_typeof(coalesce(r.subject_scores,'{}'::jsonb))='object'
-           then coalesce(r.subject_scores,'{}'::jsonb) else '{}'::jsonb end subs,
-      coalesce(r.percent,case when coalesce(r.total,0)>0 then r.score*100.0/r.total else 0 end) pct,
-      coalesce(r.created_at,now()) created_at
-      from public.cbt_results r left join public.students st on st.id=r.student_id
-     where r.exam_id=e.id and coalesce(r.grading_status,'graded')='graded'
-       and (not p_verified_only or coalesce(r.engine_version,'') like 'v5.1%')
-  ), exploded as (
-    select b.*, btrim(k.key) subject,
-      case when coalesce((k.value->>'total')::numeric,0)>0
-           then (k.value->>'score')::numeric*100.0/(k.value->>'total')::numeric end part_pct
-    from base b cross join lateral jsonb_each(b.subs) k where nullif(btrim(k.key),'') is not null
-  ), extra as (
-    select b.*, null::numeric part_pct, q.subject from base b
-    cross join lateral (
-      select b.exam_subject subject where b.subs='{}'::jsonb
-        and upper(b.exam_subject) not like 'MULTI-SUBJECT%'
-      union all
-      select btrim(coalesce(x->>'section',x->>'subject'))
-        from jsonb_array_elements(case when jsonb_typeof(e.questions)='array' then e.questions else '[]'::jsonb end) x
-       where b.subs='{}'::jsonb and upper(b.exam_subject) like 'MULTI-SUBJECT%'
-         and nullif(btrim(coalesce(x->>'section',x->>'subject')),'') is not null
-    ) q where nullif(q.subject,'') is not null
-  ), allparts as (
-    select result_id,student_id,student_ref,student_name,class_name,subject,coalesce(part_pct,pct) pct,created_at from exploded
-    union all
-    select result_id,student_id,student_ref,student_name,class_name,subject,pct,created_at from extra
-  ), ranked as (
-    select a.*, row_number() over (partition by a.student_ref, lower(btrim(a.subject))
-      order by case when p_attempt_policy='best' then a.pct end desc nulls last,
-               case when p_attempt_policy='latest' then a.created_at end desc nulls last,
-               a.created_at desc, a.result_id desc) rn
-    from allparts a where nullif(btrim(a.student_ref),'') is not null
-  )
-  select coalesce(jsonb_agg(jsonb_build_object('student_id',student_id,'student_ref',student_ref,
-    'student_name',student_name,'class_name',class_name,'subject',subject,'pct',pct)),'[]'::jsonb)
-  into parts from ranked where rn=1;
-  select count(*) into si from public.cbt_results r left join public.students st on st.id=r.student_id
-   where r.exam_id=e.id and coalesce(r.grading_status,'graded')='graded'
-     and r.student_id is null and nullif(trim(coalesce(r.student_id_ref,'')),'') is null
-     and nullif(trim(coalesce(st.admission_no,'')),'') is null;
-  if not coalesce(p_create_missing,true) and not exists (
-       select 1 from public.assessment_columns ac
-        where public.sc_period_norm(ac.class)=public.sc_period_norm(e.class)
-          and public.sc_period_norm(ac.term)=public.sc_period_norm(e.term)
-          and public.sc_period_norm(ac.session)=public.sc_period_norm(e.session)
-          and lower(btrim(ac.name))=lower(btrim(dest))) then
-    return jsonb_build_object('ok',false,'saved',0,'verified',0,
-      'error','Missing report destination: "'||dest||'" does not exist for '||e.class||' '||e.term
-        ||'. Create the column, or enable auto-create, then push again.');
-  end if;
-  if jsonb_array_length(parts)=0 then
-    return jsonb_build_object('ok',false,'saved',0,'verified',0,'total_results',tt,
-      'skipped_unverified',skp,'skipped_unidentified',si,
-      'error',case when skp>0 then 'Every result comes from an unverified engine.'
-                   else 'No graded result with a student identity.' end); end if;
+if me is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
+select * into e from public.cbt_exams where id=p_exam_id;
+if not found then return jsonb_build_object('ok',false,'error','CBT exam not found'); end if;
+if not (public.is_admin(me) or public.is_staff(me) or e.teacher_id=me
+or public.teacher_can_manage_subject_class(me,e.subject,e.class)) then
+return jsonb_build_object('ok',false,'error','Not authorized to push this CBT'); end if;
+if public.sc_is_prep_assessment(e.assessment_type) then
+return public.sc_prep_refusal(e.assessment_type, e.code);
+end if;
+if coalesce(trim(e.class),'')='' or coalesce(trim(e.term),'')='' or coalesce(trim(e.session),'')='' then
+return jsonb_build_object('ok',false,'error','CBT is missing class, term or session'); end if;
+dest:=coalesce(nullif(trim(p_destination),''),nullif(trim(e.report_column),''),public.sc_cbt_default_destination(e.class,e.term,e.session),'CBT / Online Exam');
+select count(*) filter (where not p_verified_only or coalesce(r.engine_version,'') like 'v5.1%'),
+count(*) filter (where p_verified_only and coalesce(r.engine_version,'') not like 'v5.1%')
+into tt, skp from public.cbt_results r
+where r.exam_id=e.id and coalesce(r.grading_status,'graded')='graded';
+with base as (
+select r.id result_id, coalesce(r.student_id,st.id) student_id,
+coalesce(nullif(trim(r.student_id_ref),''),nullif(trim(st.admission_no),'')) student_ref,
+coalesce(nullif(trim(r.student_name),''),st.full_name) student_name,
+coalesce(nullif(trim(r.student_class),''),nullif(trim(st.class),''),e.class) class_name,
+coalesce(nullif(trim(e.subject),''),'General') exam_subject,
+case when jsonb_typeof(coalesce(r.subject_scores,'{}'::jsonb))='object'
+then coalesce(r.subject_scores,'{}'::jsonb) else '{}'::jsonb end subs,
+coalesce(r.percent,case when coalesce(r.total,0)>0 then r.score*100.0/r.total else 0 end) pct,
+coalesce(r.created_at,now()) created_at
+from public.cbt_results r left join public.students st on st.id=r.student_id
+where r.exam_id=e.id and coalesce(r.grading_status,'graded')='graded'
+and (not p_verified_only or coalesce(r.engine_version,'') like 'v5.1%')
+), exploded as (
+select b.*, btrim(k.key) subject,
+case when coalesce((k.value->>'total')::numeric,0)>0
+then (k.value->>'score')::numeric*100.0/(k.value->>'total')::numeric end part_pct
+from base b cross join lateral jsonb_each(b.subs) k where nullif(btrim(k.key),'') is not null
+), extra as (
+select b.*, null::numeric part_pct, q.subject from base b
+cross join lateral (
+select b.exam_subject subject where b.subs='{}'::jsonb
+and upper(b.exam_subject) not like 'MULTI-SUBJECT%'
+union all
+select btrim(coalesce(x->>'section',x->>'subject'))
+from jsonb_array_elements(case when jsonb_typeof(e.questions)='array' then e.questions else '[]'::jsonb end) x
+where b.subs='{}'::jsonb and upper(b.exam_subject) like 'MULTI-SUBJECT%'
+and nullif(btrim(coalesce(x->>'section',x->>'subject')),'') is not null
+) q where nullif(q.subject,'') is not null
+), allparts as (
+select result_id,student_id,student_ref,student_name,class_name,subject,coalesce(part_pct,pct) pct,created_at from exploded
+union all
+select result_id,student_id,student_ref,student_name,class_name,subject,pct,created_at from extra
+), ranked as (
+select a.*, row_number() over (partition by a.student_ref, lower(btrim(a.subject))
+order by case when p_attempt_policy='best' then a.pct end desc nulls last,
+case when p_attempt_policy='latest' then a.created_at end desc nulls last,
+a.created_at desc, a.result_id desc) rn
+from allparts a where nullif(btrim(a.student_ref),'') is not null
+)
+select coalesce(jsonb_agg(jsonb_build_object('student_id',student_id,'student_ref',student_ref,
+'student_name',student_name,'class_name',class_name,'subject',subject,'pct',pct)),'[]'::jsonb)
+into parts from ranked where rn=1;
+select count(*) into si from public.cbt_results r left join public.students st on st.id=r.student_id
+where r.exam_id=e.id and coalesce(r.grading_status,'graded')='graded'
+and r.student_id is null and nullif(trim(coalesce(r.student_id_ref,'')),'') is null
+and nullif(trim(coalesce(st.admission_no,'')),'') is null;
+if not coalesce(p_create_missing,true) and not exists (
+select 1 from public.assessment_columns ac
+where public.sc_period_norm(ac.class)=public.sc_period_norm(e.class)
+and public.sc_period_norm(ac.term)=public.sc_period_norm(e.term)
+and public.sc_period_norm(ac.session)=public.sc_period_norm(e.session)
+and lower(btrim(ac.name))=lower(btrim(dest))) then
+return jsonb_build_object('ok',false,'saved',0,'verified',0,
+'error','Missing report destination: "'||dest||'" does not exist for '||e.class||' '||e.term
+||'. Create the column, or enable auto-create, then push again.');
+end if;
+if jsonb_array_length(parts)=0 then
+return jsonb_build_object('ok',false,'saved',0,'verified',0,'total_results',tt,
+'skipped_unverified',skp,'skipped_unidentified',si,
+'error',case when skp>0 then 'Every result comes from an unverified engine.'
+else 'No graded result with a student identity.' end); end if;
 
-  for subj in select distinct btrim(p->>'subject') from jsonb_array_elements(parts) p
-              where nullif(btrim(p->>'subject'),'') is not null loop
-    select nullif(btrim(name),'') into lab from public.subjects
-      where public.sc_period_norm(name)=public.sc_period_norm(subj) limit 1;
-    if lab is not null then subj:=lab; end if;
-    for i in 1..2 loop              /* 1 = look, 2 = create then look again */
-      select ac.id,ac.max_mark,coalesce(ac.cbt_assessment_type,'') into cid,cmx,lab
-        from public.assessment_columns ac
-       where public.sc_period_norm(ac.class)=public.sc_period_norm(e.class)
-         and public.sc_period_norm(ac.term)=public.sc_period_norm(e.term)
-         and public.sc_period_norm(ac.session)=public.sc_period_norm(e.session)
-         and lower(btrim(ac.name))=lower(btrim(dest))
-         and (public.sc_period_norm(ac.subject)=public.sc_period_norm(subj) or ac.subject='*')
-       order by (ac.subject='*') asc, ac.created_at asc limit 1;
-      exit when cid is not null or i=2 or not coalesce(p_create_missing,true);
-      insert into public.assessment_columns(class,subject,term,session,name,max_mark,weight,position,source,cbt_assessment_type,created_by)
-      values(e.class,subj,e.term,e.session,dest,coalesce(nullif(p_max_mark,0),nullif(e.max_score,0),10),1,
-        coalesce((select max(position)+1 from public.assessment_columns
-           where public.sc_period_norm(class)=public.sc_period_norm(e.class)
-             and public.sc_period_norm(term)=public.sc_period_norm(e.term)
-             and public.sc_period_norm(session)=public.sc_period_norm(e.session)),0),
-        'cbt',coalesce(nullif(e.assessment_type,''),'exam'),me)
-      on conflict (class,subject,term,session,name) do nothing;
-      get diagnostics att=row_count; cc:=cc+att;
-    end loop;
-    if cid is null then
-      detail:=detail||jsonb_build_object('subject',subj,'ok',false,'reason','no destination column');
-      continue; end if;
-    if public.sc_is_prep_assessment(lab) then            /* a real paper never inherits a rehearsal label */
-      update public.assessment_columns set cbt_assessment_type=null where id=cid;
-      healed:=healed+1;
-    end if;
-    cmx:=coalesce(nullif(cmx,0),nullif(p_max_mark,0),nullif(e.max_score,0),10);
-    with mine as (
-      select distinct on (btrim(p->>'student_ref')) (p->>'student_id')::uuid student_id,
-        btrim(p->>'student_ref') student_ref, btrim(p->>'student_name') student_name,
-        btrim(p->>'class_name') class_name, (p->>'pct')::numeric pct
-      from jsonb_array_elements(parts) p
-      where public.sc_period_norm(p->>'subject')=public.sc_period_norm(subj)
-      order by btrim(p->>'student_ref'), (p->>'pct')::numeric desc
-    ), up as (
-      insert into public.report_scores(column_id,student_id,student_id_ref,student_name,class,subject,term,session,score,source,updated_by,updated_at)
-      select cid,m.student_id,m.student_ref,m.student_name,m.class_name,subj,e.term,e.session,
-        least(round((m.pct/100.0)*cmx,2),cmx),src,me,now()
-      from mine m
-      on conflict (column_id,student_id_ref,student_name,class,subject,term,session) do update
-        set student_id=coalesce(excluded.student_id,report_scores.student_id), score=excluded.score,
-            source=excluded.source, updated_by=excluded.updated_by, updated_at=now()
-      returning 1)
-    select (select count(*) from mine),(select count(*) from up) into att,written;
-    saved:=saved+att;
-    detail:=detail||jsonb_build_object('subject',subj,'column_id',cid,'max_mark',cmx,'written',att);
-  end loop;
-  select count(*) into verified from public.report_scores rs
-   where rs.source=src and public.sc_period_norm(rs.term)=public.sc_period_norm(e.term)
-     and public.sc_period_norm(rs.session)=public.sc_period_norm(e.session);
-  if coalesce(current_setting('sc.defer_publish',true),'off')='on' then
-    sheet:=jsonb_build_object('deferred',true,'class',e.class,'term',e.term,'session',e.session);
-  else
-    sheet:=public.sc_report_publish(e.class,e.term,e.session,true);
-  end if;
-  return jsonb_build_object('ok',saved>0 and verified>=saved,'saved',saved,'verified',verified,
-    'created_columns',cc,'healed_columns',healed,'total_results',tt,'skipped_unverified',skp,
-    'skipped_unidentified',si,'destination',dest,'subjects',detail,'sheet',sheet,
-    'message',case when saved=0 then 'No mark written; nothing changed.'
-                   when verified<saved then 'Written, but the card cannot see every row.'
-                   else 'Every mark is visible to the card; the sheet was republished.' end);
+for subj in select distinct btrim(p->>'subject') from jsonb_array_elements(parts) p
+where nullif(btrim(p->>'subject'),'') is not null loop
+select nullif(btrim(name),'') into lab from public.subjects
+where public.sc_period_norm(name)=public.sc_period_norm(subj) limit 1;
+if lab is not null then subj:=lab; end if;
+for i in 1..2 loop              /* 1 = look, 2 = create then look again */
+select ac.id,ac.max_mark,coalesce(ac.cbt_assessment_type,'') into cid,cmx,lab
+from public.assessment_columns ac
+where public.sc_period_norm(ac.term)=public.sc_period_norm(e.term)
+and public.sc_period_norm(ac.session)=public.sc_period_norm(e.session)
+and lower(btrim(ac.name))=lower(btrim(dest))
+and (public.sc_period_norm(ac.subject)=public.sc_period_norm(subj) or ac.subject='*')
+order by (public.sc_period_norm(ac.class)=public.sc_period_norm(e.class)) desc,
+(ac.subject='*') asc, ac.created_at asc limit 1;
+exit when cid is not null or i=2;
+missing_dest:=missing_dest||(subj||' → '||dest);
+exit;
+end loop;
+if cid is null then
+detail:=detail||jsonb_build_object('subject',subj,'ok',false,'reason','no destination column');
+continue; end if;
+if public.sc_is_prep_assessment(lab) then            /* a real paper never inherits a rehearsal label */
+update public.assessment_columns set cbt_assessment_type=null where id=cid;
+healed:=healed+1;
+end if;
+cmx:=coalesce(nullif(cmx,0),nullif(p_max_mark,0),nullif(e.max_score,0),10);
+with mine as (
+select distinct on (btrim(p->>'student_ref')) (p->>'student_id')::uuid student_id,
+btrim(p->>'student_ref') student_ref, btrim(p->>'student_name') student_name,
+btrim(p->>'class_name') class_name, (p->>'pct')::numeric pct
+from jsonb_array_elements(parts) p
+where public.sc_period_norm(p->>'subject')=public.sc_period_norm(subj)
+order by btrim(p->>'student_ref'), (p->>'pct')::numeric desc
+), up as (
+insert into public.report_scores(column_id,student_id,student_id_ref,student_name,class,subject,term,session,score,source,updated_by,updated_at)
+select cid,m.student_id,m.student_ref,m.student_name,m.class_name,subj,e.term,e.session,
+least(round((m.pct/100.0)*cmx,2),cmx),src,me,now()
+from mine m
+on conflict (column_id,student_id_ref,student_name,class,subject,term,session) do update
+set student_id=coalesce(excluded.student_id,report_scores.student_id), score=excluded.score,
+source=excluded.source, updated_by=excluded.updated_by, updated_at=now()
+returning 1)
+select (select count(*) from mine),(select count(*) from up) into att,written;
+saved:=saved+att;
+detail:=detail||jsonb_build_object('subject',subj,'column_id',cid,'max_mark',cmx,'written',att);
+end loop;
+select count(*) into verified from public.report_scores rs
+where rs.source=src and public.sc_period_norm(rs.term)=public.sc_period_norm(e.term)
+and public.sc_period_norm(rs.session)=public.sc_period_norm(e.session);
+if coalesce(current_setting('sc.defer_publish',true),'off')='on' then
+sheet:=jsonb_build_object('deferred',true,'class',e.class,'term',e.term,'session',e.session);
+else
+sheet:=public.sc_report_publish(e.class,e.term,e.session,true);
+end if;
+return jsonb_build_object('ok',saved>0 and verified>=saved,'saved',saved,'verified',verified,
+'created_columns',cc,'healed_columns',healed,'total_results',tt,'skipped_unverified',skp,
+'skipped_unidentified',si,'destination',dest,'subjects',detail,'sheet',sheet,
+'missing_destinations',to_jsonb(missing_dest),
+'message',case when saved=0 and coalesce(array_length(missing_dest,1),0)>0
+then 'No column designed by the admin matches this destination — add it in Settings, then push again.'
+when saved=0 then 'No mark written; nothing changed.'
+when verified<saved then 'Written, but the card cannot see every row.'
+else 'Every mark is visible to the card; the sheet was republished.' end);
 end $$;
 revoke all on function public.sc_cbt_push_columns_v3(uuid,text,boolean,numeric,boolean,text) from public, anon;
 grant execute on function public.sc_cbt_push_columns_v3(uuid,text,boolean,numeric,boolean,text) to authenticated;
 create or replace function public.sc_cbt_bulk_push_exam_v2(
-  p_exam_id uuid,p_destination text default null,p_create_missing boolean default true,
-  p_max_mark numeric default 10,p_verified_only boolean default true,
-  p_attempt_policy text default 'best',p_subject_filter text default null,
-  p_require_midterm boolean default false)
+p_exam_id uuid,p_destination text default null,p_create_missing boolean default true,
+p_max_mark numeric default 10,p_verified_only boolean default true,
+p_attempt_policy text default 'best',p_subject_filter text default null,
+p_require_midterm boolean default false)
 returns jsonb language plpgsql security definer set search_path=public as $$
 begin
-  if coalesce(p_attempt_policy,'best') not in ('best','latest') then
-    return jsonb_build_object('ok',false,'error','attempt_policy must be best or latest'); end if;
-  if coalesce(p_require_midterm,false) and not exists(select 1 from public.cbt_exams x
-       where x.id=p_exam_id and public.sc_is_midterm_assessment(x.assessment_type)) then
-    return jsonb_build_object('ok',false,'error','purpose_filter_mismatch',
-      'message','Not a Mid-term Assessment — refresh the preview.'); end if;
-  return public.sc_cbt_push_columns_v3(p_exam_id,p_destination,p_create_missing,
-    nullif(p_max_mark,0),p_verified_only,coalesce(p_attempt_policy,'best'));
+if coalesce(p_attempt_policy,'best') not in ('best','latest') then
+return jsonb_build_object('ok',false,'error','attempt_policy must be best or latest'); end if;
+if coalesce(p_require_midterm,false) and not exists(select 1 from public.cbt_exams x
+where x.id=p_exam_id and public.sc_is_midterm_assessment(x.assessment_type)) then
+return jsonb_build_object('ok',false,'error','purpose_filter_mismatch',
+'message','Not a Mid-term Assessment — refresh the preview.'); end if;
+return public.sc_cbt_push_columns_v3(p_exam_id,p_destination,p_create_missing,
+nullif(p_max_mark,0),p_verified_only,coalesce(p_attempt_policy,'best'));
 end $$;
 revoke all on function public.sc_cbt_bulk_push_exam_v2(uuid,text,boolean,numeric,boolean,text,text,boolean) from public, anon;
 grant execute on function public.sc_cbt_bulk_push_exam_v2(uuid,text,boolean,numeric,boolean,text,text,boolean) to authenticated;
 create or replace function public.sc_push_cbt_to_results(
-  p_exam_id uuid,p_column text default 'exam',p_term text default '',p_session text default '')
+p_exam_id uuid,p_column text default 'exam',p_term text default '',p_session text default '')
 returns int language plpgsql security definer set search_path=public as $$
 declare e public.cbt_exams%rowtype; out jsonb;
 begin
-  select * into e from public.cbt_exams where id=p_exam_id;
-  if not found then return 0; end if;
-  out:=public.sc_cbt_push_columns_v3(p_exam_id,null,true,null,false,'best');
-  if upper(coalesce(e.subject,'')) not like 'MULTI-SUBJECT%' then
-    insert into public.results(student_id,student_name,student_id_ref,subject,class,term,session,assessment_source,assessment_ref)
-    select r.student_id,r.student_name,r.student_id_ref,coalesce(nullif(e.subject,''),'CBT'),
-      coalesce(nullif(r.student_class,''),e.class),coalesce(nullif(p_term,''),e.term),
-      coalesce(nullif(p_session,''),e.session),coalesce(nullif(e.assessment_type,''),'exam'),r.id
-    from public.cbt_results r where r.exam_id=e.id
-    on conflict (assessment_source,assessment_ref) do update set student_id=excluded.student_id,
-      student_name=excluded.student_name, subject=excluded.subject, class=excluded.class,
-      term=excluded.term, session=excluded.session;
-  end if;
-  return coalesce((out->>'saved')::int,0);
+select * into e from public.cbt_exams where id=p_exam_id;
+if not found then return 0; end if;
+out:=public.sc_cbt_push_columns_v3(p_exam_id,null,true,null,false,'best');
+if upper(coalesce(e.subject,'')) not like 'MULTI-SUBJECT%' then
+insert into public.results(student_id,student_name,student_id_ref,subject,class,term,session,assessment_source,assessment_ref)
+select r.student_id,r.student_name,r.student_id_ref,coalesce(nullif(e.subject,''),'CBT'),
+coalesce(nullif(r.student_class,''),e.class),coalesce(nullif(p_term,''),e.term),
+coalesce(nullif(p_session,''),e.session),coalesce(nullif(e.assessment_type,''),'exam'),r.id
+from public.cbt_results r where r.exam_id=e.id
+on conflict (assessment_source,assessment_ref) do update set student_id=excluded.student_id,
+student_name=excluded.student_name, subject=excluded.subject, class=excluded.class,
+term=excluded.term, session=excluded.session;
+end if;
+return coalesce((out->>'saved')::int,0);
 end $$;
 revoke all on function public.sc_push_cbt_to_results(uuid,text,text,text) from public, anon;
 grant execute on function public.sc_push_cbt_to_results(uuid,text,text,text) to authenticated;
 create or replace function public.sc_report_field_audit(
-  p_class text default '', p_term text default '', p_session text default '')
+p_class text default '', p_term text default '', p_session text default '')
 returns jsonb language plpgsql stable security definer set search_path=public as $$
 declare out jsonb:='[]'::jsonb; st record; flds jsonb; rc record; m record; aref text; mk int;
-  fld int; ned int; cols int:=0; oka int:=0; nea int:=0;
-  photos int:=0; metrics_ok int:=0; comments_ok int:=0; marks_ok int:=0;
+fld int; ned int; cols int:=0; oka int:=0; nea int:=0;
+photos int:=0; metrics_ok int:=0; comments_ok int:=0; marks_ok int:=0;
 begin
-  select count(*) into cols from public.assessment_columns ac
-   where (coalesce(btrim(p_class),'')='' or public.sc_period_norm(ac.class)=public.sc_period_norm(p_class))
-     and (coalesce(btrim(p_term),'')='' or public.sc_period_norm(ac.term)=public.sc_period_norm(p_term))
-     and (coalesce(btrim(p_session),'')='' or public.sc_period_norm(ac.session)=public.sc_period_norm(p_session));
-  for st in select s.* from public.students s
-     where coalesce(s.status,'active') in ('active','approved')
-       and (coalesce(btrim(p_class),'')='' or public.sc_period_norm(s.class)=public.sc_period_norm(p_class))
-     order by s.full_name loop
-    aref:=regexp_replace(upper(coalesce(st.admission_no,'')),'[^A-Z0-9]','','g');
-    select * into rc from public.report_cards r where
-      (r.student_id=st.id or regexp_replace(upper(coalesce(r.student_id_ref,'')),'[^A-Z0-9]','','g')
-        =regexp_replace(upper(coalesce(st.admission_no,'')),'[^A-Z0-9]','','g'))
-      and public.sc_period_norm(r.term)=public.sc_period_norm(p_term)
-      and public.sc_period_norm(r.session)=public.sc_period_norm(p_session)
-      order by r.created_at desc nulls last limit 1;
-    select * into m from public.student_term_metrics t where t.student_id=st.id
-      and public.sc_period_norm(t.term)=public.sc_period_norm(p_term)
-      and public.sc_period_norm(t.session)=public.sc_period_norm(p_session) limit 1;
-    select count(*) into mk from public.report_scores rs
-      where (rs.student_id=st.id or regexp_replace(upper(coalesce(rs.student_id_ref,'')),'[^A-Z0-9]','','g')=aref)
-        and public.sc_period_norm(rs.term)=public.sc_period_norm(p_term)
-        and public.sc_period_norm(rs.session)=public.sc_period_norm(p_session);
-    flds := jsonb_build_array(
-      jsonb_build_object('field','photo','label','Student photo','ok',coalesce(btrim(st.photo_url),'')<>'',
-        'hint','Students → photo (as on the ID card).'),
-      jsonb_build_object('field','full_name','label','Name','ok',coalesce(btrim(st.full_name),'')<>'','hint',''),
-      jsonb_build_object('field','admission_no','label','Admission number','ok',coalesce(btrim(st.admission_no),'')<>'','hint',''),
-      jsonb_build_object('field','class','label','Class','ok',coalesce(btrim(st.class),'')<>'','hint',''),
-      jsonb_build_object('field','gender','label','Gender','ok',coalesce(btrim(st.gender),'')<>'','hint','Student record.'),
-      jsonb_build_object('field','date_of_birth','label','Date of birth','ok',st.date_of_birth is not null,'hint','Student record.'),
-      jsonb_build_object('field','marks','label','Marks in every configured column','ok',mk>=greatest(cols,1),
-        'hint','Enter or push the marks.'),
-      jsonb_build_object('field','class_teacher_comment','label','Class teacher comment','ok',
-        coalesce(btrim(rc.teacher_comment),'')<>'','hint','Report Cards → Comments.'),
-      jsonb_build_object('field','principal_comment','label','Principal comment','ok',
-        coalesce(btrim(rc.head_comment),'')<>'','hint','Report Cards → Build / Comments.'),
-      jsonb_build_object('field','attendance','label','Attendance','ok',
-        coalesce(rc.attendance_total,0)>0,'hint','Attendance → push.'),
-      jsonb_build_object('field','affective','label','Affective domain','ok',
-        rc.affective is not null and rc.affective::text not in ('','{}','null'),'hint','Affective Traits.'),
-      jsonb_build_object('field','psychomotor','label','Psychomotor domain','ok',
-        rc.psychomotor is not null and rc.psychomotor::text not in ('','{}','null'),'hint','Psychomotor Traits.'),
-      jsonb_build_object('field','health_metrics','label','Height / weight / health','ok',
-        coalesce(m.height_cm,0)>0 and coalesce(m.weight_kg,0)>0,'hint','Report Cards → metrics.'),
-      jsonb_build_object('field','next_term_begins','label','Next term begins','ok',
-        rc.next_term_begins is not null,'hint','School settings → Next term begins.'));
-    select count(*) filter (where (e->>'ok')::boolean), count(*) into fld, ned
-      from jsonb_array_elements(flds) e;
-    oka:=oka+fld; nea:=nea+ned;
-    if coalesce(btrim(st.photo_url),'')<>'' then photos:=photos+1; end if;
-    if coalesce(m.height_cm,0)>0 and coalesce(m.weight_kg,0)>0 then metrics_ok:=metrics_ok+1; end if;
-    if coalesce(btrim(rc.teacher_comment),'')<>'' and coalesce(btrim(rc.head_comment),'')<>'' then comments_ok:=comments_ok+1; end if;
-    if mk>=greatest(cols,1) then marks_ok:=marks_ok+1; end if;
-    out:=out||jsonb_build_object('student_id',st.id,'student_name',st.full_name,
-      'admission_no',st.admission_no,'class',st.class,'filled',fld,'needed',ned,
-      'percent',case when ned>0 then round((fld::numeric/ned)*100,1) else 0 end,'fields',flds);
-  end loop;
-  return jsonb_build_object('ok',true,'class',p_class,'term',p_term,'session',p_session,
-    'columns_configured',cols,'learners',out,'learner_count',jsonb_array_length(out),
-    'filled',oka,'needed',nea,
-    'percent',case when nea>0 then round((oka::numeric/nea)*100,1) else 0 end,
-    'with_photo',photos,'with_metrics',metrics_ok,'with_comments',comments_ok,'with_marks',marks_ok,
-    'verdict',case when jsonb_array_length(out)=0 then 'No learners found for this class.'
-      when oka=nea then 'Every field is filled.'
-      else 'Some fields print a dash; each is listed with the page that fills it.' end);
+select count(*) into cols from public.assessment_columns ac
+where (coalesce(btrim(p_class),'')='' or public.sc_period_norm(ac.class)=public.sc_period_norm(p_class))
+and (coalesce(btrim(p_term),'')='' or public.sc_period_norm(ac.term)=public.sc_period_norm(p_term))
+and (coalesce(btrim(p_session),'')='' or public.sc_period_norm(ac.session)=public.sc_period_norm(p_session));
+for st in select s.* from public.students s
+where coalesce(s.status,'active') in ('active','approved')
+and (coalesce(btrim(p_class),'')='' or public.sc_period_norm(s.class)=public.sc_period_norm(p_class))
+order by s.full_name loop
+aref:=regexp_replace(upper(coalesce(st.admission_no,'')),'[^A-Z0-9]','','g');
+select * into rc from public.report_cards r where
+(r.student_id=st.id or regexp_replace(upper(coalesce(r.student_id_ref,'')),'[^A-Z0-9]','','g')
+=regexp_replace(upper(coalesce(st.admission_no,'')),'[^A-Z0-9]','','g'))
+and public.sc_period_norm(r.term)=public.sc_period_norm(p_term)
+and public.sc_period_norm(r.session)=public.sc_period_norm(p_session)
+order by r.created_at desc nulls last limit 1;
+select * into m from public.student_term_metrics t where t.student_id=st.id
+and public.sc_period_norm(t.term)=public.sc_period_norm(p_term)
+and public.sc_period_norm(t.session)=public.sc_period_norm(p_session) limit 1;
+select count(*) into mk from public.report_scores rs
+where (rs.student_id=st.id or regexp_replace(upper(coalesce(rs.student_id_ref,'')),'[^A-Z0-9]','','g')=aref)
+and public.sc_period_norm(rs.term)=public.sc_period_norm(p_term)
+and public.sc_period_norm(rs.session)=public.sc_period_norm(p_session);
+flds := jsonb_build_array(
+jsonb_build_object('field','photo','label','Student photo','ok',coalesce(btrim(st.photo_url),'')<>'',
+'hint','Students → photo (as on the ID card).'),
+jsonb_build_object('field','full_name','label','Name','ok',coalesce(btrim(st.full_name),'')<>'','hint',''),
+jsonb_build_object('field','admission_no','label','Admission number','ok',coalesce(btrim(st.admission_no),'')<>'','hint',''),
+jsonb_build_object('field','class','label','Class','ok',coalesce(btrim(st.class),'')<>'','hint',''),
+jsonb_build_object('field','gender','label','Gender','ok',coalesce(btrim(st.gender),'')<>'','hint','Student record.'),
+jsonb_build_object('field','date_of_birth','label','Date of birth','ok',st.date_of_birth is not null,'hint','Student record.'),
+jsonb_build_object('field','marks','label','Marks in every configured column','ok',mk>=greatest(cols,1),
+'hint','Enter or push the marks.'),
+jsonb_build_object('field','class_teacher_comment','label','Class teacher comment','ok',
+coalesce(btrim(rc.teacher_comment),'')<>'','hint','Report Cards → Comments.'),
+jsonb_build_object('field','principal_comment','label','Principal comment','ok',
+coalesce(btrim(rc.head_comment),'')<>'','hint','Report Cards → Build / Comments.'),
+jsonb_build_object('field','attendance','label','Attendance','ok',
+coalesce(rc.attendance_total,0)>0,'hint','Attendance → push.'),
+jsonb_build_object('field','affective','label','Affective domain','ok',
+rc.affective is not null and rc.affective::text not in ('','{}','null'),'hint','Affective Traits.'),
+jsonb_build_object('field','psychomotor','label','Psychomotor domain','ok',
+rc.psychomotor is not null and rc.psychomotor::text not in ('','{}','null'),'hint','Psychomotor Traits.'),
+jsonb_build_object('field','health_metrics','label','Height / weight / health','ok',
+coalesce(m.height_cm,0)>0 and coalesce(m.weight_kg,0)>0,'hint','Report Cards → metrics.'),
+jsonb_build_object('field','next_term_begins','label','Next term begins','ok',
+rc.next_term_begins is not null,'hint','School settings → Next term begins.'));
+select count(*) filter (where (e->>'ok')::boolean), count(*) into fld, ned
+from jsonb_array_elements(flds) e;
+oka:=oka+fld; nea:=nea+ned;
+if coalesce(btrim(st.photo_url),'')<>'' then photos:=photos+1; end if;
+if coalesce(m.height_cm,0)>0 and coalesce(m.weight_kg,0)>0 then metrics_ok:=metrics_ok+1; end if;
+if coalesce(btrim(rc.teacher_comment),'')<>'' and coalesce(btrim(rc.head_comment),'')<>'' then comments_ok:=comments_ok+1; end if;
+if mk>=greatest(cols,1) then marks_ok:=marks_ok+1; end if;
+out:=out||jsonb_build_object('student_id',st.id,'student_name',st.full_name,
+'admission_no',st.admission_no,'class',st.class,'filled',fld,'needed',ned,
+'percent',case when ned>0 then round((fld::numeric/ned)*100,1) else 0 end,'fields',flds);
+end loop;
+return jsonb_build_object('missing_destinations',to_jsonb(missing_dest),'ok',true,'class',p_class,'term',p_term,'session',p_session,
+'columns_configured',cols,'learners',out,'learner_count',jsonb_array_length(out),
+'filled',oka,'needed',nea,
+'percent',case when nea>0 then round((oka::numeric/nea)*100,1) else 0 end,
+'with_photo',photos,'with_metrics',metrics_ok,'with_comments',comments_ok,'with_marks',marks_ok,
+'verdict',case when jsonb_array_length(out)=0 then 'No learners found for this class.'
+when oka=nea then 'Every field is filled.'
+else 'Some fields print a dash; each is listed with the page that fills it.' end);
 end $$;
 revoke all on function public.sc_report_field_audit(text,text,text) from public, anon;
 grant execute on function public.sc_report_field_audit(text,text,text) to authenticated;
 
 create or replace function public.sc_report_publish(
-  p_class text, p_term text, p_session text, p_rank boolean default true)
+p_class text, p_term text, p_session text, p_rank boolean default true)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare d jsonb; r jsonb; rebuilt int:=0;
 begin
-  if auth.uid() is null or not (public.is_admin(auth.uid()) or public.is_staff(auth.uid())) then
-    return jsonb_build_object('ok',false,'error','Staff/admin only.'); end if;
-  /* the sheet itself: one published row per learner, from the ledger that was
-     just written. sc_reports_recompute only REPAIRS groups that already exist,
-     which is why a push used to leave an empty report_cards and a page that
-     showed the previous term's marks. */
-begin
-d:=public.sc_generate_terminal_reports(p_class,p_term,p_session);
-rebuilt:=coalesce((d->>'generated')::int,0);
-r:=public.sc_reports_recompute(p_class,p_term,p_session,false);
-exception when others then
-return jsonb_build_object('ok',false,'rebuilt',0,'error',sqlerrm);
-end;
-if p_rank then
-begin r:=public.sc_terminal_rank(p_class,p_term,p_session); exception when others then r:=null; end;
-end if;
-return jsonb_build_object('ok',true,'rebuilt',rebuilt,'with_scores',coalesce((d->>'with_scores')::int,0),
-'ranked',coalesce((r->>'ranked')::int,0));
+if auth.uid() is null or not (public.is_admin(auth.uid()) or public.is_staff(auth.uid())) then
+return jsonb_build_object('ok',false,'error','Staff/admin only.'); end if;
+/* the sheet itself: one published row per learner, from the ledger that was
+showed the previous term's marks. */
+  begin
+    d:=public.sc_generate_terminal_reports(p_class,p_term,p_session);
+    rebuilt:=coalesce((d->>'generated')::int,0);
+    r:=public.sc_reports_recompute(p_class,p_term,p_session,false);
+  exception when others then
+    return jsonb_build_object('ok',false,'rebuilt',0,'error',sqlerrm);
+  end;
+  if p_rank then
+    begin r:=public.sc_terminal_rank(p_class,p_term,p_session); exception when others then r:=null; end;
+  end if;
+  return jsonb_build_object('ok',true,'rebuilt',rebuilt,'with_scores',coalesce((d->>'with_scores')::int,0),
+    'ranked',coalesce((r->>'ranked')::int,0));
 end $$;
 revoke all on function public.sc_report_publish(text,text,text,boolean) from public, anon;
 grant execute on function public.sc_report_publish(text,text,text,boolean) to authenticated;
@@ -5462,81 +5455,81 @@ create or replace function public.sc_push_status(p_class text, p_term text, p_se
 returns jsonb language plpgsql stable security definer set search_path=public as $$
 declare cols jsonb; marks int:=0; sheets int:=0; lm timestamptz; ls timestamptz;
 begin
-if auth.uid() is null or not (public.is_admin(auth.uid()) or public.is_staff(auth.uid())) then
-return jsonb_build_object('ok',false,'error','Staff/admin only.'); end if;
-select coalesce(jsonb_agg(jsonb_build_object('column_id',ac.id,'name',ac.name,'subject',ac.subject,
-'max_mark',ac.max_mark,'marked',x.n,'last_source',x.src,'last_push',x.at)
-order by ac.subject, ac.name),'[]'::jsonb),
-coalesce(sum(x.n),0)::int, max(x.at)
-into cols, marks, lm
-from public.assessment_columns ac
-cross join lateral (select count(*) n, max(rs.source) src, max(rs.updated_at) at
-from public.report_scores rs where rs.column_id=ac.id
-and public.sc_period_norm(rs.term)=public.sc_period_norm(p_term)
-and public.sc_period_norm(rs.session)=public.sc_period_norm(p_session)) x
-where public.sc_period_norm(ac.class)=public.sc_period_norm(p_class)
-and public.sc_period_norm(ac.term)=public.sc_period_norm(p_term)
-and public.sc_period_norm(ac.session)=public.sc_period_norm(p_session);
-select count(*), max(r.updated_at) into sheets, ls from public.report_cards r
-where public.sc_period_norm(r.class)=public.sc_period_norm(p_class)
-and public.sc_period_norm(r.term)=public.sc_period_norm(p_term)
-and public.sc_period_norm(r.session)=public.sc_period_norm(p_session);
-return jsonb_build_object('ok',true,'columns',cols,'mark_rows',marks,'sheets_published',sheets,'last_mark',lm,'last_sheet',ls,
-'sheet_stale',coalesce(lm>ls,false),
-'verdict',case when marks=0 then 'Nothing pushed for this class and period.'
-when sheets=0 then 'Marks exist but no sheet is published; press Build.'
-when lm>ls then 'Marks are newer than the sheet; push or press Build.'
-else 'The sheet matches every pushed mark.' end);
+  if auth.uid() is null or not (public.is_admin(auth.uid()) or public.is_staff(auth.uid())) then
+    return jsonb_build_object('ok',false,'error','Staff/admin only.'); end if;
+  select coalesce(jsonb_agg(jsonb_build_object('column_id',ac.id,'name',ac.name,'subject',ac.subject,
+      'max_mark',ac.max_mark,'marked',x.n,'last_source',x.src,'last_push',x.at)
+      order by ac.subject, ac.name),'[]'::jsonb),
+    coalesce(sum(x.n),0)::int, max(x.at)
+    into cols, marks, lm
+    from public.assessment_columns ac
+    cross join lateral (select count(*) n, max(rs.source) src, max(rs.updated_at) at
+      from public.report_scores rs where rs.column_id=ac.id
+        and public.sc_period_norm(rs.term)=public.sc_period_norm(p_term)
+        and public.sc_period_norm(rs.session)=public.sc_period_norm(p_session)) x
+   where public.sc_period_norm(ac.class)=public.sc_period_norm(p_class)
+     and public.sc_period_norm(ac.term)=public.sc_period_norm(p_term)
+     and public.sc_period_norm(ac.session)=public.sc_period_norm(p_session);
+  select count(*), max(r.updated_at) into sheets, ls from public.report_cards r
+   where public.sc_period_norm(r.class)=public.sc_period_norm(p_class)
+     and public.sc_period_norm(r.term)=public.sc_period_norm(p_term)
+     and public.sc_period_norm(r.session)=public.sc_period_norm(p_session);
+  return jsonb_build_object('ok',true,'columns',cols,'mark_rows',marks,'sheets_published',sheets,'last_mark',lm,'last_sheet',ls,
+    'sheet_stale',coalesce(lm>ls,false),
+    'verdict',case when marks=0 then 'Nothing pushed for this class and period.'
+                   when sheets=0 then 'Marks exist but no sheet is published; press Build.'
+                   when lm>ls then 'Marks are newer than the sheet; push or press Build.'
+                   else 'The sheet matches every pushed mark.' end);
 end $$;
 revoke all on function sc_push_status(text,text,text) from public, anon;
 grant execute on function public.sc_push_status(text,text,text) to authenticated;
 create or replace function public.sc_attendance_missing_days(
-p_class text, p_term text, p_session text)
+  p_class text, p_term text, p_session text)
 returns jsonb language plpgsql stable security definer set search_path=public as $$
 declare rows jsonb:='[]'::jsonb; part jsonb:='[]'::jsonb; d date; s date; en date; learners int:=0;
-cov jsonb:='{}'::jsonb; k text; has jsonb;
+  cov jsonb:='{}'::jsonb; k text; has jsonb;
 begin
-if not public.is_staff(auth.uid()) then return jsonb_build_object('ok',false,'error','Staff/admin only.'); end if;
-select coalesce(starts_on,current_date),coalesce(ends_on,current_date) into s,en
-from public.academic_periods where public.sc_period_norm(term)=public.sc_period_norm(p_term)
-and public.sc_period_norm(session)=public.sc_period_norm(p_session) limit 1;
-if s is null then
-return jsonb_build_object('ok',false,'error','Set the term dates in Academic periods first.'); end if;
-en:=least(en,current_date);
-select count(*) into learners from public.students st
-where public.sc_normalize_name(st.class)=public.sc_normalize_name(p_class)
-and coalesce(st.status,'active') not in ('left','inactive');
-/* which sessions exist on each day — 'am', 'pm', or 'day' (a whole-day mark) */
-select coalesce(jsonb_object_agg(t.k,t.v),'{}'::jsonb) into cov from (
-select to_char(a.date,'YYYY-MM-DD') k,
-jsonb_object_agg(lower(coalesce(nullif(btrim(a.slot),''),'day')),true) v
-from public.attendance a
-where public.sc_normalize_name(a.class)=public.sc_normalize_name(p_class) and a.date between s and en
-group by 1) t;
-for d in select generate_series(s,en,interval '1 day')::date loop
-if extract(dow from d) in (0,6) then continue; end if;
-k:=to_char(d,'YYYY-MM-DD'); has:=coalesce(cov->k,'{}'::jsonb);
-if has ? 'day' then continue; end if;                       -- one whole-day mark covers the day
-if (has ? 'am') and (has ? 'pm') then continue; end if;     -- both sessions taken
-if not (has ? 'am') and not (has ? 'pm') then
-rows:=rows||jsonb_build_object('day',k,'label',to_char(d,'Dy DD Mon'),'missing',jsonb_build_array('am','pm'));
-else
-part:=part||jsonb_build_object('day',k,'label',to_char(d,'Dy DD Mon'),
-'missing',case when has ? 'am' then jsonb_build_array('pm') else jsonb_build_array('am') end);
-end if;
-end loop;
-return jsonb_build_object('ok',true,'learners',learners,'days',rows,'count',jsonb_array_length(rows),
-'partial',part,'partial_count',jsonb_array_length(part),
-'verdict',case
-when jsonb_array_length(rows)=0 and jsonb_array_length(part)=0
-then 'Every school day has both registers — mornings and afternoons.'
-when jsonb_array_length(rows)=0
-then 'Every day has a register, but '||jsonb_array_length(part)||' day(s) are missing one session: '
-||(select string_agg(x->>'label',', ') from jsonb_array_elements(part) x)||'.'
-else jsonb_array_length(rows)||' school day(s) have no register at all'
-||case when jsonb_array_length(part)>0
-then ', and '||jsonb_array_length(part)||' day(s) are missing one session' else '' end||'.'
-end);
+  if not public.is_staff(auth.uid()) then return jsonb_build_object('ok',false,'error','Staff/admin only.'); end if;
+  select coalesce(starts_on,current_date),coalesce(ends_on,current_date) into s,en
+    from public.academic_periods where public.sc_period_norm(term)=public.sc_period_norm(p_term)
+     and public.sc_period_norm(session)=public.sc_period_norm(p_session) limit 1;
+  if s is null then
+    return jsonb_build_object('ok',false,'error','Set the term dates in Academic periods first.'); end if;
+  en:=least(en,current_date);
+  select count(*) into learners from public.students st
+   where public.sc_normalize_name(st.class)=public.sc_normalize_name(p_class)
+     and coalesce(st.status,'active') not in ('left','inactive');
+  /* which sessions exist on each day — 'am', 'pm', or 'day' (a whole-day mark) */
+  select coalesce(jsonb_object_agg(t.k,t.v),'{}'::jsonb) into cov from (
+    select to_char(a.date,'YYYY-MM-DD') k,
+           jsonb_object_agg(lower(coalesce(nullif(btrim(a.slot),''),'day')),true) v
+      from public.attendance a
+     where public.sc_normalize_name(a.class)=public.sc_normalize_name(p_class) and a.date between s and en
+     group by 1) t;
+  for d in select generate_series(s,en,interval '1 day')::date loop
+    if extract(dow from d) in (0,6) then continue; end if;
+    k:=to_char(d,'YYYY-MM-DD'); has:=coalesce(cov->k,'{}'::jsonb);
+    if has ? 'day' then continue; end if;                       -- one whole-day mark covers the day
+    if (has ? 'am') and (has ? 'pm') then continue; end if;     -- both sessions taken
+    if not (has ? 'am') and not (has ? 'pm') then
+      rows:=rows||jsonb_build_object('day',k,'label',to_char(d,'Dy DD Mon'),'missing',jsonb_build_array('am','pm'));
+    else
+      part:=part||jsonb_build_object('day',k,'label',to_char(d,'Dy DD Mon'),
+        'missing',case when has ? 'am' then jsonb_build_array('pm') else jsonb_build_array('am') end);
+    end if;
+  end loop;
+  return jsonb_build_object('ok',true,'learners',learners,'days',rows,'count',jsonb_array_length(rows),
+    'partial',part,'partial_count',jsonb_array_length(part),
+    'verdict',case
+      when jsonb_array_length(rows)=0 and jsonb_array_length(part)=0
+        then 'Every school day has both registers — mornings and afternoons.'
+      when jsonb_array_length(rows)=0
+        then 'Every day has a register, but '||jsonb_array_length(part)||' day(s) are missing one session: '
+             ||(select string_agg(x->>'label',', ') from jsonb_array_elements(part) x)||'.'
+      else jsonb_array_length(rows)||' school day(s) have no register at all'
+           ||case when jsonb_array_length(part)>0
+                  then ', and '||jsonb_array_length(part)||' day(s) are missing one session' else '' end||'.'
+    end);
 end $$;
 revoke all on function sc_attendance_missing_days(text,text,text) from public, anon;
 grant execute on function public.sc_attendance_missing_days(text,text,text) to authenticated;
@@ -5546,32 +5539,32 @@ create or replace function public.sc_attendance_day_roster(p_class text, p_day d
 returns jsonb language plpgsql stable security definer set search_path=public as $$
 declare rows jsonb;
 begin
-if not public.is_staff(auth.uid()) then return jsonb_build_object('ok',false,'error','Staff/admin only.'); end if;
-if p_day is null then return jsonb_build_object('ok',false,'error','Choose a day.'); end if;
-select coalesce(jsonb_agg(x order by x->>'name'),'[]'::jsonb) into rows from (
-select jsonb_build_object('student_id',st.id,'name',st.full_name,
-'ref',coalesce(nullif(btrim(st.admission_no),''),'ADM-'||substr(st.id::text,1,8)),
-'status',a.status) x
-from public.students st
-left join public.attendance a on a.student_id=st.id and a.date=p_day
-where public.sc_normalize_name(st.class)=public.sc_normalize_name(p_class)
-and coalesce(st.status,'active') not in ('left','inactive')) t;
-return jsonb_build_object('ok',true,'day',p_day,'class',p_class,
-'learners',rows,'count',jsonb_array_length(rows));
+  if not public.is_staff(auth.uid()) then return jsonb_build_object('ok',false,'error','Staff/admin only.'); end if;
+  if p_day is null then return jsonb_build_object('ok',false,'error','Choose a day.'); end if;
+  select coalesce(jsonb_agg(x order by x->>'name'),'[]'::jsonb) into rows from (
+    select jsonb_build_object('student_id',st.id,'name',st.full_name,
+      'ref',coalesce(nullif(btrim(st.admission_no),''),'ADM-'||substr(st.id::text,1,8)),
+      'status',a.status) x
+      from public.students st
+      left join public.attendance a on a.student_id=st.id and a.date=p_day
+     where public.sc_normalize_name(st.class)=public.sc_normalize_name(p_class)
+       and coalesce(st.status,'active') not in ('left','inactive')) t;
+  return jsonb_build_object('ok',true,'day',p_day,'class',p_class,
+    'learners',rows,'count',jsonb_array_length(rows));
 end $$;
 revoke all on function public.sc_attendance_day_roster(text,date) from public, anon;
 grant execute on function public.sc_attendance_day_roster(text,date) to authenticated;
 create table if not exists public.cbt_attempt_clocks (
-id uuid primary key default gen_random_uuid(),
-exam_id uuid not null references public.cbt_exams(id) on delete cascade,
-student_ref text not null,
-started_at timestamptz not null default now(),
-deadline timestamptz not null,
-credits_ms bigint not null default 0,
-client_ref text,
-finished_at timestamptz,
-updated_at timestamptz not null default now(),
-unique (exam_id, student_ref)
+  id uuid primary key default gen_random_uuid(),
+  exam_id uuid not null references public.cbt_exams(id) on delete cascade,
+  student_ref text not null,
+  started_at timestamptz not null default now(),
+  deadline timestamptz not null,
+  credits_ms bigint not null default 0,
+  client_ref text,
+  finished_at timestamptz,
+  updated_at timestamptz not null default now(),
+  unique (exam_id, student_ref)
 );
 create index if not exists cbt_attempt_clocks_exam_idx on public.cbt_attempt_clocks(exam_id);
 alter table public.cbt_attempt_clocks enable row level security;
@@ -5712,24 +5705,6 @@ return jsonb_build_object('ok',true,'marked',n,'days',coalesce(array_length(p_da
 end $$;
 revoke all on function public.sc_attendance_mark_days(text,date[],text,uuid,jsonb,text) from public, anon;
 grant execute on function public.sc_attendance_mark_days(text,date[],text,uuid,jsonb,text) to authenticated;
-
-alter table if exists public.students
-add column if not exists class_name text generated always as (class) stored;
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values
-('branding',   'branding',   true, 10485760, array['image/png','image/jpeg','image/webp','image/svg+xml']),
-('signatures', 'signatures', true,  5242880, array['image/png','image/jpeg','image/webp'])
-on conflict (id) do nothing;
-do $$
-begin
-if to_regclass('storage.objects') is null then return; end if;
-execute 'drop policy if exists "sc branding public read" on storage.objects';
-execute 'create policy "sc branding public read" on storage.objects for select to public using (bucket_id in (''branding'',''signatures''))';
-execute 'drop policy if exists "sc branding staff write" on storage.objects';
-execute 'create policy "sc branding staff write" on storage.objects for insert to authenticated with check (bucket_id in (''branding'',''signatures''))';
-execute 'drop policy if exists "sc branding staff update" on storage.objects';
-execute 'create policy "sc branding staff update" on storage.objects for update to authenticated using (bucket_id in (''branding'',''signatures''))';
-end $$;
 
 select 'V12.87 ok' as status;
 select pg_notify('pgrst', 'reload schema');

@@ -1,6 +1,6 @@
 {
   "source": "database/complete-schema.sql",
-  "sourceBytes": 1003855,
+  "sourceBytes": 999694,
   "installOrder": [
     "01-structure.sql",
     "02-functions.sql",
@@ -9,18 +9,18 @@
   "parts": [
     {
       "file": "01-structure.sql",
-      "bytes": 336432,
-      "lines": 5035
+      "bytes": 330949,
+      "lines": 4938
     },
     {
       "file": "02-functions.sql",
-      "bytes": 314392,
-      "lines": 4823
+      "bytes": 319873,
+      "lines": 4920
     },
     {
       "file": "03-security.sql",
-      "bytes": 353031,
-      "lines": 5735
+      "bytes": 348872,
+      "lines": 5710
     }
   ]
 }
