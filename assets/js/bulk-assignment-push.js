@@ -1,0 +1,181 @@
+/* ============================================================================
+   bulk-assignment-push.js — ONE PUSH FOR EVERY CLASS AND EVERY SUBJECT (V12.94)
+   Item 8: assignments could only be pushed one class + one subject at a time.
+   Here the whole term goes in a single pass, with a report that names every
+   class, every subject, every learner written — and every heading that was
+   missing, so nothing is silently dropped.
+
+   Rules it obeys (the same as the single push):
+     • it never creates a column — a heading the admin did not design is REPORTED;
+     • a learner's cumulative assignment points are scaled to the column's own
+       maximum, so the report card never shows "17 out of 10";
+     • every written row is READ BACK before the word "pushed" is used;
+     • existing marks are replaced only after the operator confirms.
+   ========================================================================== */
+(function (root) {
+  'use strict';
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); };
+  var nkey = function (s) { return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
+
+  function deps() {
+    return { sb: root.sb || null, T: root.SCTerm || null, cols: root.SCCols || null, push: root.SCPush || null };
+  }
+
+  /* Group assignment scores by class + subject and total each learner. */
+  function collate(scores, ctx) {
+    var groups = {};
+    (scores || []).forEach(function (r) {
+      var cls = String(r.class || '').trim(), sub = String(r.subject || '').trim();
+      if (!cls || !sub) return;
+      if (ctx && ctx.term && String(r.term || '').trim() && nkey(r.term) !== nkey(ctx.term)) return;
+      if (ctx && ctx.session && String(r.session || '').trim() && nkey(r.session) !== nkey(ctx.session)) return;
+      var gk = nkey(cls) + '||' + nkey(sub);
+      var g = groups[gk] || (groups[gk] = { cls: cls, sub: sub, learners: {} });
+      var ref = String(r.student_id_ref || r.student_name || '').trim();
+      var L = g.learners[ref] || (g.learners[ref] = { sid: r.student_id || null, ref: ref, name: r.student_name || ref, got: 0, max: 0, n: 0 });
+      L.got += Number(r.score) || 0;
+      L.max += Number(r.max_score) || 0;
+      L.n += 1;
+    });
+    return Object.keys(groups).map(function (k) { return groups[k]; });
+  }
+
+  /* Find the Assignment heading for a group: exact class first, then school-wide. */
+  function destFor(cols, g, ctx) {
+    var pick = (cols || []).filter(function (c) {
+      if (!/assignment/i.test(String(c.name || ''))) return false;
+      if (root.SCCols ? !SCCols.periodOk(c, { term: ctx.term || c.term, session: ctx.session || c.session }) : false) return false;
+      return true;
+    });
+    if (!pick.length) return null;
+    var rank = root.SCCols ? function (c) { return SCCols.classRank(c, { class: g.cls }); } : function () { return 0; };
+    var srank = root.SCCols ? function (c) { return SCCols.subjectRank(c, { subject: g.sub }); } : function () { return 0; };
+    pick.sort(function (a, b) { return (rank(a) - rank(b)) || (srank(a) - srank(b)) || (Number(a.position || 0) - Number(b.position || 0)); });
+    return pick[0];
+  }
+
+  function plan(scores, columns, ctx) {
+    var groups = collate(scores, ctx);
+    groups.sort(function (a, b) { return (a.cls + a.sub).localeCompare(b.cls + b.sub); });
+    var ready = [], missing = [];
+    groups.forEach(function (g) {
+      var col = destFor(columns, g, ctx);
+      var learners = Object.keys(g.learners).map(function (k) { return g.learners[k]; })
+        .filter(function (L) { return L.max > 0; });
+      if (!learners.length) return;
+      if (!col) { missing.push({ cls: g.cls, sub: g.sub, learners: learners.length }); return; }
+      var max = Number(col.max_mark) || 10;
+      ready.push({
+        cls: g.cls, sub: g.sub, column: col,
+        rows: learners.map(function (L) {
+          return {
+            column_id: col.id, student_id: L.sid, student_id_ref: L.ref, student_name: L.name,
+            class: g.cls, subject: g.sub, term: col.term || ctx.term, session: col.session || ctx.session,
+            score: Math.round(((L.max ? L.got / L.max : 0) * max) * 10) / 10,
+            source: 'assignments'
+          };
+        })
+      });
+    });
+    return { ready: ready, missing: missing };
+  }
+
+  function summarise(p) {
+    var learners = p.ready.reduce(function (a, g) { return a + g.rows.length; }, 0);
+    var html = '<div class="notice" style="background:#f0f9ff;border-color:#bae6fd;color:#075985">' +
+      '<b>' + p.ready.length + '</b> class/subject group(s) · <b>' + learners + '</b> learner mark(s) ready to write.' +
+      (p.missing.length ? '<br><b style="color:#b45309">No Assignment column (these will NOT be pushed):</b> ' +
+        p.missing.map(function (m) { return esc(m.cls + ' · ' + m.sub) + ' (' + m.learners + ')'; }).join(' · ') : '') +
+      '</div>';
+    html += '<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Class</th><th>Subject</th><th>Column</th><th>Max</th><th>Learners</th></tr></thead><tbody>' +
+      p.ready.map(function (g) {
+        return '<tr><td>' + esc(g.cls) + '</td><td>' + esc(g.sub) + '</td><td>' + esc(g.column.name) +
+          ' <small>' + esc(g.column.class || '') + '</small></td><td>' + esc(g.column.max_mark) + '</td><td>' + g.rows.length + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    return html;
+  }
+
+  var API = {
+    collate: collate, destFor: destFor, plan: plan, summarise: summarise,
+
+    /* The whole flow: gather → plan → confirm → write → read back → report. */
+    async run(opts) {
+      opts = opts || {};
+      var d = deps();
+      if (!d.sb) { alert('Database not configured.'); return { ok: false, error: 'no database' }; }
+      var ctx = { term: '', session: '' };
+      try { var cur = d.T && d.T.resolve ? await d.T.resolve(d.sb) : {}; ctx.term = cur.term || ''; ctx.session = cur.session || ''; } catch (_) {}
+      if (!ctx.term || !ctx.session) { alert('No current term/session is set (Settings → Academic periods). A push without a period could never appear on a report card.'); return { ok: false, error: 'no period' }; }
+
+      var scoresR = await d.sb.from('assignment_scores').select('*').limit(20000);
+      if (scoresR.error) { alert('Could not read assignment scores: ' + scoresR.error.message); return { ok: false, error: scoresR.error.message }; }
+      var colsR = await d.sb.from('assessment_columns').select('*').limit(4000);
+      var p = plan(scoresR.data || [], (colsR && colsR.data) || [], ctx);
+      if (!p.ready.length && !p.missing.length) { alert('There are no assignment scores for this term yet.'); return { ok: false, error: 'nothing to push' }; }
+
+      if (opts.previewOnly) return { ok: true, plan: p, ctx: ctx };
+
+      var go = confirm('Push assignment totals for ' + p.ready.length + ' class/subject group(s)?\n\n' +
+        'Learners: ' + p.ready.reduce(function (a, g) { return a + g.rows.length; }, 0) +
+        (p.missing.length ? '\n\nSkipped (no Assignment column): ' + p.missing.map(function (m) { return m.cls + '/' + m.sub; }).join(', ') : '') +
+        '\n\nA mark already in that column for this term will be REPLACED.');
+      if (!go) return { ok: false, error: 'cancelled' };
+
+      var report = { ok: true, term: ctx.term, session: ctx.session, groups: [], saved: 0, failed: 0, missing: p.missing };
+      for (var i = 0; i < p.ready.length; i++) {
+        var g = p.ready[i], gs = 0, gf = 0, err = null;
+        try {
+          var r = await d.sb.rpc('sc_save_report_score', { p_rows: g.rows });
+          if (r && r.data && r.data.ok !== false) { gs = Number(r.data.saved || 0); gf = Number(r.data.blocked || 0); }
+          else throw new Error((r && r.data && (r.data.error || r.data.message)) || (r && r.error && r.error.message) || 'refused');
+        } catch (e) {
+          err = e && e.message || String(e);
+          for (var j = 0; j < g.rows.length; j++) {
+            var q = await d.sb.from('report_scores').upsert(g.rows[j], { onConflict: 'column_id,student_id_ref,student_name,class,subject,term,session' });
+            if (q.error) gf++; else gs++;
+          }
+        }
+        /* READ BACK — the promise of "pushed" must be provable */
+        var back = await d.sb.from('report_scores').select('student_id_ref,score').eq('column_id', g.column.id).eq('class', g.cls).eq('subject', g.sub).limit(1000);
+        var seen = {};
+        ((back && back.data) || []).forEach(function (x) { seen[String(x.student_id_ref || '')] = x.score; });
+        var verified = g.rows.filter(function (row) { return seen[String(row.student_id_ref || '')] != null; }).length;
+        report.groups.push({ cls: g.cls, sub: g.sub, column: g.column.name, max: g.column.max_mark, learners: g.rows.length, saved: gs, failed: gf, verified: verified, error: err });
+        report.saved += gs; report.failed += gf;
+      }
+      this.showReport(report);
+      return report;
+    },
+
+    showReport(rep) {
+      var html = '<div class="notice" style="background:' + (rep.failed ? '#fef2f2' : '#f0fdf4') + ';border-color:' + (rep.failed ? '#fca5a5' : '#86efac') + '">' +
+        '<b>Bulk assignment push — ' + esc(rep.term) + ' · ' + esc(rep.session) + '</b><br>' +
+        rep.saved + ' mark(s) written and read back · ' + rep.failed + ' failed · ' + rep.groups.length + ' class/subject group(s)</div>' +
+        '<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Class</th><th>Subject</th><th>Column</th><th>Learners</th><th>Written</th><th>Verified</th><th>Failed</th></tr></thead><tbody>' +
+        rep.groups.map(function (g) {
+          return '<tr><td>' + esc(g.cls) + '</td><td>' + esc(g.sub) + '</td><td>' + esc(g.column) + ' <small>/' + esc(g.max) + '</small></td><td>' + g.learners +
+            '</td><td>' + g.saved + '</td><td>' + (g.verified === g.learners ? '✅ ' + g.verified : '⚠️ ' + g.verified) + '</td><td>' + (g.failed || '—') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        (rep.missing.length ? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#92400e"><b>Not pushed — no Assignment column exists for:</b> ' +
+          rep.missing.map(function (m) { return esc(m.cls + ' · ' + m.sub); }).join(' · ') + '<br>Nothing was created for them. The admin designs the column in Report Cards; push again afterwards.</div>' : '') +
+        '<p style="font-size:.85rem;color:#475569">Open the subject broadsheet to see these figures in place.</p>';
+      if (root.openModal) root.openModal('📊 Bulk assignment push — report', html,
+        '<a class="btn btn-outline" href="report-cards.html">Open Report Cards</a><button class="btn btn-primary" onclick="closeModal()">Done</button>');
+      else alert('Bulk assignment push: ' + rep.saved + ' written, ' + rep.failed + ' failed.');
+    },
+
+    async open() {
+      var pre = await this.run({ previewOnly: true });
+      if (!pre.ok) return;
+      var self = this;
+      root._scBulkAssignGo = async function () { if (root.closeModal) closeModal(); await self.run({}); };
+      if (root.openModal) {
+        root.openModal('🚀 Bulk push assignments — all classes, all subjects', summarise(pre.plan),
+          '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
+          '<button class="btn btn-primary" onclick="_scBulkAssignGo()">🚀 Push all now</button>');
+      }
+    }
+  };
+  root.SCBulkAssign = API;
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -101,10 +101,29 @@ const ReportEngine = {
     const clsEq=(a,b)=>T?T.classEq(a,b):String(a==null?'':a).trim().toLowerCase()===String(b==null?'':b).trim().toLowerCase();
     const perOK=(r)=>!T?true:T.periodEq(r,{term:ctx.term,session:ctx.session});
     try{
-      let cq=db.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,source,cbt_assessment_type').order('position').limit(1000);
-      if(ctx.class)cq=cq.eq('class',ctx.class);
+      /* V12.94 (round 57) — THE ENGINE ASKED FOR ONE CLASS'S COLUMNS TOO.
+         `.eq('class', ctx.class)` is byte equality, so every column the admin
+         designed school-wide (class '*') or on another class never reached the
+         renderer: the headings printed with nothing under them — "most columns
+         are blank" — however many marks had been pushed into them. The columns are
+         fetched whole, then owned by the same rule the server uses: this class,
+         then school-wide, then any class. */
+      const cq=db.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,source,cbt_assessment_type').order('position').limit(4000);
       const cr=await cq;
       let allCols=(cr.data||[]);
+      if(ctx.class && allCols.length){
+        const _head=x=>String(x||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
+        const _ncls=x=>String(x==null?'':x).toLowerCase().replace(/[^a-z0-9]+/g,'');
+        const _rank=c=>{const v=_ncls(c&&c.class);if(!v||v==='*'||v==='all classes'||v==='all')return 1;return v===_ncls(ctx.class)?0:2;};
+        const _keep=new Map();
+        allCols.forEach(c=>{
+          const k=_head(c.name)+'|'+_head(c.subject);
+          const cur=_keep.get(k);
+          if(!cur){_keep.set(k,c);return;}
+          if(_rank(c)<_rank(cur))_keep.set(k,c);
+        });
+        allCols=[..._keep.values()];
+      }
       if(cr.error) return {rows:[],configured:false,columns:[],error:cr.error};
       /* the class may also be spelled differently — widen the net before giving up */
       if(ctx.class && !allCols.length){
@@ -148,14 +167,30 @@ const ReportEngine = {
       const allowed=scoped.filter(r=>(!ctx.student||this._studentMatch(r,ctx.student))&&this.allowRowForScope(r,scope));
       const groups=new Map();
       allowed.forEach(r=>{
-        const key=[r.student_id||'',r.student_id_ref||'',String(r.student_name||'').toLowerCase(),r.subject||''].join('|');
+        /* V12.94 (round 57) — THE SAME MARK, SPELLED DIFFERENTLY, MADE A NEW ROW.
+           The key was the raw student id + the raw subject string. A school-wide
+           column collects marks labelled with whatever each push wrote —
+           "Biology", "BIOLOGY", "Biology " — so one learner became three rows on
+           the subject broadsheet, each holding a third of his marks and blank in
+           the rest. That is exactly the repeated-records pattern in the uploaded
+           PDFs. The key is the learner's identity (admission number, else a folded
+           name) plus a folded subject, so every spelling lands in ONE row. */
+        const _foldSub=x=>String(x==null?'':x).toLowerCase().replace(/[^a-z0-9]+/g,'');
+        const key=this.studentKey({admission_no:r.student_id_ref,student_name:r.student_name})+'|'+_foldSub(r.subject);
         if(!groups.has(key))groups.set(key,{student_id:r.student_id||'',student_id_ref:r.student_id_ref||'',student_name:r.student_name||'',class:r.class||ctx.class||'',subject:r.subject||'Subject',term:r.term||ctx.term||'',session:r.session||ctx.session||'',scores:new Map()});
         groups.get(key).scores.set(String(r.column_id),this.n(r.score));
       });
       const token=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'_');
       const assembled=[...groups.values()].map(g=>{
         // Prefer the modern global template; otherwise use this subject's legacy columns.
-        const globals=cols.filter(c=>c.subject==='*' && (!c.class||c.class===g.class));
+        /* V12.94 (round 57) — the school-wide columns were filtered by
+           `c.class===g.class`, which is FALSE for a column whose class is '*'.
+           So the admin's Attendance/Assignment columns produced no cells at all
+           and the headings printed empty on every subject sheet. Ownership is now
+           the shared rule: this class, then school-wide, then any. */
+        const _cn=x=>String(x==null?'':x).toLowerCase().replace(/[^a-z0-9]+/g,'');
+        const _crank=c=>{const v=_cn(c.class);return (!v||v==='*'||v==='all classes'||v==='all')?1:(v===_cn(g.class)?0:2);};
+        const globals=cols.filter(c=>String(c.subject||'').trim()==='*' && _crank(c)<2);
         const specific=cols.filter(c=>sameTxt(c.subject,g.subject));
         /* V12.94 — BOTH SETS, or the card lies.
            `globals.length ? globals : specific` meant that as soon as the school
@@ -428,7 +463,25 @@ const ReportEngine = {
   },
 
   subjects(rows){ return [...new Set(rows.map(r=>r.subject).filter(Boolean))].sort(); },
-  studentsFromRows(rows){ return [...new Set(rows.map(r=>r.student_name).filter(Boolean))].sort(); },
+  /* V12.94 (round 57) — students were de-duplicated by the RAW name string, so
+     "Chidi Okafor" / "CHIDI OKAFOR" / "Chidi  Okafor " were three learners with
+     partial marks each: the same child repeated down the class broadsheet. The key
+     is now the admission number, falling back to a case- and space-folded name,
+     and the display name is the first spelling seen. */
+  studentKey(r){
+    const ad=String(r&&(r.admission_no||r.student_id_ref)||'').trim().toLowerCase();
+    if(ad) return 'adm:'+ad.replace(/[^a-z0-9]+/g,'');
+    return 'name:'+String(r&&r.student_name||'').trim().toLowerCase().replace(/\s+/g,' ');
+  },
+  studentsFromRows(rows){
+    const seen=new Map();
+    (rows||[]).forEach(r=>{
+      const k=this.studentKey(r); if(!k) return;
+      const nm=String(r.student_name||'').trim(); if(!nm) return;
+      if(!seen.has(k)) seen.set(k,nm);
+    });
+    return [...seen.values()].sort();
+  },
 
   /* ======================================================================
      V12.64 — FAIR RANKING.  The browser mirror of database/v12.64.
@@ -1269,13 +1322,155 @@ const ReportEngine = {
     await this._preparePolicy(ctx, ctx.report_kind || 'terminal');
     const data=await this.loadContext(ctx); const rows=data.rows; if(!rows.length)return this.empty('No subject score records found.');
     const sc=data.school; const pct=r=>this.n(r.max)?this.n(r.total)/this.n(r.max)*100:0;
-    const sorted=rows.slice().sort((a,b)=>pct(b)-pct(a));
+    /* V12.94 (round 57) — A LEARNER PRINTED ONCE, WHATEVER THE MARK'S SPELLING.
+       `rows` is one row per (learner × subject-as-the-push-spelled-it). A column
+       the admin designed for every subject ('*') collects marks labelled
+       "Mathematics", "MATHEMATICS", "Maths " — so the same child appeared once per
+       spelling, most of the copies blank: the repeated records on the uploaded
+       subject broadsheet. They are folded into ONE row per learner here, keeping
+       the first non-empty value of every assessment cell. */
+    const identOf=r=>{const a=String(r.admission_no||r.student_id_ref||'').trim().toLowerCase();
+      return a||String(r.student_name||'').trim().toLowerCase().replace(/\s+/g,' ');};
+    const _folded=new Map();
+    rows.forEach(r=>{
+      const k=identOf(r); const cur=_folded.get(k);
+      if(!cur){_folded.set(k,Object.assign({},r));return;}
+      ['project','ca1','ca2','cbt','paper'].forEach(f=>{
+        const had=cur[f]!=null&&Number(cur[f])!==0;
+        if(!had&&r[f]!=null&&Number(r[f])!==0)cur[f]=r[f];
+      });
+      if(!cur._assessmentCells&&r._assessmentCells)cur._assessmentCells=r._assessmentCells;
+      if((!cur.student_name||!String(cur.student_name).trim())&&r.student_name)cur.student_name=r.student_name;
+    });
+    _folded.forEach(r=>{
+      const parts=['project','ca1','ca2','cbt','paper'].map(f=>Number(r[f])||0);
+      const any=parts.some(v=>v!==0);
+      if(any) r.total=parts.reduce((a,v)=>a+v,0);
+    });
+    const sorted=[..._folded.values()].sort((a,b)=>pct(b)-pct(a));
     const avg=sorted.length?sorted.reduce((a,b)=>a+pct(b),0)/sorted.length:0;
     const highest=sorted.length?pct(sorted[0]):0,lowest=sorted.length?pct(sorted[sorted.length-1]):0,passRate=sorted.length?sorted.filter(r=>pct(r)>=50).length/sorted.length*100:0;
     let teacher=''; try{const tr=await this.sb.from('subjects').select('teacher').eq('name',ctx.subject||rows[0].subject).maybeSingle();teacher=(tr.data&&tr.data.teacher)||'';}catch(_){}
     const layout=this.assessmentLayout(sorted),legacy=layout.length?layout:[{name:'CA1',max_mark:10,key:'ca1',legacy:'ca1'},{name:'CA2',max_mark:10,key:'ca2',legacy:'ca2'},{name:'CA3 / CBT',max_mark:10,key:'cbt',legacy:'cbt'},{name:'Project',max_mark:10,key:'project',legacy:'project'},{name:'Exam',max_mark:60,key:'paper',legacy:'paper'}],head=legacy.map(c=>'<th>'+this.esc(c.name)+' ('+this.fmt(c.max_mark)+')</th>').join('');
     const body=sorted.map((r,i)=>`<tr${i===0?' class="top"':''}><td>${i+1}</td><td class="left">${this.esc(r.student_name)}</td><td>${this.esc(r.admission_no)}</td>${legacy.map(c=>'<td>'+(layout.length?this.dynamicScoreCell(r,c):this.scoreCell(r,c.legacy))+'</td>').join('')}<td><b>${this.fmt(r.total)} / ${this.fmt(r.max)}</b></td><td class="grade ${this.grade(pct(r))}">${this.grade(pct(r))}</td><td>${i+1}</td><td>${this.remark(pct(r))}</td></tr>`).join('');
     return `<div class="sheet subject-sheet"><h1>${this.esc(sc.name)} — SUBJECT BROADSHEET</h1><p class="meta">SUBJECT: ${this.esc(ctx.subject||rows[0].subject)} · CLASS: ${this.esc(ctx.class||rows[0].class||'')} · ${this.esc(ctx.term||rows[0].term||'TERM')}, ${this.esc(ctx.session||rows[0].session||'SESSION')} · Subject Teacher: ${this.esc(teacher||'—')} · ${sorted.length} students</p><table><thead><tr><th>S/N</th><th class="left">FULL NAME</th><th>ADM NO.</th>${head}<th>TOTAL / ACTIVE MAX</th><th>GRADE</th><th>POS</th><th>REMARK</th></tr></thead><tbody>${body}</tbody></table><div class="stat"><div><b>${this.fmt(avg,1)}%</b>Subject Average</div><div><b>${this.fmt(highest,1)}</b>Highest Score</div><div><b>${this.fmt(lowest,1)}</b>Lowest Score</div><div><b>${this.fmt(passRate,1)}%</b>Pass Rate (≥50)</div></div><div class="grading-scale"><b>Grading scale:</b> A (80–100) Excellent · B (70–79) Very Good · C (60–69) Good · D (50–59) Credit · E (40–49) Pass · F (0–39) Fail</div><div class="sig"><div><div class="sig-script">${this.signatureInk('teacher')}</div><div class="sig-line">Subject Teacher's Signature</div></div><div>${this.sealSvg('subjectSeal','EXAMINATIONS OFFICE')}<div class="sig-line">Head of Department's Signature &amp; Stamp</div></div></div><p class="note">Official per-subject scoresheet. Automatic totals, grades, positions and subject statistics. Licensed Platform · HMG Technologies.</p></div>`;
+  },
+
+  /* ==================================================================
+     V12.94 (round 58, item 6) — AFTER THE LIVE LOG, A REPORT YOU CAN AUDIT.
+     The push used to end in a one-line toast or a small card. The school asked
+     for a page: what was pushed, for which exam, which class, which subject, into
+     which column, how many learners, and a way to LOOK at the resulting sheet
+     before believing any of it. This is that page.
+     ================================================================== */
+  bulkReportCsv(out, ids){
+    const rows=[['Exam','Class','Subject','Purpose','Written','Verified','Note']];
+    const exams=(this._bulkCBT&&this._bulkCBT.exams)||[];
+    (out&&out.exams||[]).forEach(x=>{
+      const e=exams.find(y=>String(y.code)===String(x.exam))||{};
+      rows.push([e.code||x.exam||'',e.class||'',e.subject||'',e.assessment_type||'',x.saved??'',x.verified??'',(x.error||x.message||'')]);
+    });
+    return rows.map(r=>r.map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(',')).join('\n');
+  },
+  showBulkCBTReport(out, ids, failed, proof){
+    out=out||{}; failed=failed||[]; proof=proof||{};
+    const exams=(this._bulkCBT&&this._bulkCBT.exams)||[];
+    const picked=(ids||[]).map(id=>exams.find(e=>String(e.id)===String(id))).filter(Boolean);
+    window.__scLastBulkReport={out:out,ids:(ids||[]).slice(),failed:failed.slice(),proof:proof};
+    /* V12.94 (round 59) — the report outlives the modal: it can be reopened from
+       the CBT page or by visiting cbt.html#last-push-report, so "what did that push
+       actually do?" is a question with an answer hours later. */
+    try{
+      const examsNow=(this._bulkCBT&&this._bulkCBT.exams)||[];
+      const pickedNow=(ids||[]).map(id=>examsNow.find(e=>String(e.id)===String(id))||{id:id}).map(e=>({
+        id:e.id,code:e.code,title:e.title,class:e.class,subject:e.subject,term:e.term,session:e.session,assessment_type:e.assessment_type
+      }));
+      sessionStorage.setItem('sc-last-push-report', JSON.stringify({at:new Date().toISOString(),out:out,ids:ids||[],failed:failed,proof:proof,picked:pickedNow}));
+    }catch(_){ }
+    const n=v=>Number(v||0);
+    const stat=(v,l,color)=>'<div class="stat-card"><div class="stat-value"'+(color?' style="color:'+color+'"':'')+'>'+v+'</div><div class="stat-label">'+this.esc(l)+'</div></div>';
+    this._previewCtx=[];
+    const perExam=(out.exams||[]).map((x,i)=>{
+      const e=picked.find(y=>String(y.code)===String(x.exam))||exams.find(y=>String(y.code)===String(x.exam))||{};
+      const good=x.ok===true;
+      this._previewCtx.push({class:e.class||'',subject:e.subject||'',term:e.term||'',session:e.session||''});
+      return '<tr><td class="left"><b>'+this.esc(x.exam||'')+'</b>'+(e.title?'<br><small>'+this.esc(e.title)+'</small>':'')+'</td>'
+        +'<td>'+this.esc(e.class||'—')+'</td><td>'+this.esc(e.subject||'—')+'</td>'
+        +'<td>'+this.esc(this.cbtPurposeLabel?this.cbtPurposeLabel(e.assessment_type):(e.assessment_type||''))+'</td>'
+        +'<td>'+(good?'✅ ':'⚠️ ')+this.esc(String(x.saved==null?'—':x.saved))+'</td>'
+        +'<td>'+this.esc(String(x.verified==null?'—':x.verified))+'</td>'
+        +'<td class="left" style="font-size:.8rem">'+this.esc(x.error||x.message||'')+'</td>'
+        +'<td><button type="button" class="btn btn-sm btn-outline" onclick="ReportEngine.previewSubjectSheetAt('+i+')">👁 Preview</button></td></tr>';
+    }).join('');
+    const missing=(proof.missing||[]);
+    const html=''
+      +'<div class="stats-grid">'
+        +stat(n(out.saved),'score rows written')
+        +stat(proof.confirmed!=null?n(proof.confirmed):n(out.verified),'read back from the card',(proof.confirmed!=null&&n(proof.confirmed)<n(out.saved))?'#b45309':'#166534')
+        +stat(n(out.exam_count||picked.length),'exams in this batch')
+        +stat(n(out.total_results),'raw results considered')
+        +stat(n(out.skipped_unverified),'unverified — skipped')
+        +stat(n(out.skipped_manual),'unmarked — skipped')
+        +stat(failed.length,'exam(s) that did NOT go through',failed.length?'#b91c1c':'#166534')
+      +'</div>'
+      +'<h3 style="margin:14px 0 6px">What was pushed</h3>'
+      +'<div class="table-wrap"><table><thead><tr><th>Exam</th><th>Class</th><th>Subject</th><th>Purpose</th><th>Written</th><th>Verified</th><th>Note</th><th></th></tr></thead><tbody>'
+      +(perExam||'<tr><td colspan="8">No exam reported a result. See the failures below.</td></tr>')
+      +'</tbody></table></div>'
+      +(missing.length?'<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#92400e"><b>Headings the report card does not have:</b> '+this.esc(missing.join(', '))+'<br>Nothing was created for them. Design the heading in Report Cards, then push again.</div>':'')
+      +(n(out.created_columns)?'<div class="notice" style="background:#fef2f2;border-color:#fca5a5;color:#991b1b"><b>'+n(out.created_columns)+' column(s) were created by the database.</b> That should no longer happen — please report this line.</div>':'')
+      +((window.__scSkippedPrep||[]).length?'<div class="notice"><b>Set aside as rehearsal (never on a card):</b> '+this.esc(window.__scSkippedPrep.join(', '))+'</div>':'')
+      +(failed.length?'<div class="notice" style="background:#fef2f2;border-color:#fca5a5;color:#991b1b"><b>'+failed.length+' exam(s) did not go through — their marks were NOT changed:</b><br>'+failed.map(f=>this.esc(f)).join('<br>')+'</div>':'')
+      +'<p style="font-size:.85rem;color:#475569">A mark is written once per learner and subject into the heading you designed. Pressing again re-writes the same rows; nothing is counted twice.</p>';
+    openModal('📊 CBT bulk push — full report',
+      html,
+      '<button class="btn btn-outline" onclick="ReportEngine.downloadBulkReport()">⬇ Download this report (CSV)</button>'
+      +((this._previewCtx.length)?'<button class="btn btn-outline" onclick="ReportEngine.previewSubjectSheetAt(0)">👁 Preview first scoresheet</button>':'')
+      +'<a class="btn btn-outline" href="report-cards.html">Open Report Cards</a>'
+      +'<button class="btn btn-primary" onclick="closeModal()">Done</button>');
+  },
+  /* Reopen the last push report — from the CBT page button or the URL hash. */
+  reopenLastPushReport(){
+    let saved=null;
+    try{ saved=JSON.parse(sessionStorage.getItem('sc-last-push-report')||'null'); }catch(_){}
+    if(!saved||!saved.out){ toast('No push has been made in this tab since it was opened. Push a batch and the report is kept here.'); return false; }
+    this._bulkCBT = this._bulkCBT || {exams:[]};
+    this._bulkCBT.exams = (saved.picked||[]).concat((this._bulkCBT.exams||[]).filter(e=>!(saved.picked||[]).some(p=>String(p.id)===String(e.id))));
+    this.showBulkCBTReport(saved.out, saved.ids||[], saved.failed||[], saved.proof||{});
+    return true;
+  },
+
+  downloadBulkReport(){
+    const r=window.__scLastBulkReport||{}; if(!r.out){toast('Nothing to download yet.','warning');return;}
+    const csv=this.bulkReportCsv(r.out, r.ids);
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+    a.download='cbt-bulk-push-'+new Date().toISOString().slice(0,10)+'.csv';
+    a.click();
+  },
+  previewSubjectSheetAt(i){
+    const ctx=(this._previewCtx||[])[Number(i)||0];
+    if(!ctx){toast('Nothing to preview for that row.','warning');return;}
+    return this.previewSubjectSheet(ctx);
+  },
+  /* The scoresheet itself, printed exactly as a teacher would print it. */
+  async previewSubjectSheet(ctx){
+    ctx=ctx||{};
+    try{
+      if(!ctx.class||!ctx.subject){toast('Choose a class and a subject to preview.','warning');return;}
+      const html=await this.renderSubject({class:ctx.class,subject:ctx.subject,term:ctx.term,session:ctx.session});
+      const w=window.open('','_blank');
+      if(!w){toast('Popup blocked — allow popups to preview the scoresheet.','warning');return;}
+      w.document.open();
+      w.document.write('<!DOCTYPE html><html><head><title>'+this.esc(ctx.subject+' — '+ctx.class)+'</title>'
+        +'<base href="'+document.baseURI.replace(/[^/]*$/,'')+'">'
+        +'<style>body{font-family:system-ui,sans-serif;padding:16px;background:#f1f5f9}'
+        +'.sheet{background:#fff;padding:18px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.12);max-width:1100px;margin:0 auto}'
+        +'table{width:100%;border-collapse:collapse;font-size:.8rem}th,td{border:1px solid #cbd5e1;padding:4px 6px;text-align:center}'
+        +'h1{font-size:1rem;margin:0 0 4px}.meta{font-size:.8rem;color:#475569}</style></head><body>'
+        +html+'</body></html>');
+      w.document.close(); w.focus();
+    }catch(e){toast('Preview failed: '+(e.message||e),'danger',9000);}
   },
 
   async _preparePolicy(ctx, kind){
@@ -1287,7 +1482,22 @@ const ReportEngine = {
   async renderClass(ctx){
     await this._preparePolicy(ctx, ctx.report_kind || 'terminal');
     const data=await this.loadContext(ctx); const rows=data.rows; if(!rows.length)return this.empty('No class score records found.');
-    const sc=data.school; const subjects=this.subjects(rows); const students=this.studentsFromRows(rows);const classTeacher=await this.loadClassTeacherIdentity(ctx.class||rows[0].class);
+    const sc=data.school;
+    /* V12.94 (round 57) — SUBJECTS THAT THE SCHOOL NEVER REGISTERED.
+       A class broadsheet listed headings taken from score rows alone, so a typo in
+       a push ("BIOLOGY ", "MULTI-SUBJECT", an exam label) became a subject column
+       with nothing but dashes under it. A subject is shown when it is registered
+       on the Subjects page OR when it actually carries marks for this class; the
+       rest are dropped and reported. */
+    const _reg=new Set();
+    try{ const rr=await this.sb.from('subjects').select('name').limit(2000);
+         (rr.data||[]).forEach(x=>_reg.add(String(x.name||'').trim().toLowerCase().replace(/\s+/g,' '))); }catch(_){}
+    const _nsub=x=>String(x||'').trim().toLowerCase().replace(/\s+/g,' ');
+    const _hasMarks=sub=>(rows||[]).some(r=>_nsub(r.subject)===_nsub(sub)&&['project','ca1','ca2','cbt','paper','total'].some(f=>Number(r[f])>0));
+    const _allSubjects=this.subjects(rows);
+    const subjects=_reg.size?_allSubjects.filter(sub=>_reg.has(_nsub(sub))||_hasMarks(sub)):_allSubjects;
+    this._droppedSubjects=_allSubjects.filter(sub=>!subjects.includes(sub));
+    const students=this.studentsFromRows(rows);const classTeacher=await this.loadClassTeacherIdentity(ctx.class||rows[0].class);
     /* V12.64 — one aggregation for the whole broadsheet, through the shared
        engine. The old version measured each learner against the sum of the
        subjects THEY submitted (`sr.reduce((a,b)=>a+this.n(b.max))`), so a
@@ -1297,7 +1507,8 @@ const ReportEngine = {
     const classCohort = this.rankCohort(rows,
       (data.assessmentColumns||[]).map(c=>String(c.subject||'').trim()).filter(x=>x&&x!=='*') || null);
     const aggregates = students.map(st=>{
-      const sr = rows.filter(r=>r.student_name===st);
+      const _k=this.studentKey({student_name:st});
+      const sr = rows.filter(r=>this.studentKey(r)===_k || String(r.student_name||'').trim()===st);
       const m = classCohort.byName[st] || {};
       return { st, sr,
                total: m.total != null ? m.total : sr.reduce((a,b)=>a+this.n(b.total),0),
@@ -1308,7 +1519,7 @@ const ReportEngine = {
     }).sort((a,b)=> (b.avg-a.avg) || String(a.st).localeCompare(String(b.st)));
     const classAvg=aggregates.filter(x=>x.total>0).reduce((a,b)=>a+b.avg,0)/(aggregates.filter(x=>x.total>0).length||1);
     const body=aggregates.map((x,i)=>`<tr${i===0?' class="top"':''}><td>${x.pos!=null?this.ordinal(x.pos):'—'}</td><td class="left"><b>${this.esc(x.st)}</b></td><td>${this.esc((x.sr[0]||{}).admission_no||'')}</td>${subjects.map(s=>{const r=x.sr.find(y=>y.subject===s);return '<td>'+(r?this.fmt(this.n(r.max)?this.n(r.total)/this.n(r.max)*100:r.total):'-')+'</td>';}).join('')}<td><b>${this.fmt(x.total)}</b></td><td>${this.fmt(x.avg,1)}</td><td>${x.pos!=null?this.ordinal(x.pos):'—'}</td><td>${this.grade(x.avg)}</td><td>${this.remark(x.avg)}</td></tr>`).join('');
-    return `<div class="sheet class-sheet"><h1>${this.esc(sc.name)} — CLASS BROADSHEET</h1><p class="meta">${this.esc(ctx.term||rows[0].term||'TERM')} · ${this.esc(ctx.session||rows[0].session||'SESSION')} · CLASS: ${this.esc(ctx.class||rows[0].class||'')} · ${students.length} students · Class Average: ${this.fmt(classAvg,1)}% · Max obtainable per subject: 100</p><table><thead><tr><th>S/N</th><th class="left">FULL NAME</th><th>ADM NO.</th>${subjects.map(s=>'<th class="rot"><span>'+this.esc(s)+'</span></th>').join('')}<th>TOTAL</th><th>AVG %</th><th>POS</th><th>GRADE</th><th>REMARK</th></tr></thead><tbody>${body}</tbody></table><div class="grading-scale"><b>Grading scale:</b> A (80–100) Excellent · B (70–79) Very Good · C (60–69) Good · D (50–59) Credit · E (40–49) Pass · F (0–39) Fail</div><div class="sig"><div><div class="sig-script">${this.teacherSignatureInk(classTeacher)}</div><div class="sig-line">${this.esc(classTeacher.name||'Class Teacher')}<br><small>Class Teacher's Signature</small></div></div><div>${this.sealSvg('classSeal','EXAMINATIONS OFFICE')}<div class="sig-line">Principal's Signature &amp; Stamp</div></div></div><p class="note">Official class broadsheet. One row per student, one column per subject, automatic totals, averages, positions and grades. Landscape A4. Licensed Platform · HMG Technologies.</p></div>`;
+    return `<div class="sheet class-sheet"><h1>${this.esc(sc.name)} — CLASS BROADSHEET</h1><p class="meta">${this.esc(ctx.term||rows[0].term||'TERM')} · ${this.esc(ctx.session||rows[0].session||'SESSION')} · CLASS: ${this.esc(ctx.class||rows[0].class||'')} · ${students.length} students · Class Average: ${this.fmt(classAvg,1)}% · Max obtainable per subject: 100</p><table><thead><tr><th>S/N</th><th class="left">FULL NAME</th><th>ADM NO.</th>${subjects.map(s=>'<th class="rot"><span>'+this.esc(s)+'</span></th>').join('')}<th>TOTAL</th><th>AVG %</th><th>POS</th><th>GRADE</th><th>REMARK</th></tr></thead><tbody>${body}</tbody></table><div class="grading-scale"><b>Grading scale:</b> A (80–100) Excellent · B (70–79) Very Good · C (60–69) Good · D (50–59) Credit · E (40–49) Pass · F (0–39) Fail</div><div class="sig"><div><div class="sig-script">${this.teacherSignatureInk(classTeacher)}</div><div class="sig-line">${this.esc(classTeacher.name||'Class Teacher')}<br><small>Class Teacher's Signature</small></div></div><div>${this.sealSvg('classSeal','EXAMINATIONS OFFICE')}<div class="sig-line">Principal's Signature &amp; Stamp</div></div></div><p class="note">Official class broadsheet. One row per student, one column per subject, automatic totals, averages, positions and grades. Landscape A4. Licensed Platform · HMG Technologies.</p></div>${(this._droppedSubjects&&this._droppedSubjects.length)?'<p class="meta" style="margin-top:6px"><b>Not shown — not registered on the Subjects page and carrying no marks:</b> '+this.esc(this._droppedSubjects.join(', '))+'</p>':''}`;
   },
 
   empty(msg){ return `<div class="card"><h3>No output generated</h3><p>${this.esc(msg)}</p></div>`; },
@@ -1837,6 +2048,8 @@ const ReportEngine = {
       }catch(_){}
       try{
         const proof=await this.verifyCBTPush(ids,dest,out);
+        /* V12.94 (round 58, item 6) — the live log is followed by the REPORT PAGE. */
+        try{ this.showBulkCBTReport(out, ids, failed, proof); return; }catch(_){ }
         if(proof&&window.SCPush){
           SCPush.show({title:'✅ CBT scores → report card',written:proof.expected,verified:proof.confirmed,missing:proof.missing,rows:proof.rows,
             extra:'<div class="notice" style="margin:6px 0"><b>Batch committed:</b> '+Number(out.saved||0)+' score row(s) from '+Number(out.exam_count||ids.length)+' exam(s) · '
@@ -1898,8 +2111,9 @@ const ReportEngine = {
        preview only decides whether the tutor wants it. */
     const targetName=column||exam.report_column||'CBT / Online Exam';
     const doServerPush=async()=>{
-      const out=await this.pushOneCBTExam(exam,targetName,{createMissing:true,maxMark:Number(exam.max_score)||10,verifiedOnly:true,subjectFilter:exam.subject||null,attemptPolicy:'best'});
-      return {ok:true,written:Number(out.saved||out.written||0)||0,verified:Number(out.verified||out.saved||0)||0,server:out};
+      const out=await this.pushOneCBTExam(exam,targetName,{createMissing:false,maxMark:Number(exam.max_score)||10,verifiedOnly:true,subjectFilter:exam.subject||null,attemptPolicy:'best'});
+      setTimeout(()=>{try{this.showBulkCBTReport(out,[exam.id],[],null);}catch(_){}},350);
+       return {ok:true,written:Number(out.saved||out.written||0)||0,verified:Number(out.verified||out.saved||0)||0,server:out};
     };
     let plan=null, destCol=null;
     if(window.SCPush && SCPush.columnFor){
@@ -1929,7 +2143,9 @@ const ReportEngine = {
       }, plan);
       return {preview:true, willOverwrite:plan.overwrite.length, willWrite:plan.fresh.length};
     }
-    try{const out=await this.pushOneCBTExam(exam,targetName,{createMissing:true,maxMark:Number(exam.max_score)||10,verifiedOnly:true,subjectFilter:'',attemptPolicy:'best'});toast('✅ '+out.saved+' CBT score row(s) saved/updated in official report scores.','success',9000);}
+    try{const out=await this.pushOneCBTExam(exam,targetName,{createMissing:false,maxMark:Number(exam.max_score)||10,verifiedOnly:true,subjectFilter:'',attemptPolicy:'best'});
+      try{this.showBulkCBTReport(out,[exam.id],[],null);}catch(_){}
+      toast('✅ '+out.saved+' CBT score row(s) saved/updated in official report scores.','success',9000);}
     catch(e){toast('Push failed: '+e.message,'danger',10000);}
   },
   doCBTExport(){return this.executeBulkCBTPush();},
