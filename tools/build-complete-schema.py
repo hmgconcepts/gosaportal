@@ -1049,6 +1049,42 @@ def build(raw: str) -> tuple[str, dict]:
     if len(out) != _before:
         stats['indentation-stripped'] = _before - len(out)
 
+    # ---- 10a4. comments inside function bodies are dead weight (V12.94 round 61)
+    # A `--` line inside a `$$ ... $$` body is a comment: it cannot change what the
+    # function does, and the 1,000,000-byte box is the binding constraint. Only
+    # whole lines that START with `--` (or are a single-line /* ... */) are removed,
+    # and never while a single-quoted string is open.
+    def _strip_body_comments(text):
+        out, in_dollar, tag, in_str = [], False, '', False
+        dropped = 0
+        for line in text.split('\n'):
+            started_in_str = in_str
+            stripped = line.strip()
+            is_comment = (stripped.startswith('--')
+                          or (stripped.startswith('/*') and stripped.endswith('*/')))
+            if in_dollar and not started_in_str and is_comment:
+                dropped += len(line) + 1
+                continue
+            out.append(line)
+            i = 0
+            while i < len(stripped):
+                ch = stripped[i]
+                if ch == "'":
+                    if in_str and i + 1 < len(stripped) and stripped[i+1] == "'":
+                        i += 2; continue
+                    in_str = not in_str
+                i += 1
+            for m in re.finditer(r'\$([A-Za-z_][A-Za-z0-9_]*)?\$', stripped):
+                if in_dollar and m.group(0) == tag:
+                    in_dollar = False
+                elif not in_dollar:
+                    in_dollar, tag = True, m.group(0)
+        return '\n'.join(out), dropped
+    _before = len(out)
+    out, _dropped = _strip_body_comments(out)
+    if _dropped:
+        stats['body-comments-stripped'] = _before - len(out)
+
     # ---- 10b. comment-on statements fitted to one short line (V12.86) --------
     # The pack is pasted into a 1,000,000-byte box. These `comment on` values are
     # documentation for whoever opens the database; the full wording lives in the
