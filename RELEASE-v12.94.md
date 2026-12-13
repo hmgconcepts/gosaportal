@@ -588,6 +588,204 @@ mornings and afternoons —
 | The mark's column | the admin's column, class `"*"` |
 | A second Attendance column | **not created** |
 
+## Round 55 — the last place that could create a column
+
+`sc_cbt_bulk_push_exam_v2` still had the original auto-create: when no column
+matched the destination it INSERTED one (that is where headings like
+`CBT/Online Exam.7USMVG(10)` came from). Round 53 closed the `v3` path; this round
+closes `v2`, which the batch can also take.
+
+It now returns, instead of writing:
+
+> *No column named "<destination>" exists here; a push never creates one.*
+
+with `destination` and `exam_id`, so the operator knows which exam and which heading.
+
+Verified after the change: `t94` **12/0** (including "push to a heading the admin
+never created → no column created, destination named"), `t93` 9/0, `t92` 35/0,
+`t91` 12/0, `verify-complete-schema` ALL PASS.
+
+Schema **999,885 B** — under the 1,000,000-byte ceiling again; parts re-cut and
+verified byte for byte.
+
+## Round 56 — the pages asked the wrong question about columns
+
+Three pages read `assessment_columns` and every one of them asked the database for
+**one class's rows**:
+
+| Page | Query | What the school saw |
+|---|---|---|
+| Report-card score grid | `.eq('class', ctx.class)` | a school-wide column never appeared, so the tutor could not type into it and a pushed mark was invisible |
+| Score audit / generation | `.eq('class', c.class)` | same — and printed cards could omit the column entirely |
+| CBT column picker | `.eq('class', cls)` | the teacher could not even choose the column |
+
+The server already accepts those columns (rounds 54–55). The pages did not.
+
+**Fix — `assets/js/column-scope.js`**, one pure module used by all three pages.
+Rule, identical to the server's: this class → school-wide (`'*'` / empty) → any
+class; and for a subject grid, this subject's column → school-wide. It returns ONE
+row per heading, so a heading designed both school-wide and per class is never
+printed twice, and period matching is tolerant ("Third Term" = "third term"), so a
+mis-typed session no longer hides a whole sheet.
+
+The score row query also dropped `.eq('class', …)`: an EXACT string match meant a
+push that stored "SSS3" while the screen said "SSS 3" loaded zero rows. Rows are
+fetched by column and the class compared tolerantly in the browser.
+
+## Round 56 — bulk push for every class and every subject (item 8)
+
+`assets/js/bulk-assignment-push.js`, button **🚀🚀 Bulk push ALL classes & subjects**
+on the Assignments page. It collates every assignment score for the term into one
+cumulative figure per learner per class/subject, scales it to that column's own
+maximum, writes it, **reads every row back**, and prints a report:
+
+* class · subject · heading · learners · written · verified · failed, one row per group;
+* headings that do not exist are listed by name and **nothing is created for them**;
+* a replacement of an existing mark is confirmed before anything is written.
+
+Checked with synthetic data: two Mathematics assignments (8/10 and 5/10) for one
+learner scale to **13 / 20** on an Assignment column whose max is 20 — not 13/10 and
+not one assignment only.
+
+## Round 56 — the grading scale belongs to the school (item 10)
+
+Bands were hard-coded `A≥80 B≥70 C≥60 D≥50 E≥40 F`. The school now edits the bands
+(grade letter, threshold, remark), and chooses whether the scale prints on the report
+sheet. The scale is appended to **every** printed card by `_print()`, or omitted when
+the school turns it off. Defaults are unchanged for an install that never opens it.
+
+## Round 57 — the broadsheets (items 9 and 11)
+
+Four separate faults, all in `assets/js/report-engine.js`, all now proven by
+`tools/verification/t95-broadsheet-folding.mjs` (**13/0**) which runs the real
+engine against a fake database reproducing the uploaded PDFs.
+
+| Fault | Cause | Now |
+|---|---|---|
+| **The same learner repeated** | the row key was the raw student id + the raw subject string, so "Biology", "BIOLOGY" and "Biology " were three rows, each holding a third of the marks | one row per learner per subject, all spellings folded |
+| **Most columns blank** | the loader asked for `class = this class`; the admin's columns are school-wide, so they never reached the sheet | ownership = this class → school-wide → any class |
+| **Columns that no one can see** | `'*'` was normalised to a SPACE, not to empty, so a school-wide column ranked as "another class" and was dropped | `'*'` normalises to empty; school-wide columns are cells on every sheet |
+| **Subjects the school never registered** | subject columns were taken from score rows alone, so a typo or an exam label became a column of dashes | a subject is shown when it is registered on the Subjects page or carries marks; the rest are named in a footnote — never silently lost |
+
+Also fixed here: `studentsFromRows` de-duplicated raw name strings ("Chidi Okafor"
+and "CHIDI OKAFOR" were two learners); identity is now the admission number, or a
+case- and space-folded name.
+
+## Round 57 — what the page asks for, everywhere
+
+`assets/js/column-scope.js` is now also used by the report engine's own column
+loader, the score grid, the score audit and the CBT picker, so the four places that
+read `assessment_columns` can no longer disagree about who owns a column.
+
+## Round 57 — bulk assignments (item 8) and the grading scale (item 10)
+
+Shipped in round 56 and unchanged here: **🚀🚀 Bulk push ALL classes & subjects** on
+the Assignments page (one cumulative figure per learner per class/subject, scaled to
+the column's own maximum, every row read back, headings that do not exist NAMED and
+never created), and the school-editable grading scale with a print toggle.
+
+## Round 58 — the report page after the push (item 6) and the teacher's own push (item 7)
+
+The live log now ends in a **report page**, not a toast:
+
+* rows written, rows the **report card could read back**, raw results examined, and
+  every skip by reason (unverified, unmarked, rehearsal);
+* one row per exam — class, subject, purpose, written, verified, note;
+* a heading the admin never designed is **named** (`Headings the report card does
+  not have: …`) and nothing is created for it;
+* an exam that failed is named as failed, with the plain statement that its marks
+  were **not** changed;
+* `⬇ Download this report (CSV)` and `👁 Preview` per row, which prints the real
+  subject broadsheet exactly as a teacher would print it.
+
+The same page follows a **teacher's own** exam push, and that path now sends
+`createMissing:false` like every other write.
+
+Proven by `tools/verification/t96-cbt-push-report.mjs` (**19/0**), which runs the
+real engine and inspects the page it builds.
+
+`AUDIT-v12.94-instructions.md` lists all twelve instructions, what the build does
+for each, the gate that proves it, and the two gaps that remain.
+
+## Round 59 — the audit found a real arithmetic error in attendance
+
+The denominator of every attendance score was **the number of days a clerk opened
+the register**, not the number of days the school was open:
+
+```sql
+select count(distinct a.date) into days from public.attendance a where ...
+```
+
+Out of a 45-day term marked on 40 days, every learner was scored out of 40
+sessions. A child present 38 times printed **95%** instead of **84%** — and the
+worse the register was kept, the better attendance looked. The same fault existed
+in the page's own preview.
+
+**Now:** the denominator is the school's calendar — Monday–Friday between the term
+dates, less every declared closure — and never below the days actually recorded
+(so a Saturday marked late is not punished and nobody exceeds 100%).
+
+New, so a closure can be declared at all: `school_holidays` (day, reason, class —
+whole school or one class) and `sc_school_days(from, to, class)`. The Attendance
+page grows **🏖 School closures & holidays** (add/remove) and its preview now reads
+`5 school days in this range (3 marked, 2 with no register — they still count
+against attendance)`.
+
+`t97-school-days.mjs` (**13/0**) proves it end to end: 5 school days with only 3
+marked still scores out of 10 sessions, a declared closure lowers the denominator
+to 8, a class-only closure affects only that class, and an extra Saturday marked
+after the fact never shrinks it.
+
+Also fixed: the page had a **📅 Days attendance was NOT taken** button wired to
+`AT.openCoverage()` — a method that did not exist. It exists now.
+
+## Round 59 — the push report survives the modal
+
+The report is kept in the tab: **📊 Last push report** on the CBT page, or the
+address `cbt.html#last-push-report`, reopens exactly what that push did — hours
+later, after the operator has closed everything. `t96` is now **23/0** including
+this.
+
+## Round 59 — the schema is back under the 1,000,000-byte box
+
+`build-complete-schema.py` gained one more lossless pass: leading indentation
+inside function bodies is stripped (never on a line that begins inside a quoted
+string, so no value changes by a byte). **996,254 B**, with 2 KB of new features
+added on top — `verify-complete-schema` ALL PASS, parts byte-identical.
+
+## Round 60 — the per-day board and late arrivals (the last two gaps)
+
+**Per-day board.** `sc_attendance_board(class, from, to, [slot])` returns the whole
+term in one answer: school days across (weekends and declared closures are not
+columns), learners down, both sessions in every cell, and the arrival time beside
+it. The Attendance page grows **📅 Attendance board (learners × days)** with colour
+coded cells (P/L/A/E/·), per-learner Present · Late · Absent · Excused · %, CSV
+export and print.
+
+**Late arrivals carry the time.** `attendance.time_in` existed and nothing ever
+wrote it, so "late" could mean 08:05 or 10:40. The day register now asks for the
+time the moment **Late** is chosen, saves it with the mark, shows it again when the
+day is reopened, and a re-mark without a time keeps the one already recorded
+instead of erasing it.
+
+`t98-attendance-board.mjs` (**18/0**): 4 school days after a declared closure =
+8 chances; a half day (late morning, present afternoon) is visible as a half day;
+excused survives; both late times are stored; the morning-only view gives 4
+chances; a backwards range is refused in words.
+
+## Round 60 — a sweep for dead buttons
+
+`AT.openCoverage()` (round 59) was a button wired to a method that never existed.
+To find the rest, `tools/audit-handlers.mjs` walks **every** `onclick`/`onchange`/
+`oninput` handler in **every** page and checks that the object and method it names
+exist in the page or in `assets/js`.
+
+```
+HANDLERS: 1681 handler call(s) checked across 133 page(s), 0 unreachable
+```
+
+The sweep is now part of the release gates, so a dead button cannot ship again.
+
 ## Open
 * `t87` (push reaches the card) and `tmp-bulk-timeout` are slow in this sandbox
   (load average 8 on 2 shared cores); both are being re-measured.
