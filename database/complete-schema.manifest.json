@@ -1,24 +1,24 @@
 {
  "_meta": {
-  "built_bytes": 999211,
-  "built_from_bytes": 1605574,
+  "built_bytes": 998994,
+  "built_from_bytes": 1612770,
   "removed": {
    "banner-rule": 437,
    "banner-trimmed": 116,
    "blank-squeezed": 1,
-   "block-comment-bytes": 16532,
+   "block-comment-bytes": 17169,
    "body-comment-bytes": 1300,
    "comment-fitted": 277,
-   "comment-lines-dropped": 6869,
    "covered-grant": 34,
    "covered-revoke": 17,
-   "deindented": 33223,
+   "deindented": 31607,
    "duplicate-enable-rls": 28,
    "duplicate-grant": 12,
    "duplicate-install-marker": 28,
+   "indentation-stripped": 15006,
    "inline-prose-shortened": 154,
    "notify-moved-last": 1,
-   "outer-comment-bytes": 10440,
+   "outer-comment-bytes": 10516,
    "progress-select": 166,
    "redundant-add-column": 153,
    "redundant-drop-index": 15,
@@ -730,6 +730,9 @@
   "sc_assignment_totals": [
    "p_class text, p_subject text, p_term text default null, p_session text default null"
   ],
+  "sc_attendance_board": [
+   "p_class text, p_from date, p_to date, p_slot text default null"
+  ],
   "sc_attendance_day_roster": [
    "p_class text, p_day date"
   ],
@@ -1303,6 +1306,9 @@
   "sc_save_report_score": [
    "p_rows jsonb"
   ],
+  "sc_school_days": [
+   "p_from date, p_to date, p_class text default null"
+  ],
   "sc_school_tz": [
    ""
   ],
@@ -1509,6 +1515,7 @@
   "public.sc_fee_invoice_student",
   "public.sc_fee_invoice_term",
   "public.sc_fee_invoice_unique",
+  "public.school_holidays_day_idx",
   "public.school_products_school_idx",
   "public.school_products_school_idx_v7",
   "public.school_settings_school_idx",
@@ -1805,6 +1812,8 @@
   "public.sc_report_settings.sc_report_settings_write",
   "public.scheme_of_work.sow_scope_select",
   "public.scheme_of_work.sow_scope_write",
+  "public.school_holidays.school_holidays_read",
+  "public.school_holidays.school_holidays_write",
   "public.school_products.school_products_read",
   "public.school_products.school_products_write",
   "public.school_products.v7_products_read",
@@ -1979,6 +1988,7 @@
   "sc_report_position_hold": [],
   "sc_report_settings": [],
   "scheme_of_work": [],
+  "school_holidays": [],
   "school_products": [],
   "school_settings": [],
   "schools": [],

@@ -3041,7 +3041,7 @@ where ac.class=e.class and (ac.subject='*' or lower(trim(ac.subject))=lower(trim
 and lower(trim(ac.term))=lower(trim(e.term))
 and lower(trim(ac.session))=lower(trim(e.session)) and lower(trim(ac.name))=lower(trim(dest))
 order by (ac.subject='*') asc, ac.created_at asc limit 1;
-if col.id is null then
+if col.id is null then return jsonb_build_object('ok',false,'error','Missing destination column','message','No column named "'||dest||'" exists here; a push never creates one.','destination',dest,'exam_id',e.id); 
 if not coalesce(p_create_missing,false) then return jsonb_build_object('ok',false,'error','Missing destination column','message','No global report column "'||dest||'" exists for this class/term/session. Enable safe auto-create or create it in Report Cards.'); end if;
 insert into public.assessment_columns(class,subject,term,session,name,max_mark,weight,position,source,cbt_assessment_type,created_by)
 values(e.class,case when coalesce(trim(e.subject),'')='' then '*' else trim(e.subject) end,e.term,e.session,dest,coalesce(nullif(p_max_mark,0),nullif(e.max_score,0),10),1,
@@ -3107,46 +3107,47 @@ from base b where (jsonb_typeof(b.subject_scores)<>'object' or b.subject_scores=
 union all
 /* V12.94 (items 5, 6) — LAST RESORT FOR A MULTI-SUBJECT CBT: every section named
 in the question bank receives the exam's own percentage. Cruder than the answer
-   the school can correct beats a subject with a silent blank. */
-    select b.result_id,b.student_id,b.student_ref,b.student_name,b.class_name,
-           nullif(btrim(coalesce(public.sc_cbt_json_value(x,array['section','subjectsection','subject','examsubject'])#>>'{}','')),'') subject,
-           b.pct,b.created_at
-    from base b
-    cross join lateral jsonb_array_elements(case when jsonb_typeof(coalesce(e.questions,'[]'::jsonb))='array' then e.questions else coalesce(e.csv_data,'[]'::jsonb) end) x
-    where (jsonb_typeof(b.subject_scores)<>'object' or b.subject_scores='{}'::jsonb)
-      and upper(b.exam_subject) like 'MULTI-SUBJECT%'
-      and nullif(btrim(coalesce(public.sc_cbt_json_value(x,array['section','subjectsection','subject','examsubject'])#>>'{}','')),'') is not null
-  ), filtered as (
-    select * from parts where nullif(trim(student_ref),'') is not null
-      and (coalesce(trim(p_subject_filter),'')='' or lower(subject)=lower(trim(p_subject_filter)))
-  ), ranked as (
-    select f.*,row_number() over(partition by f.student_ref,f.subject
-      order by case when p_attempt_policy='best' then f.pct end desc nulls last,
-               case when p_attempt_policy='latest' then f.created_at end desc nulls last,
-               f.created_at desc,f.result_id desc) rn from filtered f
-  ), chosen as (
-    select r.*,coalesce(nm.student_name,r.student_name) display_name
-    from ranked r
-    left join (
-      select distinct on (rs.student_id_ref,rs.class,rs.subject,rs.term,rs.session) rs.student_id_ref,rs.class,rs.subject,rs.term,rs.session,rs.student_name
-        from public.report_scores rs
-       where rs.column_id=col.id and rs.term=e.term and rs.session=e.session
-       order by rs.student_id_ref,rs.class,rs.subject,rs.term,rs.session,rs.updated_at desc
-    ) nm on nm.student_id_ref=r.student_ref and nm.class=r.class_name and nm.subject=r.subject
-        and nm.term=e.term and nm.session=e.session
-    where rn=1
-  )
-  insert into public.report_scores(column_id,student_id,student_id_ref,student_name,class,subject,term,session,score,source,updated_by,updated_at)
-  select col.id,c.student_id,c.student_ref,c.display_name,c.class_name,c.subject,e.term,e.session,
-    least(round((c.pct/100)*coalesce(col.max_mark,10),2),coalesce(nullif(col.max_mark,0),10)),'cbt:'||c.result_id::text,actor_profile,now() from chosen c
-  on conflict(column_id,student_id_ref,student_name,class,subject,term,session) do update set
-    student_id=coalesce(excluded.student_id,report_scores.student_id),score=excluded.score,
-    source=excluded.source,updated_by=excluded.updated_by,updated_at=now();
-  get diagnostics saved=row_count;
-  return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'destination',col.name,'column_id',col.id,
-    'created_column',inserted_column,'total_results',total_results,'saved',saved,'skipped_unverified',skipped_unverified,
-    'skipped_manual',skipped_manual,'skipped_unidentified',skipped_unidentified,'attempt_policy',p_attempt_policy,
-    'dedupe_key','student + subject + destination');
+breakdown, and only used when nothing better exists — but a subject with a mark
+the school can correct beats a subject with a silent blank. */
+select b.result_id,b.student_id,b.student_ref,b.student_name,b.class_name,
+nullif(btrim(coalesce(public.sc_cbt_json_value(x,array['section','subjectsection','subject','examsubject'])#>>'{}','')),'') subject,
+b.pct,b.created_at
+from base b
+cross join lateral jsonb_array_elements(case when jsonb_typeof(coalesce(e.questions,'[]'::jsonb))='array' then e.questions else coalesce(e.csv_data,'[]'::jsonb) end) x
+where (jsonb_typeof(b.subject_scores)<>'object' or b.subject_scores='{}'::jsonb)
+and upper(b.exam_subject) like 'MULTI-SUBJECT%'
+and nullif(btrim(coalesce(public.sc_cbt_json_value(x,array['section','subjectsection','subject','examsubject'])#>>'{}','')),'') is not null
+), filtered as (
+select * from parts where nullif(trim(student_ref),'') is not null
+and (coalesce(trim(p_subject_filter),'')='' or lower(subject)=lower(trim(p_subject_filter)))
+), ranked as (
+select f.*,row_number() over(partition by f.student_ref,f.subject
+order by case when p_attempt_policy='best' then f.pct end desc nulls last,
+case when p_attempt_policy='latest' then f.created_at end desc nulls last,
+f.created_at desc,f.result_id desc) rn from filtered f
+), chosen as (
+select r.*,coalesce(nm.student_name,r.student_name) display_name
+from ranked r
+left join (
+select distinct on (rs.student_id_ref,rs.class,rs.subject,rs.term,rs.session) rs.student_id_ref,rs.class,rs.subject,rs.term,rs.session,rs.student_name
+from public.report_scores rs
+where rs.column_id=col.id and rs.term=e.term and rs.session=e.session
+order by rs.student_id_ref,rs.class,rs.subject,rs.term,rs.session,rs.updated_at desc
+) nm on nm.student_id_ref=r.student_ref and nm.class=r.class_name and nm.subject=r.subject
+and nm.term=e.term and nm.session=e.session
+where rn=1
+)
+insert into public.report_scores(column_id,student_id,student_id_ref,student_name,class,subject,term,session,score,source,updated_by,updated_at)
+select col.id,c.student_id,c.student_ref,c.display_name,c.class_name,c.subject,e.term,e.session,
+least(round((c.pct/100)*coalesce(col.max_mark,10),2),coalesce(nullif(col.max_mark,0),10)),'cbt:'||c.result_id::text,actor_profile,now() from chosen c
+on conflict(column_id,student_id_ref,student_name,class,subject,term,session) do update set
+student_id=coalesce(excluded.student_id,report_scores.student_id),score=excluded.score,
+source=excluded.source,updated_by=excluded.updated_by,updated_at=now();
+get diagnostics saved=row_count;
+return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'destination',col.name,'column_id',col.id,
+'created_column',inserted_column,'total_results',total_results,'saved',saved,'skipped_unverified',skipped_unverified,
+'skipped_manual',skipped_manual,'skipped_unidentified',skipped_unidentified,'attempt_policy',p_attempt_policy,
+'dedupe_key','student + subject + destination');
 exception when others then return jsonb_build_object('ok',false,'error',sqlerrm,'sqlstate',sqlstate);
 end$$;
 revoke execute on function public.sc_cbt_bulk_push_exam_v2(uuid,text,boolean,numeric,boolean,text,text,boolean) from public,anon;
@@ -3160,79 +3161,79 @@ declare me uuid:=auth.uid();requested int:=0;found int:=0;bad int:=0;e record;j 
 saved int:=0;verified int:=0;created int:=0;healed int:=0;prep int:=0;tot int:=0;uv int:=0;uid_ int:=0;
 res jsonb:='[]'::jsonb;sheets jsonb:='[]'::jsonb;ccol text;ccodes text;sh record;
 begin
-  if me is null then return jsonb_build_object('ok',false,'error','Not authenticated');end if;
-  if coalesce(p_attempt_policy,'best') not in('best','latest')then
-    return jsonb_build_object('ok',false,'error','attempt_policy must be best or latest');end if;
-  select count(distinct x) into requested from unnest(coalesce(p_exam_ids,'{}'::uuid[])) x;
-  if requested=0 then return jsonb_build_object('ok',false,'error','Select at least one exam');end if;
-  select count(*) into found from public.cbt_exams x where x.id=any(p_exam_ids);
-  if found<>requested then
-    return jsonb_build_object('ok',false,'error','One or more selected exams no longer exist. Refresh the list.');end if;
-  if not (public.is_admin(me) or public.is_staff(me)) then
-    select count(*) into bad from public.cbt_exams x where x.id=any(p_exam_ids)
-      and not (x.teacher_id=me or public.teacher_can_manage_subject_class(me,x.subject,x.class));
-    if bad>0 then return jsonb_build_object('ok',false,'error','Not authorized to push one or more selected CBTs');end if;
-  end if;
-  if coalesce(p_require_midterm,false) and exists(select 1 from public.cbt_exams x where x.id=any(p_exam_ids)
-     and not public.sc_is_midterm_assessment(x.assessment_type)) then
-    return jsonb_build_object('ok',false,'error','purpose_filter_mismatch','message',
-      'Midterm-only push includes a non-midterm CBT. Refresh the preview; no scores were written.');
-  end if;
-  select min(lower(coalesce(nullif(trim(p_destination),''),nullif(trim(x.report_column),''),'CBT / Online Exam'))),
-         string_agg(distinct coalesce(x.code,'?'),', ' order by coalesce(x.code,'?'))
-    into ccol,ccodes from public.cbt_exams x where x.id=any(p_exam_ids)
-       and not public.sc_is_prep_assessment(x.assessment_type)
-   group by lower(trim(x.class)),lower(trim(x.term)),lower(trim(x.session)),
-     lower(coalesce(nullif(trim(p_destination),''),nullif(trim(x.report_column),''),'CBT / Online Exam')),
-     lower(trim(coalesce(x.subject,''))) having count(distinct x.id)>1 limit 1;
-  if ccodes is not null then
-    return jsonb_build_object('ok',false,'error','destination_conflict','message',
-      'These CBTs are all different exams for the same class, term, subject and report column ('||ccol||'): '||ccodes
-      ||'. One report column is a single cell, so pushing them together would keep only ONE of the marks and discard the rest. '
-      ||'Give each exam its own Report column in the CBT editor, or push them one at a time to different columns.');
-  end if;
-  perform set_config('sc.defer_publish','on',true);
+if me is null then return jsonb_build_object('ok',false,'error','Not authenticated');end if;
+if coalesce(p_attempt_policy,'best') not in('best','latest')then
+return jsonb_build_object('ok',false,'error','attempt_policy must be best or latest');end if;
+select count(distinct x) into requested from unnest(coalesce(p_exam_ids,'{}'::uuid[])) x;
+if requested=0 then return jsonb_build_object('ok',false,'error','Select at least one exam');end if;
+select count(*) into found from public.cbt_exams x where x.id=any(p_exam_ids);
+if found<>requested then
+return jsonb_build_object('ok',false,'error','One or more selected exams no longer exist. Refresh the list.');end if;
+if not (public.is_admin(me) or public.is_staff(me)) then
+select count(*) into bad from public.cbt_exams x where x.id=any(p_exam_ids)
+and not (x.teacher_id=me or public.teacher_can_manage_subject_class(me,x.subject,x.class));
+if bad>0 then return jsonb_build_object('ok',false,'error','Not authorized to push one or more selected CBTs');end if;
+end if;
+if coalesce(p_require_midterm,false) and exists(select 1 from public.cbt_exams x where x.id=any(p_exam_ids)
+and not public.sc_is_midterm_assessment(x.assessment_type)) then
+return jsonb_build_object('ok',false,'error','purpose_filter_mismatch','message',
+'Midterm-only push includes a non-midterm CBT. Refresh the preview; no scores were written.');
+end if;
+select min(lower(coalesce(nullif(trim(p_destination),''),nullif(trim(x.report_column),''),'CBT / Online Exam'))),
+string_agg(distinct coalesce(x.code,'?'),', ' order by coalesce(x.code,'?'))
+into ccol,ccodes from public.cbt_exams x where x.id=any(p_exam_ids)
+and not public.sc_is_prep_assessment(x.assessment_type)
+group by lower(trim(x.class)),lower(trim(x.term)),lower(trim(x.session)),
+lower(coalesce(nullif(trim(p_destination),''),nullif(trim(x.report_column),''),'CBT / Online Exam')),
+lower(trim(coalesce(x.subject,''))) having count(distinct x.id)>1 limit 1;
+if ccodes is not null then
+return jsonb_build_object('ok',false,'error','destination_conflict','message',
+'These CBTs are all different exams for the same class, term, subject and report column ('||ccol||'): '||ccodes
+||'. One report column is a single cell, so pushing them together would keep only ONE of the marks and discard the rest. '
+||'Give each exam its own Report column in the CBT editor, or push them one at a time to different columns.');
+end if;
+perform set_config('sc.defer_publish','on',true);
 for e in select * from public.cbt_exams x where x.id=any(p_exam_ids) order by coalesce(x.code,'') loop
-    if public.sc_is_prep_assessment(e.assessment_type) then
-      prep:=prep+1; res:=res||jsonb_build_object('exam',e.code,'ok',false,'skipped','rehearsal'); continue;
-    end if;
-    if nullif(btrim(coalesce(p_subject_filter,'')),'') is not null
-       and public.sc_period_norm(e.subject)<>public.sc_period_norm(p_subject_filter) then
-      res:=res||jsonb_build_object('exam',e.code,'ok',false,'skipped','subject filter'); continue;
-    end if;
-    begin
-      j:=public.sc_cbt_push_columns_v3(e.id,p_destination,p_create_missing,p_max_mark,p_verified_only,p_attempt_policy);
-    exception when others then j:=jsonb_build_object('ok',false,'error',sqlerrm);
-    end;
-    if coalesce((j->>'ok')::boolean,false) then
-      saved:=saved+coalesce((j->>'saved')::int,0);
-      verified:=verified+coalesce((j->>'verified')::int,0);
-      created:=created+coalesce((j->>'created_columns')::int,0);
-      healed:=healed+coalesce((j->>'healed_columns')::int,0);
-      tot:=tot+coalesce((j->>'total_results')::int,0);
-      if j->'sheet' is not null then sheets:=sheets||(j->'sheet'); end if;
-    else
-      uv:=uv+coalesce((j->>'skipped_unverified')::int,0);
-      uid_:=uid_+coalesce((j->>'skipped_unidentified')::int,0);
-      tot:=tot+coalesce((j->>'total_results')::int,0);
-    end if;
-    res:=res||jsonb_build_object('exam',e.code,'ok',coalesce((j->>'ok')::boolean,false),
-      'saved',j->'saved','verified',j->'verified','message',j->'message','error',j->'error');
-  end loop;
-  perform set_config('sc.defer_publish','off',true);
-  for sh in select distinct x2.class,x2.term,x2.session from public.cbt_exams x2 where x2.id=any(p_exam_ids) loop
-    sheets:=sheets||public.sc_report_publish(sh.class,sh.term,sh.session,true);
-  end loop;
-  return jsonb_build_object('ok',saved>0,'exam_count',found,'total_results',tot,'saved',saved,'verified',verified,
-    'created_columns',created,'healed_columns',healed,'skipped_prep',prep,'skipped_unverified',uv,
-    'skipped_unidentified',uid_,'skipped_manual',0,'attempt_policy',p_attempt_policy,'sheets',sheets,'exams',res,
-    'merge_policy','one row per student and subject per destination; conflicts use the selected attempt policy',
-    'error',case when saved=0 then coalesce((select x->>'error' from jsonb_array_elements(res) x
-              where nullif(x->>'error','') is not null limit 1),'No mark could be written; nothing was changed.')
-                 else null end,
-    'message',case when saved=0 then 'No mark could be written; nothing was changed.'
-                    when verified<saved then 'Written, but the report card cannot see every row.'
-                    else 'Every written mark is visible to the report card, and each class sheet was republished.' end);
+if public.sc_is_prep_assessment(e.assessment_type) then
+prep:=prep+1; res:=res||jsonb_build_object('exam',e.code,'ok',false,'skipped','rehearsal'); continue;
+end if;
+if nullif(btrim(coalesce(p_subject_filter,'')),'') is not null
+and public.sc_period_norm(e.subject)<>public.sc_period_norm(p_subject_filter) then
+res:=res||jsonb_build_object('exam',e.code,'ok',false,'skipped','subject filter'); continue;
+end if;
+begin
+j:=public.sc_cbt_push_columns_v3(e.id,p_destination,p_create_missing,p_max_mark,p_verified_only,p_attempt_policy);
+exception when others then j:=jsonb_build_object('ok',false,'error',sqlerrm);
+end;
+if coalesce((j->>'ok')::boolean,false) then
+saved:=saved+coalesce((j->>'saved')::int,0);
+verified:=verified+coalesce((j->>'verified')::int,0);
+created:=created+coalesce((j->>'created_columns')::int,0);
+healed:=healed+coalesce((j->>'healed_columns')::int,0);
+tot:=tot+coalesce((j->>'total_results')::int,0);
+if j->'sheet' is not null then sheets:=sheets||(j->'sheet'); end if;
+else
+uv:=uv+coalesce((j->>'skipped_unverified')::int,0);
+uid_:=uid_+coalesce((j->>'skipped_unidentified')::int,0);
+tot:=tot+coalesce((j->>'total_results')::int,0);
+end if;
+res:=res||jsonb_build_object('exam',e.code,'ok',coalesce((j->>'ok')::boolean,false),
+'saved',j->'saved','verified',j->'verified','message',j->'message','error',j->'error');
+end loop;
+perform set_config('sc.defer_publish','off',true);
+for sh in select distinct x2.class,x2.term,x2.session from public.cbt_exams x2 where x2.id=any(p_exam_ids) loop
+sheets:=sheets||public.sc_report_publish(sh.class,sh.term,sh.session,true);
+end loop;
+return jsonb_build_object('ok',saved>0,'exam_count',found,'total_results',tot,'saved',saved,'verified',verified,
+'created_columns',created,'healed_columns',healed,'skipped_prep',prep,'skipped_unverified',uv,
+'skipped_unidentified',uid_,'skipped_manual',0,'attempt_policy',p_attempt_policy,'sheets',sheets,'exams',res,
+'merge_policy','one row per student and subject per destination; conflicts use the selected attempt policy',
+'error',case when saved=0 then coalesce((select x->>'error' from jsonb_array_elements(res) x
+where nullif(x->>'error','') is not null limit 1),'No mark could be written; nothing was changed.')
+else null end,
+'message',case when saved=0 then 'No mark could be written; nothing was changed.'
+when verified<saved then 'Written, but the report card cannot see every row.'
+else 'Every written mark is visible to the report card, and each class sheet was republished.' end);
 end$$;
 revoke execute on function public.sc_cbt_bulk_push_batch_v1(uuid[],text,boolean,numeric,boolean,text,text,boolean) from public,anon;
 grant execute on function public.sc_cbt_bulk_push_batch_v1(uuid[],text,boolean,numeric,boolean,text,text,boolean) to authenticated;
@@ -3241,28 +3242,28 @@ create or replace function public.cbt_force_replace_bank_v3(p_exam_id uuid,p_ban
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare e record; bank jsonb; old_bank jsonb; old_questions jsonb; old_hash text; old_qhash text; new_hash text; ver int;
 begin
-  if auth.uid() is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
-  bank:=public.cbt_coerce_to_jsonb_array(p_bank);
-  if jsonb_array_length(bank)=0 then return jsonb_build_object('ok',false,'error','Bank empty','message','Cannot publish an empty question bank.'); end if;
-  select * into e from public.cbt_exams where id=p_exam_id for update;
-  if not found then return jsonb_build_object('ok',false,'error','Exam not found'); end if;
-  ver:=coalesce(e.bank_version,1);
-  if p_expected_version is not null and p_expected_version<>ver then
-    return jsonb_build_object('ok',false,'error','concurrent_edit','message','The question bank changed since the editor loaded it (version '||ver||'). Reload, re-apply your changes, then publish.','current_version',ver);
-  end if;
-  old_bank:=public.cbt_coerce_to_jsonb_array(coalesce(e.csv_data,'[]'::jsonb));
-  old_questions:=public.cbt_coerce_to_jsonb_array(coalesce(e.questions,'[]'::jsonb));
-  if jsonb_array_length(old_bank)=0 and jsonb_array_length(old_questions)>0 then old_bank:=old_questions; end if;
-  old_hash:=md5(old_bank::text);old_qhash:=md5(old_questions::text);new_hash:=md5(bank::text);
-  if old_hash=new_hash and old_qhash=new_hash then
-    return jsonb_build_object('ok',true,'message','No changes; both database banks already match','exam_id',p_exam_id,'version',ver,'hash',new_hash,'count',jsonb_array_length(bank),'aliases_repaired',false);
-  end if;
-  update public.cbt_exams set csv_data=bank,questions=bank,bank_version=ver+1,bank_hash=new_hash,updated_at=now() where id=p_exam_id returning * into e;
-  begin insert into public.cbt_edit_log(exam_id,editor_id,old_count,new_count,old_hash,new_hash)
-    values(p_exam_id,coalesce(auth.uid(),'00000000-0000-0000-0000-000000000000'::uuid),jsonb_array_length(old_bank),jsonb_array_length(bank),old_hash,new_hash);
-  exception when others then null; end;
-  perform pg_notify('cbt-bank-updated',e.code);
-  return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'version',e.bank_version,'hash',new_hash,'count',jsonb_array_length(bank),'aliases_repaired',old_qhash<>old_hash);
+if auth.uid() is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
+bank:=public.cbt_coerce_to_jsonb_array(p_bank);
+if jsonb_array_length(bank)=0 then return jsonb_build_object('ok',false,'error','Bank empty','message','Cannot publish an empty question bank.'); end if;
+select * into e from public.cbt_exams where id=p_exam_id for update;
+if not found then return jsonb_build_object('ok',false,'error','Exam not found'); end if;
+ver:=coalesce(e.bank_version,1);
+if p_expected_version is not null and p_expected_version<>ver then
+return jsonb_build_object('ok',false,'error','concurrent_edit','message','The question bank changed since the editor loaded it (version '||ver||'). Reload, re-apply your changes, then publish.','current_version',ver);
+end if;
+old_bank:=public.cbt_coerce_to_jsonb_array(coalesce(e.csv_data,'[]'::jsonb));
+old_questions:=public.cbt_coerce_to_jsonb_array(coalesce(e.questions,'[]'::jsonb));
+if jsonb_array_length(old_bank)=0 and jsonb_array_length(old_questions)>0 then old_bank:=old_questions; end if;
+old_hash:=md5(old_bank::text);old_qhash:=md5(old_questions::text);new_hash:=md5(bank::text);
+if old_hash=new_hash and old_qhash=new_hash then
+return jsonb_build_object('ok',true,'message','No changes; both database banks already match','exam_id',p_exam_id,'version',ver,'hash',new_hash,'count',jsonb_array_length(bank),'aliases_repaired',false);
+end if;
+update public.cbt_exams set csv_data=bank,questions=bank,bank_version=ver+1,bank_hash=new_hash,updated_at=now() where id=p_exam_id returning * into e;
+begin insert into public.cbt_edit_log(exam_id,editor_id,old_count,new_count,old_hash,new_hash)
+values(p_exam_id,coalesce(auth.uid(),'00000000-0000-0000-0000-000000000000'::uuid),jsonb_array_length(old_bank),jsonb_array_length(bank),old_hash,new_hash);
+exception when others then null; end;
+perform pg_notify('cbt-bank-updated',e.code);
+return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'version',e.bank_version,'hash',new_hash,'count',jsonb_array_length(bank),'aliases_repaired',old_qhash<>old_hash);
 end$$;
 revoke execute on function public.cbt_force_replace_bank_v3(uuid,jsonb,int) from public;
 grant execute on function public.cbt_force_replace_bank_v3(uuid,jsonb,int) to authenticated;
@@ -3270,21 +3271,21 @@ create or replace function public.cbt_force_append_bank_v2(p_exam_id uuid,p_new_
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare e record; old_bank jsonb; old_questions jsonb; add_bank jsonb; new_bank jsonb; ver int; h text;
 begin
-  if auth.uid() is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
-  add_bank:=public.cbt_coerce_to_jsonb_array(p_new_questions);
-  if jsonb_array_length(add_bank)=0 then return jsonb_build_object('ok',false,'error','No new questions'); end if;
-  select * into e from public.cbt_exams where id=p_exam_id for update;
-  if not found then return jsonb_build_object('ok',false,'error','Exam not found'); end if;
-  old_bank:=public.cbt_coerce_to_jsonb_array(coalesce(e.csv_data,'[]'::jsonb));
-  old_questions:=public.cbt_coerce_to_jsonb_array(coalesce(e.questions,'[]'::jsonb));
-  if jsonb_array_length(old_bank)=0 and jsonb_array_length(old_questions)>0 then old_bank:=old_questions; end if;
-  new_bank:=old_bank||add_bank;ver:=coalesce(e.bank_version,1)+1;h:=md5(new_bank::text);
-  update public.cbt_exams set csv_data=new_bank,questions=new_bank,bank_version=ver,bank_hash=h,updated_at=now() where id=p_exam_id returning * into e;
-  begin insert into public.cbt_edit_log(exam_id,editor_id,old_count,new_count,old_hash,new_hash)
-    values(p_exam_id,coalesce(auth.uid(),'00000000-0000-0000-0000-000000000000'::uuid),jsonb_array_length(old_bank),jsonb_array_length(new_bank),md5(old_bank::text),h);
-  exception when others then null; end;
-  perform pg_notify('cbt-bank-updated',e.code);
-  return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'version',ver,'hash',h,'added',jsonb_array_length(add_bank),'total',jsonb_array_length(new_bank));
+if auth.uid() is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
+add_bank:=public.cbt_coerce_to_jsonb_array(p_new_questions);
+if jsonb_array_length(add_bank)=0 then return jsonb_build_object('ok',false,'error','No new questions'); end if;
+select * into e from public.cbt_exams where id=p_exam_id for update;
+if not found then return jsonb_build_object('ok',false,'error','Exam not found'); end if;
+old_bank:=public.cbt_coerce_to_jsonb_array(coalesce(e.csv_data,'[]'::jsonb));
+old_questions:=public.cbt_coerce_to_jsonb_array(coalesce(e.questions,'[]'::jsonb));
+if jsonb_array_length(old_bank)=0 and jsonb_array_length(old_questions)>0 then old_bank:=old_questions; end if;
+new_bank:=old_bank||add_bank;ver:=coalesce(e.bank_version,1)+1;h:=md5(new_bank::text);
+update public.cbt_exams set csv_data=new_bank,questions=new_bank,bank_version=ver,bank_hash=h,updated_at=now() where id=p_exam_id returning * into e;
+begin insert into public.cbt_edit_log(exam_id,editor_id,old_count,new_count,old_hash,new_hash)
+values(p_exam_id,coalesce(auth.uid(),'00000000-0000-0000-0000-000000000000'::uuid),jsonb_array_length(old_bank),jsonb_array_length(new_bank),md5(old_bank::text),h);
+exception when others then null; end;
+perform pg_notify('cbt-bank-updated',e.code);
+return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'version',ver,'hash',h,'added',jsonb_array_length(add_bank),'total',jsonb_array_length(new_bank));
 end$$;
 revoke execute on function public.cbt_force_append_bank_v2(uuid,jsonb) from public,anon;
 grant execute on function public.cbt_force_append_bank_v2(uuid,jsonb) to authenticated;
@@ -3292,15 +3293,15 @@ create or replace function public.cbt_verify_exam_bank(p_exam_id uuid,p_expected
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare e record; bank jsonb; question_alias jsonb; h text; qh text; n int; qn int; aliases_match boolean;
 begin
-  if auth.uid() is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
-  select * into e from public.cbt_exams where id=p_exam_id;
-  if not found then return jsonb_build_object('ok',false,'error','Exam not found'); end if;
-  bank:=public.cbt_coerce_to_jsonb_array(coalesce(e.csv_data,'[]'::jsonb));
-  question_alias:=public.cbt_coerce_to_jsonb_array(coalesce(e.questions,'[]'::jsonb));
-  n:=jsonb_array_length(bank);qn:=jsonb_array_length(question_alias);h:=md5(bank::text);qh:=md5(question_alias::text);aliases_match:=h=qh;
-  return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'count',n,'questions_count',qn,
-    'bank_version',coalesce(e.bank_version,1),'actual_hash',h,'questions_hash',qh,'stored_hash',coalesce(e.bank_hash,''),
-    'aliases_match',aliases_match,'verified',(p_expected_hash is null or h=p_expected_hash) and aliases_match,'updated_at',e.updated_at);
+if auth.uid() is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
+select * into e from public.cbt_exams where id=p_exam_id;
+if not found then return jsonb_build_object('ok',false,'error','Exam not found'); end if;
+bank:=public.cbt_coerce_to_jsonb_array(coalesce(e.csv_data,'[]'::jsonb));
+question_alias:=public.cbt_coerce_to_jsonb_array(coalesce(e.questions,'[]'::jsonb));
+n:=jsonb_array_length(bank);qn:=jsonb_array_length(question_alias);h:=md5(bank::text);qh:=md5(question_alias::text);aliases_match:=h=qh;
+return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'count',n,'questions_count',qn,
+'bank_version',coalesce(e.bank_version,1),'actual_hash',h,'questions_hash',qh,'stored_hash',coalesce(e.bank_hash,''),
+'aliases_match',aliases_match,'verified',(p_expected_hash is null or h=p_expected_hash) and aliases_match,'updated_at',e.updated_at);
 end$$;
 revoke execute on function public.cbt_verify_exam_bank(uuid,text) from public,anon;
 grant execute on function public.cbt_verify_exam_bank(uuid,text) to authenticated;
@@ -3309,49 +3310,49 @@ create or replace function public.sc_cbt_resolve_code(p_ref text)
 returns text language plpgsql stable security definer set search_path=public as $$
 declare v_txt text := coalesce(p_ref,''); v_norm text; v_code text; v_uuid uuid;
 begin
-  if btrim(v_txt) = '' then return ''; end if;
-  v_norm := regexp_replace(upper(v_txt),'[^A-Z0-9]','','g');
-  select ce.code into v_code from public.cbt_exams ce
-   where regexp_replace(upper(coalesce(ce.code,'')),'[^A-Z0-9]','','g') = v_norm
-   order by ce.updated_at desc nulls last, ce.created_at desc limit 1;
-  if coalesce(v_code,'') <> '' then return v_code; end if;
-  begin v_uuid := v_txt::uuid; exception when others then v_uuid := null; end;
-  if v_uuid is null then
-    if v_norm ~ '^[0-9A-F]{32}$' then
-      begin
-        v_uuid := (substr(v_norm,1,8)||'-'||substr(v_norm,9,4)||'-'||substr(v_norm,13,4)||'-'||
-                   substr(v_norm,17,4)||'-'||substr(v_norm,21,12))::uuid;
-      exception when others then v_uuid := null; end;
-    end if;
-  end if;
-  if v_uuid is not null then
-    select ce.code into v_code from public.cbt_exams ce where ce.id = v_uuid limit 1;
-    if coalesce(v_code,'') <> '' then return v_code; end if;
-  end if;
-  return '';
+if btrim(v_txt) = '' then return ''; end if;
+v_norm := regexp_replace(upper(v_txt),'[^A-Z0-9]','','g');
+select ce.code into v_code from public.cbt_exams ce
+where regexp_replace(upper(coalesce(ce.code,'')),'[^A-Z0-9]','','g') = v_norm
+order by ce.updated_at desc nulls last, ce.created_at desc limit 1;
+if coalesce(v_code,'') <> '' then return v_code; end if;
+begin v_uuid := v_txt::uuid; exception when others then v_uuid := null; end;
+if v_uuid is null then
+if v_norm ~ '^[0-9A-F]{32}$' then
+begin
+v_uuid := (substr(v_norm,1,8)||'-'||substr(v_norm,9,4)||'-'||substr(v_norm,13,4)||'-'||
+substr(v_norm,17,4)||'-'||substr(v_norm,21,12))::uuid;
+exception when others then v_uuid := null; end;
+end if;
+end if;
+if v_uuid is not null then
+select ce.code into v_code from public.cbt_exams ce where ce.id = v_uuid limit 1;
+if coalesce(v_code,'') <> '' then return v_code; end if;
+end if;
+return '';
 end $$;
 grant execute on function public.sc_cbt_resolve_code(text) to anon, authenticated, public;
 create or replace function public.sc_cbt_take_link(p_ref text)
 returns text language sql stable security definer set search_path=public as $$
-  select case when coalesce(public.sc_cbt_resolve_code(p_ref),'') = '' then ''
-              else './cbt-exam.html?code=' || public.sc_cbt_resolve_code(p_ref) end
+select case when coalesce(public.sc_cbt_resolve_code(p_ref),'') = '' then ''
+else './cbt-exam.html?code=' || public.sc_cbt_resolve_code(p_ref) end
 $$;
 grant execute on function public.sc_cbt_take_link(text) to anon, authenticated, public;
 create or replace function public.cbt_get_public_exam_v7(p_code text, p_admission_no text default '')
 returns jsonb language plpgsql security definer stable set search_path=public as $$
 declare v_code text; v_norm text;
 begin
-  v_norm := regexp_replace(upper(coalesce(p_code,'')),'[^A-Z0-9]','','g');
-  if v_norm = '' then
-    return jsonb_build_object('ok',false,'error','code_required','message','Enter an exam code.','engine_version','v5.6.2-class');
-  end if;
-  v_code := public.sc_cbt_resolve_code(p_code);
-  if coalesce(v_code,'') = '' then
-    return jsonb_build_object('ok',false,'error','exam_not_found',
-      'message','No exam matches that code. Ask the exam officer to confirm the code.',
-      'engine_version','v5.6.2-class','normalised_code',v_norm);
-  end if;
-  return public.cbt_get_public_exam_v6(v_code, p_admission_no);
+v_norm := regexp_replace(upper(coalesce(p_code,'')),'[^A-Z0-9]','','g');
+if v_norm = '' then
+return jsonb_build_object('ok',false,'error','code_required','message','Enter an exam code.','engine_version','v5.6.2-class');
+end if;
+v_code := public.sc_cbt_resolve_code(p_code);
+if coalesce(v_code,'') = '' then
+return jsonb_build_object('ok',false,'error','exam_not_found',
+'message','No exam matches that code. Ask the exam officer to confirm the code.',
+'engine_version','v5.6.2-class','normalised_code',v_norm);
+end if;
+return public.cbt_get_public_exam_v6(v_code, p_admission_no);
 end $$;
 grant execute on function public.cbt_get_public_exam_v7(text,text) to anon, authenticated;
 drop trigger if exists trg_cbt_assignment_mirror on public.cbt_exams;
@@ -3377,54 +3378,54 @@ create or replace function public.sc_set_student_locks_by_filter(
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare me uuid := auth.uid(); ids uuid[] := '{}'; r record; acct jsonb; n int := 0;
 begin
-  if not coalesce(public.is_admin(me),false) then
-    return jsonb_build_object('ok',false,'error','Only an administrator/bursar-tier account can lock or unlock students.');
-  end if;
-  if coalesce(p_kind,'portal') not in ('portal','report','both') then
-    return jsonb_build_object('ok',false,'error','Unknown lock kind: '||coalesce(p_kind,'(null)'));
-  end if;
-  if p_student_ids is not null and coalesce(array_length(p_student_ids,1),0) > 0 then
-    ids := p_student_ids;
-  else
-    for r in select st.id from public.students st
-              where coalesce(st.status,'active') in ('active','approved')
-                and (coalesce(btrim(p_class),'') = '' or lower(btrim(st.class)) = lower(btrim(p_class)))
-              order by st.class, st.full_name loop
-      if p_only_debtors then
-        acct := public.sc_fee_account(r.id, p_term, p_session);
-        if coalesce((acct->>'debtor')::boolean,false) then ids := ids || r.id; end if;
-      else
-        ids := ids || r.id;
-      end if;
-    end loop;
-  end if;
-  if coalesce(array_length(ids,1),0) = 0 then
-    return jsonb_build_object('ok',false,'error','No students matched that filter.');
-  end if;
-  if p_kind in ('portal','both') then
-    update public.students set portal_locked = p_locked,
-      portal_lock_message = case when p_locked then coalesce(nullif(btrim(p_message),''), portal_lock_message) else '' end,
-      locked_by = case when p_locked then me else locked_by end,
-      locked_at = case when p_locked then now() else locked_at end
-     where id = any(ids);
-    get diagnostics n = row_count;
-  end if;
-  if p_kind in ('report','both') then
-    update public.students set report_locked = p_locked,
-      report_lock_message = case when p_locked then coalesce(nullif(btrim(p_message),''), report_lock_message) else '' end,
-      locked_by = case when p_locked then me else locked_by end,
-      locked_at = case when p_locked then now() else locked_at end
-     where id = any(ids);
-    get diagnostics n = row_count;
-  end if;
-  begin
-    insert into public.activity_log(action,module,detail,actor_id,created_at)
-    values (case when p_locked then 'bulk-lock' else 'bulk-unlock' end,'students',
-            p_kind||':'||coalesce(array_length(ids,1),0)||' student(s)'||case when p_only_debtors then ' (debtors only)' else '' end,
-            me, now());
-  exception when undefined_table or undefined_column then null;
-  end;
-  return jsonb_build_object('ok',true,'updated',coalesce(array_length(ids,1),0),'kind',p_kind,'locked',p_locked);
+if not coalesce(public.is_admin(me),false) then
+return jsonb_build_object('ok',false,'error','Only an administrator/bursar-tier account can lock or unlock students.');
+end if;
+if coalesce(p_kind,'portal') not in ('portal','report','both') then
+return jsonb_build_object('ok',false,'error','Unknown lock kind: '||coalesce(p_kind,'(null)'));
+end if;
+if p_student_ids is not null and coalesce(array_length(p_student_ids,1),0) > 0 then
+ids := p_student_ids;
+else
+for r in select st.id from public.students st
+where coalesce(st.status,'active') in ('active','approved')
+and (coalesce(btrim(p_class),'') = '' or lower(btrim(st.class)) = lower(btrim(p_class)))
+order by st.class, st.full_name loop
+if p_only_debtors then
+acct := public.sc_fee_account(r.id, p_term, p_session);
+if coalesce((acct->>'debtor')::boolean,false) then ids := ids || r.id; end if;
+else
+ids := ids || r.id;
+end if;
+end loop;
+end if;
+if coalesce(array_length(ids,1),0) = 0 then
+return jsonb_build_object('ok',false,'error','No students matched that filter.');
+end if;
+if p_kind in ('portal','both') then
+update public.students set portal_locked = p_locked,
+portal_lock_message = case when p_locked then coalesce(nullif(btrim(p_message),''), portal_lock_message) else '' end,
+locked_by = case when p_locked then me else locked_by end,
+locked_at = case when p_locked then now() else locked_at end
+where id = any(ids);
+get diagnostics n = row_count;
+end if;
+if p_kind in ('report','both') then
+update public.students set report_locked = p_locked,
+report_lock_message = case when p_locked then coalesce(nullif(btrim(p_message),''), report_lock_message) else '' end,
+locked_by = case when p_locked then me else locked_by end,
+locked_at = case when p_locked then now() else locked_at end
+where id = any(ids);
+get diagnostics n = row_count;
+end if;
+begin
+insert into public.activity_log(action,module,detail,actor_id,created_at)
+values (case when p_locked then 'bulk-lock' else 'bulk-unlock' end,'students',
+p_kind||':'||coalesce(array_length(ids,1),0)||' student(s)'||case when p_only_debtors then ' (debtors only)' else '' end,
+me, now());
+exception when undefined_table or undefined_column then null;
+end;
+return jsonb_build_object('ok',true,'updated',coalesce(array_length(ids,1),0),'kind',p_kind,'locked',p_locked);
 end $$;
 revoke all on function public.sc_set_student_locks_by_filter(text,boolean,text,text,boolean,uuid[],text,text) from public, anon;
 grant execute on function public.sc_set_student_locks_by_filter(text,boolean,text,text,boolean,uuid[],text,text) to authenticated;
@@ -3433,45 +3434,49 @@ create or replace function public.sc_publish_all_midterm_reports(
   p_term text, p_session text, p_publish boolean default true, p_generate boolean default true)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare me uuid := auth.uid(); r record; classes jsonb := '[]'::jsonb; total_gen int := 0; total_pub int := 0;
-        gen jsonb; n int := 0; t_term text; t_session text; cur record;
+gen jsonb; n int := 0; t_term text; t_session text; cur record;
 begin
-  if me is null or not (public.is_admin(me) or public.is_staff(me)) then
-    return jsonb_build_object('ok',false,'error','Only staff can publish midterm reports.');
-  end if;
-  select term, session into cur from public.academic_periods where is_current = true limit 1;
-  t_term := coalesce(nullif(btrim(p_term),''), cur.term);
-  t_session := coalesce(nullif(btrim(p_session),''), cur.session);
-  if coalesce(t_term,'') = '' or coalesce(t_session,'') = '' then
-    return jsonb_build_object('ok',false,'error','A term and session are required.');
-  end if;
-  for r in select distinct btrim(st.class) as class_name from public.students st
-            where coalesce(st.status,'active') in ('active','approved') and coalesce(btrim(st.class),'') <> ''
-            order by 1 loop
-    n := n + 1;
-    if p_generate then
-      gen := public.generate_midterm_reports(r.class_name, t_term, t_session);
-      total_gen := total_gen + coalesce((gen->>'generated')::int,0);
-    end if;
-    update public.midterm_report_cards set published = p_publish, updated_at = now()
-     where regexp_replace(lower(btrim(coalesce(class,''))),'[^a-z0-9]','','g')
-           = regexp_replace(lower(btrim(r.class_name)),'[^a-z0-9]','','g')
-       and lower(btrim(coalesce(term,''))) = lower(btrim(t_term))
-       and lower(btrim(coalesce(session,''))) = lower(btrim(t_session));
-    get diagnostics total_pub = row_count;
-    classes := classes || jsonb_build_array(jsonb_build_object(
-      'class',r.class_name,'generated',coalesce((gen->>'generated')::int,0),
-      'with_scores',coalesce((gen->>'with_scores')::int,0),
-      'without_scores',coalesce((gen->>'without_scores')::int,0),
-      'published_rows', total_pub));
-    total_pub := 0;
-  end loop;
-  return jsonb_build_object('ok',true,'term',t_term,'session',t_session,'classes',n,
-    'generated',total_gen,'published',p_publish,'details',classes);
+if me is null or not (public.is_admin(me) or public.is_staff(me)) then
+return jsonb_build_object('ok',false,'error','Only staff can publish midterm reports.');
+end if;
+select term, session into cur from public.academic_periods where is_current = true limit 1;
+t_term := coalesce(nullif(btrim(p_term),''), cur.term);
+t_session := coalesce(nullif(btrim(p_session),''), cur.session);
+if coalesce(t_term,'') = '' or coalesce(t_session,'') = '' then
+return jsonb_build_object('ok',false,'error','A term and session are required.');
+end if;
+for r in select distinct btrim(st.class) as class_name from public.students st
+where coalesce(st.status,'active') in ('active','approved') and coalesce(btrim(st.class),'') <> ''
+order by 1 loop
+n := n + 1;
+if p_generate then
+gen := public.generate_midterm_reports(r.class_name, t_term, t_session);
+total_gen := total_gen + coalesce((gen->>'generated')::int,0);
+end if;
+update public.midterm_report_cards set published = p_publish, updated_at = now()
+where regexp_replace(lower(btrim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(btrim(r.class_name)),'[^a-z0-9]','','g')
+and lower(btrim(coalesce(term,''))) = lower(btrim(t_term))
+and lower(btrim(coalesce(session,''))) = lower(btrim(t_session));
+get diagnostics total_pub = row_count;
+classes := classes || jsonb_build_array(jsonb_build_object(
+'class',r.class_name,'generated',coalesce((gen->>'generated')::int,0),
+'with_scores',coalesce((gen->>'with_scores')::int,0),
+'without_scores',coalesce((gen->>'without_scores')::int,0),
+'published_rows', total_pub));
+total_pub := 0;
+end loop;
+return jsonb_build_object('ok',true,'term',t_term,'session',t_session,'classes',n,
+'generated',total_gen,'published',p_publish,'details',classes);
 end $$;
 revoke all on function public.sc_publish_all_midterm_reports(text,text,boolean,boolean) from public, anon;
 grant execute on function public.sc_publish_all_midterm_reports(text,text,boolean,boolean) to authenticated;
 
 /* NOTE: public.cbt_results is exposed through the cbt_results_with_exam view
+   (r.* + exam metadata). Adding a column silently changes the view's column
+list, so the view must be dropped and rebuilt around the ALTER — otherwise
+re-running the schema fails with 42P16 ("cannot change name of view
+column") and the admin is left half-migrated. Same guard the schema already
 uses for its V12.38 alter. */
 drop view if exists public.cbt_results_with_exam cascade;
 alter table public.cbt_results add column if not exists flagged_questions jsonb not null default '[]'::jsonb;
@@ -3733,186 +3738,186 @@ and coalesce(term,'') = t.term and coalesce(session,'') = t.session;
 tbill_row := public.sc_fee_bill_for(p_student, t.term, t.session);
 tbill := coalesce(nullif(tbill_row->>'bill','')::numeric, 0);
 /* Only if no structure exists for that term may the student's own receipt
-       snapshot stand in — and never once per receipt (the old multiplication). */
-    if tbill <= 0 then
-      select coalesce(max(nullif(fee_total,0)),0) into tbill from public.fee_payments
-       where student_id = p_student
-         and coalesce(term,'') = t.term and coalesce(session,'') = t.session;
-    end if;
-    if tbill > tpaid then
-      arrears := arrears + (tbill - tpaid);
-      arr_rows := arr_rows || jsonb_build_array(jsonb_build_object(
-        'term',t.term,'session',t.session,'bill',tbill,'paid',tpaid,'owing',tbill - tpaid));
-    end if;
-  end loop;
-  begin
-    opening := coalesce(st.opening_arrears,0);
-    if opening > 0 then
-      arrears := arrears + opening;
-      arr_rows := arr_rows || jsonb_build_array(jsonb_build_object(
-        'term','Before School Connect',
-        'session',coalesce(nullif(st.opening_arrears_note,''),'Opening balance'),
-        'bill',opening,'paid',0,'owing',opening,'opening',true));
-    end if;
-  exception when undefined_column then opening := 0;
-  end;
-  owing     := greatest(bill - paid, 0);
-  total_due := owing + arrears;
-  grand     := greatest(bill,0) + arrears;
-  paid_pct  := case when grand > 0 then round((grand - total_due) / grand * 100, 1) else 100 end;
-  status_txt := case
-                  when total_due <= 0.005 then 'paid'
-                  when paid <= 0.005      then 'debtor'
-                  else 'partial'
-                end;
-  if bill <= 0 and paid <= 0 and arrears <= 0 then status_txt := 'no-bill'; end if;
-  return jsonb_build_object(
-    'ok', true,
-    'student_id', st.id, 'student_name', st.full_name, 'admission_no', st.admission_no,
-    'class', st.class, 'arm', st.arm, 'department', st.department,
-    'term', coalesce(t_term,''), 'session', coalesce(t_session,''),
-    'bill', bill, 'aid', aid, 'paid', paid,
-    'balance', owing, 'arrears', arrears, 'arrears_rows', arr_rows,
-    'opening_arrears', opening,
-    'total_due', total_due, 'grand_total', grand, 'paid_percent', paid_pct,
-    'status', status_txt,
-    'fully_paid', total_due <= 0.005, 'debtor', total_due > 0.005,
-    'breakdown', coalesce(b->'breakdown','[]'::jsonb),
-    'aid_rows', coalesce(b->'aid_rows','[]'::jsonb),
-    'currency', coalesce(b->>'currency','₦'),
-    'due_date', b->>'due_date',
-    'override', coalesce((b->>'override')::boolean,false),
-    'matched', coalesce((b->>'matched')::boolean,false),
-    'receipts', n_receipts, 'last_payment', last_pay,
-    'portal_locked', coalesce(st.portal_locked,false),
-    'report_locked', coalesce(st.report_locked,false),
-    'payments', n_receipts
-  );
+snapshot stand in — and never once per receipt (the old multiplication). */
+if tbill <= 0 then
+select coalesce(max(nullif(fee_total,0)),0) into tbill from public.fee_payments
+where student_id = p_student
+and coalesce(term,'') = t.term and coalesce(session,'') = t.session;
+end if;
+if tbill > tpaid then
+arrears := arrears + (tbill - tpaid);
+arr_rows := arr_rows || jsonb_build_array(jsonb_build_object(
+'term',t.term,'session',t.session,'bill',tbill,'paid',tpaid,'owing',tbill - tpaid));
+end if;
+end loop;
+begin
+opening := coalesce(st.opening_arrears,0);
+if opening > 0 then
+arrears := arrears + opening;
+arr_rows := arr_rows || jsonb_build_array(jsonb_build_object(
+'term','Before School Connect',
+'session',coalesce(nullif(st.opening_arrears_note,''),'Opening balance'),
+'bill',opening,'paid',0,'owing',opening,'opening',true));
+end if;
+exception when undefined_column then opening := 0;
+end;
+owing     := greatest(bill - paid, 0);
+total_due := owing + arrears;
+grand     := greatest(bill,0) + arrears;
+paid_pct  := case when grand > 0 then round((grand - total_due) / grand * 100, 1) else 100 end;
+status_txt := case
+when total_due <= 0.005 then 'paid'
+when paid <= 0.005      then 'debtor'
+else 'partial'
+end;
+if bill <= 0 and paid <= 0 and arrears <= 0 then status_txt := 'no-bill'; end if;
+return jsonb_build_object(
+'ok', true,
+'student_id', st.id, 'student_name', st.full_name, 'admission_no', st.admission_no,
+'class', st.class, 'arm', st.arm, 'department', st.department,
+'term', coalesce(t_term,''), 'session', coalesce(t_session,''),
+'bill', bill, 'aid', aid, 'paid', paid,
+'balance', owing, 'arrears', arrears, 'arrears_rows', arr_rows,
+'opening_arrears', opening,
+'total_due', total_due, 'grand_total', grand, 'paid_percent', paid_pct,
+'status', status_txt,
+'fully_paid', total_due <= 0.005, 'debtor', total_due > 0.005,
+'breakdown', coalesce(b->'breakdown','[]'::jsonb),
+'aid_rows', coalesce(b->'aid_rows','[]'::jsonb),
+'currency', coalesce(b->>'currency','₦'),
+'due_date', b->>'due_date',
+'override', coalesce((b->>'override')::boolean,false),
+'matched', coalesce((b->>'matched')::boolean,false),
+'receipts', n_receipts, 'last_payment', last_pay,
+'portal_locked', coalesce(st.portal_locked,false),
+'report_locked', coalesce(st.report_locked,false),
+'payments', n_receipts
+);
 end $$;
 create or replace function public.sc_fee_repair_all(p_dry_run boolean default false,
                                                     p_class text default null,
                                                     p_student uuid default null)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare
-  me uuid := auth.uid();
-  cur record; r record; led jsonb;
-  n_scanned int := 0; n_rebuilt int := 0; n_moved int := 0; n_period int := 0;
-  n_unlinked int := 0; n_zero int := 0; n_overpaid int := 0; n_nobill int := 0;
-  n_opening int := 0; n_snapshot int := 0; n_dup int := 0; n_with_opening int := 0;
-  retotal numeric := 0; recount int := 0;
-  findings jsonb := '[]'::jsonb;
-  acting text := case when coalesce(p_dry_run,false) then 'report' else 'repaired' end;
-  t_term text; t_session text;
+me uuid := auth.uid();
+cur record; r record; led jsonb;
+n_scanned int := 0; n_rebuilt int := 0; n_moved int := 0; n_period int := 0;
+n_unlinked int := 0; n_zero int := 0; n_overpaid int := 0; n_nobill int := 0;
+n_opening int := 0; n_snapshot int := 0; n_dup int := 0; n_with_opening int := 0;
+retotal numeric := 0; recount int := 0;
+findings jsonb := '[]'::jsonb;
+acting text := case when coalesce(p_dry_run,false) then 'report' else 'repaired' end;
+t_term text; t_session text;
 begin
-  if me is null or not (coalesce(public.is_staff(me),false) or coalesce(public.is_admin(me),false)) then
-    return jsonb_build_object('ok',false,'error','Only staff can repair the fee ledger.');
-  end if;
-  if p_dry_run is null then p_dry_run := false; end if;
-  select term, session into cur from public.academic_periods where is_current = true limit 1;
-  t_term := cur.term; t_session := cur.session;
-  for r in select id, coalesce(student_name,'') nm, coalesce(amount_paid,0) amt,
-                  coalesce(term,'') term, coalesce(session,'') session
-             from public.fee_payments
-            where student_id is not null
-              and (coalesce(term,'') = '' or coalesce(session,'') = '')
-              and (p_student is null or student_id = p_student)
-            limit 500
-  loop
-    n_period := n_period + 1;
-    findings := findings || jsonb_build_array(jsonb_build_object(
-      'kind','missing_period','student',r.nm,'amount',r.amt,
-      'issue','Receipt has no term/session — it is invisible to every term filter and to the arrears calculation.',
-      'fix','Assigned to the current term '||coalesce(t_term,'?')||' '||coalesce(t_session,'')));
-    if not p_dry_run then
-      update public.fee_payments set term = coalesce(t_term,''), session = coalesce(t_session,'')
-       where id = r.id;
-    end if;
-  end loop;
-  select count(*) into n_unlinked from public.fee_payments where student_id is null;
-  if n_unlinked > 0 then
-    findings := findings || jsonb_build_array(jsonb_build_object(
-      'kind','unlinked','count',n_unlinked,
-      'issue',n_unlinked||' receipt(s) have no student — the money reaches no balance, no receipt and no report.',
-      'fix','Cannot be guessed safely. Open Admin Data → fee_payments and pick the student on each row.'));
-  end if;
-  select count(*) into n_zero from public.fee_payments where coalesce(amount_paid,0) <= 0;
-  if n_zero > 0 then
-    findings := findings || jsonb_build_array(jsonb_build_object(
-      'kind','non_positive','count',n_zero,
-      'issue',n_zero||' receipt(s) record zero or a negative amount — they distort the running balance.',
-      'fix','Left untouched (deleting money records is the bursar''s decision). Listed for review.'));
-  end if;
-  for r in
-    select student_id, coalesce(student_name,'') nm, coalesce(amount_paid,0) amt,
-           date(coalesce(created_at, now()))::text as paid_on, count(*) n
-      from public.fee_payments
-     where student_id is not null and coalesce(amount_paid,0) > 0
-     group by student_id, coalesce(student_name,''), coalesce(amount_paid,0), date(coalesce(created_at, now()))
-    having count(*) > 1
-  loop
-    n_dup := n_dup + 1;
-    findings := findings || jsonb_build_array(jsonb_build_object(
-      'kind','duplicate','student',r.nm,'amount',r.amt,'day',r.paid_on,'count',r.n,
-      'issue','Same student, same amount, same day, recorded '||r.n||' times — likely a double entry.',
-      'fix','Flagged only. Confirm with the cash book, then delete the extra row in Admin Data.'));
-  end loop;
-  for r in select st.id, st.full_name, st.class
-             from public.students st
-            where coalesce(st.status,'active') in ('active','approved')
-              and (p_student is null or st.id = p_student)
-              and (coalesce(btrim(p_class),'') = '' or lower(btrim(st.class)) = lower(btrim(p_class)))
-            order by st.class, st.full_name
-  loop
-    n_scanned := n_scanned + 1;
-    led := public.sc_fee_ledger_for(r.id, t_term, t_session);
-    if coalesce((led->>'bill')::numeric,0) <= 0 and coalesce((led->>'paid')::numeric,0) > 0 then
-      n_nobill := n_nobill + 1;
-      findings := findings || jsonb_build_array(jsonb_build_object(
-        'kind','no_fee_structure','student',r.full_name,'class',r.class,
-        'paid',(led->>'paid')::numeric,
-        'issue','Money was received but no class fee structure matches this student, so the bill is ₦0 and the balance cannot be right.',
-        'fix','Set the Class Fee Structure for '||coalesce(r.class,'this class')||' (or give the student a personal total) then run the repair again.'));
-    end if;
-    if coalesce((led->>'opening_arrears')::numeric,0) > 0 then
-      n_opening := n_opening + 1;
-    end if;
-    if coalesce((led->>'paid')::numeric,0) > coalesce((led->>'grand_total')::numeric,0) + 0.005 then
-      n_overpaid := n_overpaid + 1;
-      findings := findings || jsonb_build_array(jsonb_build_object(
-        'kind','overpayment','student',r.full_name,
-        'paid',(led->>'paid')::numeric,'grand_total',(led->>'grand_total')::numeric,
-        'excess',round(((led->>'paid')::numeric - (led->>'grand_total')::numeric)::numeric, 2),
-        'issue','More has been recorded as paid than the student was ever billed — a credit is due or an amount was mistyped.',
-        'fix','Shown as a credit in the ledger. Verify the receipt amounts.'));
-    end if;
-    if not p_dry_run then
-      led := public.sc_fee_sync_snapshots(r.id, t_term, t_session);
-      n_rebuilt := n_rebuilt + 1;
-      retotal := retotal + coalesce((led->>'outstanding')::numeric,0);
-    end if;
-  end loop;
-  begin
-    select count(*) into n_with_opening from public.students where coalesce(opening_arrears,0) > 0;
-  exception when undefined_column then n_with_opening := 0;
-  end;
-  return jsonb_build_object(
-    'ok', true, 'mode', acting,
-    'term', coalesce(t_term,''), 'session', coalesce(t_session,''),
-    'students_scanned', n_scanned,
-    'students_rebuilt', n_rebuilt,
-    'outstanding_after', retotal,
-    'counts', jsonb_build_object(
-      'missing_period', n_period,
-      'unlinked_receipts', n_unlinked,
-      'non_positive', n_zero,
-      'duplicate_groups', n_dup,
-      'no_fee_structure', n_nobill,
-      'overpaid', n_overpaid,
-      'with_opening_arrears', n_with_opening),
-    'findings', findings,
-    'note', case when p_dry_run
-                 then 'Read-only check — nothing was changed. Press Repair to apply.'
-                 else 'Ledger rebuilt. Every receipt snapshot, arrears figure, portal lock and dashboard total now come from the same engine.' end);
+if me is null or not (coalesce(public.is_staff(me),false) or coalesce(public.is_admin(me),false)) then
+return jsonb_build_object('ok',false,'error','Only staff can repair the fee ledger.');
+end if;
+if p_dry_run is null then p_dry_run := false; end if;
+select term, session into cur from public.academic_periods where is_current = true limit 1;
+t_term := cur.term; t_session := cur.session;
+for r in select id, coalesce(student_name,'') nm, coalesce(amount_paid,0) amt,
+coalesce(term,'') term, coalesce(session,'') session
+from public.fee_payments
+where student_id is not null
+and (coalesce(term,'') = '' or coalesce(session,'') = '')
+and (p_student is null or student_id = p_student)
+limit 500
+loop
+n_period := n_period + 1;
+findings := findings || jsonb_build_array(jsonb_build_object(
+'kind','missing_period','student',r.nm,'amount',r.amt,
+'issue','Receipt has no term/session — it is invisible to every term filter and to the arrears calculation.',
+'fix','Assigned to the current term '||coalesce(t_term,'?')||' '||coalesce(t_session,'')));
+if not p_dry_run then
+update public.fee_payments set term = coalesce(t_term,''), session = coalesce(t_session,'')
+where id = r.id;
+end if;
+end loop;
+select count(*) into n_unlinked from public.fee_payments where student_id is null;
+if n_unlinked > 0 then
+findings := findings || jsonb_build_array(jsonb_build_object(
+'kind','unlinked','count',n_unlinked,
+'issue',n_unlinked||' receipt(s) have no student — the money reaches no balance, no receipt and no report.',
+'fix','Cannot be guessed safely. Open Admin Data → fee_payments and pick the student on each row.'));
+end if;
+select count(*) into n_zero from public.fee_payments where coalesce(amount_paid,0) <= 0;
+if n_zero > 0 then
+findings := findings || jsonb_build_array(jsonb_build_object(
+'kind','non_positive','count',n_zero,
+'issue',n_zero||' receipt(s) record zero or a negative amount — they distort the running balance.',
+'fix','Left untouched (deleting money records is the bursar''s decision). Listed for review.'));
+end if;
+for r in
+select student_id, coalesce(student_name,'') nm, coalesce(amount_paid,0) amt,
+date(coalesce(created_at, now()))::text as paid_on, count(*) n
+from public.fee_payments
+where student_id is not null and coalesce(amount_paid,0) > 0
+group by student_id, coalesce(student_name,''), coalesce(amount_paid,0), date(coalesce(created_at, now()))
+having count(*) > 1
+loop
+n_dup := n_dup + 1;
+findings := findings || jsonb_build_array(jsonb_build_object(
+'kind','duplicate','student',r.nm,'amount',r.amt,'day',r.paid_on,'count',r.n,
+'issue','Same student, same amount, same day, recorded '||r.n||' times — likely a double entry.',
+'fix','Flagged only. Confirm with the cash book, then delete the extra row in Admin Data.'));
+end loop;
+for r in select st.id, st.full_name, st.class
+from public.students st
+where coalesce(st.status,'active') in ('active','approved')
+and (p_student is null or st.id = p_student)
+and (coalesce(btrim(p_class),'') = '' or lower(btrim(st.class)) = lower(btrim(p_class)))
+order by st.class, st.full_name
+loop
+n_scanned := n_scanned + 1;
+led := public.sc_fee_ledger_for(r.id, t_term, t_session);
+if coalesce((led->>'bill')::numeric,0) <= 0 and coalesce((led->>'paid')::numeric,0) > 0 then
+n_nobill := n_nobill + 1;
+findings := findings || jsonb_build_array(jsonb_build_object(
+'kind','no_fee_structure','student',r.full_name,'class',r.class,
+'paid',(led->>'paid')::numeric,
+'issue','Money was received but no class fee structure matches this student, so the bill is ₦0 and the balance cannot be right.',
+'fix','Set the Class Fee Structure for '||coalesce(r.class,'this class')||' (or give the student a personal total) then run the repair again.'));
+end if;
+if coalesce((led->>'opening_arrears')::numeric,0) > 0 then
+n_opening := n_opening + 1;
+end if;
+if coalesce((led->>'paid')::numeric,0) > coalesce((led->>'grand_total')::numeric,0) + 0.005 then
+n_overpaid := n_overpaid + 1;
+findings := findings || jsonb_build_array(jsonb_build_object(
+'kind','overpayment','student',r.full_name,
+'paid',(led->>'paid')::numeric,'grand_total',(led->>'grand_total')::numeric,
+'excess',round(((led->>'paid')::numeric - (led->>'grand_total')::numeric)::numeric, 2),
+'issue','More has been recorded as paid than the student was ever billed — a credit is due or an amount was mistyped.',
+'fix','Shown as a credit in the ledger. Verify the receipt amounts.'));
+end if;
+if not p_dry_run then
+led := public.sc_fee_sync_snapshots(r.id, t_term, t_session);
+n_rebuilt := n_rebuilt + 1;
+retotal := retotal + coalesce((led->>'outstanding')::numeric,0);
+end if;
+end loop;
+begin
+select count(*) into n_with_opening from public.students where coalesce(opening_arrears,0) > 0;
+exception when undefined_column then n_with_opening := 0;
+end;
+return jsonb_build_object(
+'ok', true, 'mode', acting,
+'term', coalesce(t_term,''), 'session', coalesce(t_session,''),
+'students_scanned', n_scanned,
+'students_rebuilt', n_rebuilt,
+'outstanding_after', retotal,
+'counts', jsonb_build_object(
+'missing_period', n_period,
+'unlinked_receipts', n_unlinked,
+'non_positive', n_zero,
+'duplicate_groups', n_dup,
+'no_fee_structure', n_nobill,
+'overpaid', n_overpaid,
+'with_opening_arrears', n_with_opening),
+'findings', findings,
+'note', case when p_dry_run
+then 'Read-only check — nothing was changed. Press Repair to apply.'
+else 'Ledger rebuilt. Every receipt snapshot, arrears figure, portal lock and dashboard total now come from the same engine.' end);
 end $$;
 revoke all on function public.sc_fee_repair_all(boolean,text,uuid) from public, anon;
 grant execute on function public.sc_fee_repair_all(boolean,text,uuid) to authenticated;
@@ -3945,43 +3950,43 @@ alter table public.report_cards add column if not exists grade               tex
 alter table public.report_cards add column if not exists tie_group           int     not null default 0;
 create or replace function public.sc_report_grade(p_pct numeric)
 returns text language sql immutable as $$
-  select case
-    when p_pct is null then ''
-    when p_pct >= 80 then 'A'
-    when p_pct >= 70 then 'B'
-    when p_pct >= 60 then 'C'
-    when p_pct >= 50 then 'D'
-    when p_pct >= 40 then 'E'
-    else 'F' end
+select case
+when p_pct is null then ''
+when p_pct >= 80 then 'A'
+when p_pct >= 70 then 'B'
+when p_pct >= 60 then 'C'
+when p_pct >= 50 then 'D'
+when p_pct >= 40 then 'E'
+else 'F' end
 $$;
 create or replace function public.sc_expected_load(
   p_class text, p_term text, p_session text, p_midterm boolean default true)
 returns jsonb language plpgsql stable security definer set search_path=public as $$
 declare subs jsonb; n_sub int; n_col int; n_max numeric;
 begin
-  select coalesce(jsonb_agg(jsonb_build_object(
-           'subject', subject, 'columns', cols, 'max_mark', max_mark) order by subject),'[]'::jsonb),
-         count(*), coalesce(sum(cols),0), coalesce(sum(max_mark),0)
-    into subs, n_sub, n_col, n_max
-  from (
-    select coalesce(nullif(trim(ac.subject),''),'Unspecified') as subject,
-           count(distinct ac.name) as cols,
-           sum(coalesce(nullif(ac.max_mark,0),100)) as max_mark
-      from public.assessment_columns ac
-     where regexp_replace(lower(trim(coalesce(ac.class,''))),'[^a-z0-9]','','g')
-           = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-       and lower(trim(coalesce(ac.term,'')))=lower(trim(coalesce(p_term,'')))
-       and lower(trim(coalesce(ac.session,'')))=lower(trim(coalesce(p_session,'')))
-       and (not p_midterm or public.sc_is_midterm_column(ac.name, ac.cbt_assessment_type))
-       and (p_midterm or not public.sc_is_midterm_column(ac.name, ac.cbt_assessment_type))
-     group by 1
-  ) s;
-  return jsonb_build_object(
-    'ok', true, 'subjects', coalesce(subs,'[]'::jsonb),
-    'subject_count', coalesce(n_sub,0),
-    'assessment_count', coalesce(n_col,0),
-    'max_total', coalesce(n_max,0),
-    'midterm', p_midterm);
+select coalesce(jsonb_agg(jsonb_build_object(
+'subject', subject, 'columns', cols, 'max_mark', max_mark) order by subject),'[]'::jsonb),
+count(*), coalesce(sum(cols),0), coalesce(sum(max_mark),0)
+into subs, n_sub, n_col, n_max
+from (
+select coalesce(nullif(trim(ac.subject),''),'Unspecified') as subject,
+count(distinct ac.name) as cols,
+sum(coalesce(nullif(ac.max_mark,0),100)) as max_mark
+from public.assessment_columns ac
+where regexp_replace(lower(trim(coalesce(ac.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and lower(trim(coalesce(ac.term,'')))=lower(trim(coalesce(p_term,'')))
+and lower(trim(coalesce(ac.session,'')))=lower(trim(coalesce(p_session,'')))
+and (not p_midterm or public.sc_is_midterm_column(ac.name, ac.cbt_assessment_type))
+and (p_midterm or not public.sc_is_midterm_column(ac.name, ac.cbt_assessment_type))
+group by 1
+) s;
+return jsonb_build_object(
+'ok', true, 'subjects', coalesce(subs,'[]'::jsonb),
+'subject_count', coalesce(n_sub,0),
+'assessment_count', coalesce(n_col,0),
+'max_total', coalesce(n_max,0),
+'midterm', p_midterm);
 end$$;
 grant execute on function public.sc_expected_load(text,text,text,boolean) to authenticated;
 revoke execute on function public.sc_midterm_rebuild_one(uuid,text,text,text,text,text) from public,anon;
@@ -3989,71 +3994,71 @@ create or replace function public.sc_midterm_rank(p_class text, p_term text, p_s
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare n_ranked int := 0; n_held int := 0; cohort int := 0;
 begin
-  update public.midterm_report_cards
-     set position = null, tie_group = 0, rank_cohort_size = 0, rank_basis = ''
-   where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-         = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-     and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
-     and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
-  /* NOTE ON TIES — this is subtle and gets it wrong in most school systems.
-     RANK() must order by the SCORE ONLY. If the tie-break columns are put
-     inside the RANK() ordering, then RANK() no longer sees a tie at all and
-     awards 1,2 instead of 1,1 — the "competition ranking" the school asked for
-     silently disappears.
-     So: RANK() over the score gives the place (1,1,3); the tie-break columns are
-     applied as a separate deterministic ordering so the OUTPUT of a tie is
-     stable across runs without changing the place that is awarded. */
-  with pool as (
-    select id, percentage, assessments_sat, subjects_sat, student_name,
-           rank() over (order by percentage desc) as pos,
-           row_number() over (order by percentage desc, assessments_sat desc,
-                                       subjects_sat desc, student_name asc) as rownum,
-           dense_rank() over (order by percentage) as tgroup,
-           count(*) over () as csize
-      from public.midterm_report_cards
-     where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-           = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-       and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
-       and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')))
-       and has_scores and rankable
-  )
-  update public.midterm_report_cards m
-     set position = p.pos, tie_group = p.tgroup, rank_cohort_size = p.csize,
-         rank_basis = format('Ranked against %s candidate(s) on percentage of the full %s-subject load; ties broken by assessments completed, then subjects, then name.',
-                             p.csize, (select count(*) from public.sc_expected_load(p_class,p_term,p_session,true) x,
-                                              lateral jsonb_array_elements(x->'subjects') s))
-    from pool p where m.id = p.id;
-  get diagnostics n_ranked = row_count;
-  update public.midterm_report_cards
-     set rank_basis = case
-           when not has_scores then 'No marks recorded — not ranked.'
-           when not rankable then format('Provisional: %s of %s assessments sat, below the %s%% participation threshold — not ranked.',
-                                          assessments_sat, assessments_expected,
-                                          round(public.sc_report_min_participation()*100))
-           when subjects_sat < subjects_expected
-             then format('Ranked %s of %s on %s%% of the full load, but only %s of %s subjects sat — result is incomplete and must be read as provisional.',
-                          position, rank_cohort_size, trim(to_char(percentage,'FM999990.00')),
-                          subjects_sat, subjects_expected)
-           else rank_basis end
-   where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-         = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-     and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
-     and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
-  update public.midterm_report_cards
-     set position = null, tie_group = 0, rank_cohort_size = 0
-   where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-         = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-     and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
-     and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')))
-     and not (has_scores and rankable);
-  get diagnostics n_held = row_count;
-  select count(*) into cohort from public.midterm_report_cards
-   where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-         = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-     and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
-     and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
-  return jsonb_build_object('ok',true,'ranked',n_ranked,'not_ranked',n_held,
-    'cohort',cohort,'rule','percentage of expected load; ties: assessments, subjects, name');
+update public.midterm_report_cards
+set position = null, tie_group = 0, rank_cohort_size = 0, rank_basis = ''
+where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
+and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
+/* NOTE ON TIES — this is subtle and gets it wrong in most school systems.
+RANK() must order by the SCORE ONLY. If the tie-break columns are put
+inside the RANK() ordering, then RANK() no longer sees a tie at all and
+awards 1,2 instead of 1,1 — the "competition ranking" the school asked for
+silently disappears.
+So: RANK() over the score gives the place (1,1,3); the tie-break columns are
+applied as a separate deterministic ordering so the OUTPUT of a tie is
+stable across runs without changing the place that is awarded. */
+with pool as (
+select id, percentage, assessments_sat, subjects_sat, student_name,
+rank() over (order by percentage desc) as pos,
+row_number() over (order by percentage desc, assessments_sat desc,
+subjects_sat desc, student_name asc) as rownum,
+dense_rank() over (order by percentage) as tgroup,
+count(*) over () as csize
+from public.midterm_report_cards
+where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
+and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')))
+and has_scores and rankable
+)
+update public.midterm_report_cards m
+set position = p.pos, tie_group = p.tgroup, rank_cohort_size = p.csize,
+rank_basis = format('Ranked against %s candidate(s) on percentage of the full %s-subject load; ties broken by assessments completed, then subjects, then name.',
+p.csize, (select count(*) from public.sc_expected_load(p_class,p_term,p_session,true) x,
+lateral jsonb_array_elements(x->'subjects') s))
+from pool p where m.id = p.id;
+get diagnostics n_ranked = row_count;
+update public.midterm_report_cards
+set rank_basis = case
+when not has_scores then 'No marks recorded — not ranked.'
+when not rankable then format('Provisional: %s of %s assessments sat, below the %s%% participation threshold — not ranked.',
+assessments_sat, assessments_expected,
+round(public.sc_report_min_participation()*100))
+when subjects_sat < subjects_expected
+then format('Ranked %s of %s on %s%% of the full load, but only %s of %s subjects sat — result is incomplete and must be read as provisional.',
+position, rank_cohort_size, trim(to_char(percentage,'FM999990.00')),
+subjects_sat, subjects_expected)
+else rank_basis end
+where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
+and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
+update public.midterm_report_cards
+set position = null, tie_group = 0, rank_cohort_size = 0
+where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
+and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')))
+and not (has_scores and rankable);
+get diagnostics n_held = row_count;
+select count(*) into cohort from public.midterm_report_cards
+where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
+and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
+return jsonb_build_object('ok',true,'ranked',n_ranked,'not_ranked',n_held,
+'cohort',cohort,'rule','percentage of expected load; ties: assessments, subjects, name');
 end$$;
 revoke execute on function public.sc_midterm_rank(text,text,text) from public,anon;
 grant execute on function public.sc_midterm_rank(text,text,text) to authenticated;
@@ -4061,92 +4066,92 @@ create or replace function public.generate_midterm_reports(p_class text, p_term 
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare s record; n int:=0; cols int:=0; scored int:=0; unscored int:=0; rk jsonb;
 begin
-  if auth.uid() is null or not (public.is_admin(auth.uid()) or public.is_staff(auth.uid())) then
-    return jsonb_build_object('ok',false,'error','Only staff can generate midterm reports');
-  end if;
-  if coalesce(trim(p_class),'')='' or coalesce(trim(p_term),'')='' or coalesce(trim(p_session),'')='' then
-    return jsonb_build_object('ok',false,'error','class, term, and session are required');
-  end if;
-  select coalesce((public.sc_expected_load(p_class,p_term,p_session,true)->>'assessment_count')::int,0) into cols;
-  for s in
-    select st.id, coalesce(nullif(trim(st.admission_no),''),st.id::text) sid_ref, st.full_name, st.class
-      from public.students st
-     where regexp_replace(lower(trim(coalesce(st.class,''))),'[^a-z0-9]','','g')
-           = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-       and coalesce(st.status,'active') in ('active','approved')
-  loop
-    perform public.sc_midterm_rebuild_one(s.id, s.sid_ref, s.full_name, s.class, p_term, p_session);
-    n := n + 1;
-  end loop;
-  rk := public.sc_midterm_rank(p_class, p_term, p_session);
-  select count(*) filter (where has_scores), count(*) filter (where not has_scores)
-    into scored, unscored
-    from public.midterm_report_cards
-   where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-         = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-     and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
-     and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
-  return jsonb_build_object(
-    'ok',true,'generated',n,'with_scores',coalesce(scored,0),'without_scores',coalesce(unscored,0),
-    'eligible_columns',cols,'ranking',rk,
-    'expected_load',public.sc_expected_load(p_class,p_term,p_session,true),
-    'warning',case when cols=0 then 'No assessment structure exists for this class/term/session, so percentages cannot be measured against an expected load. Reports were created and left unranked.' else null end,
-    'class',p_class,'term',p_term,'session',p_session);
+if auth.uid() is null or not (public.is_admin(auth.uid()) or public.is_staff(auth.uid())) then
+return jsonb_build_object('ok',false,'error','Only staff can generate midterm reports');
+end if;
+if coalesce(trim(p_class),'')='' or coalesce(trim(p_term),'')='' or coalesce(trim(p_session),'')='' then
+return jsonb_build_object('ok',false,'error','class, term, and session are required');
+end if;
+select coalesce((public.sc_expected_load(p_class,p_term,p_session,true)->>'assessment_count')::int,0) into cols;
+for s in
+select st.id, coalesce(nullif(trim(st.admission_no),''),st.id::text) sid_ref, st.full_name, st.class
+from public.students st
+where regexp_replace(lower(trim(coalesce(st.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and coalesce(st.status,'active') in ('active','approved')
+loop
+perform public.sc_midterm_rebuild_one(s.id, s.sid_ref, s.full_name, s.class, p_term, p_session);
+n := n + 1;
+end loop;
+rk := public.sc_midterm_rank(p_class, p_term, p_session);
+select count(*) filter (where has_scores), count(*) filter (where not has_scores)
+into scored, unscored
+from public.midterm_report_cards
+where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
+and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
+return jsonb_build_object(
+'ok',true,'generated',n,'with_scores',coalesce(scored,0),'without_scores',coalesce(unscored,0),
+'eligible_columns',cols,'ranking',rk,
+'expected_load',public.sc_expected_load(p_class,p_term,p_session,true),
+'warning',case when cols=0 then 'No assessment structure exists for this class/term/session, so percentages cannot be measured against an expected load. Reports were created and left unranked.' else null end,
+'class',p_class,'term',p_term,'session',p_session);
 end$$;
 create or replace function public.sc_terminal_rebuild_one(
   p_sid uuid, p_sid_ref text, p_name text, p_class text, p_term text, p_session text
 ) returns void language plpgsql security definer set search_path=public as $$
 declare
-  v_total numeric; v_max numeric; v_exp numeric; v_pct numeric;
-  v_sub_exp int; v_sub_sat int; v_as_exp int; v_as_sat int;
-  v_complete boolean; v_rankable boolean;
+v_total numeric; v_max numeric; v_exp numeric; v_pct numeric;
+v_sub_exp int; v_sub_sat int; v_as_exp int; v_as_sat int;
+v_complete boolean; v_rankable boolean;
 begin
-  with detail as (
-    select coalesce(nullif(trim(rs.subject),''),'Unspecified subject') as subject,
-           coalesce(nullif(trim(ac.name),''),'Exam') as assessment,
-           sum(coalesce(rs.score,0))::numeric as score,
-           coalesce(max(nullif(ac.max_mark,0)),100)::numeric as max_mark
-      from public.report_scores rs
-      join public.assessment_columns ac on ac.id = rs.column_id
-     where ((nullif(trim(coalesce(p_sid_ref,'')),'') is not null and rs.student_id_ref = p_sid_ref)
-            or (p_sid is not null and rs.student_id = p_sid))
-       and regexp_replace(lower(trim(coalesce(ac.class,''))),'[^a-z0-9]','','g')
-           = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-       and lower(trim(coalesce(ac.term,'')))=lower(trim(coalesce(p_term,'')))
-       and lower(trim(coalesce(ac.session,'')))=lower(trim(coalesce(p_session,'')))
-       and not public.sc_is_midterm_column(ac.name, ac.cbt_assessment_type)
-     group by 1,2
-  )
-  select coalesce(sum(score),0), coalesce(sum(max_mark),0),
-         count(distinct subject), count(*)
-    into v_total, v_max, v_sub_sat, v_as_sat
-  from detail;
-  select coalesce((public.sc_expected_load(p_class,p_term,p_session,false)->>'max_total')::numeric,0),
-         coalesce((public.sc_expected_load(p_class,p_term,p_session,false)->>'subject_count')::int,0),
-         coalesce((public.sc_expected_load(p_class,p_term,p_session,false)->>'assessment_count')::int,0)
-    into v_exp, v_sub_exp, v_as_exp;
-  if v_exp <= 0 then v_exp := v_max; v_sub_exp := v_sub_sat; v_as_exp := v_as_sat; end if;
-  v_pct := case when v_exp > 0 then round((v_total / v_exp) * 100.0, 2) else 0 end;
-  v_complete := (v_exp > 0 and v_total > 0 and v_sub_exp > 0 and v_sub_sat >= v_sub_exp);
-  v_rankable := (v_exp > 0 and v_as_exp > 0
-                 and (v_as_sat::numeric / v_as_exp::numeric) >= public.sc_report_min_participation());
-  insert into public.report_cards(
-    student_id, student_name, student_id_ref, class, term, session,
-    total, expected_total, subjects_expected, subjects_sat,
-    assessments_expected, assessments_sat, percentage, complete, rankable, grade)
-  values(p_sid, coalesce(p_name,''), coalesce(p_sid_ref,''), coalesce(p_class,''),
-         coalesce(p_term,''), coalesce(p_session,''),
-         coalesce(v_total,0), coalesce(v_exp,0), coalesce(v_sub_exp,0), coalesce(v_sub_sat,0),
-         coalesce(v_as_exp,0), coalesce(v_as_sat,0), v_pct, v_complete, v_rankable,
-         case when coalesce(v_as_sat,0) = 0 then '' else public.sc_report_grade(v_pct) end)
-  on conflict(student_id_ref, class, term, session) do update set
-    student_id = coalesce(excluded.student_id, report_cards.student_id),
-    student_name = excluded.student_name,
-    total = excluded.total, expected_total = excluded.expected_total,
-    subjects_expected = excluded.subjects_expected, subjects_sat = excluded.subjects_sat,
-    assessments_expected = excluded.assessments_expected, assessments_sat = excluded.assessments_sat,
-    percentage = excluded.percentage, complete = excluded.complete,
-    rankable = excluded.rankable, grade = excluded.grade;
+with detail as (
+select coalesce(nullif(trim(rs.subject),''),'Unspecified subject') as subject,
+coalesce(nullif(trim(ac.name),''),'Exam') as assessment,
+sum(coalesce(rs.score,0))::numeric as score,
+coalesce(max(nullif(ac.max_mark,0)),100)::numeric as max_mark
+from public.report_scores rs
+join public.assessment_columns ac on ac.id = rs.column_id
+where ((nullif(trim(coalesce(p_sid_ref,'')),'') is not null and rs.student_id_ref = p_sid_ref)
+or (p_sid is not null and rs.student_id = p_sid))
+and regexp_replace(lower(trim(coalesce(ac.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and lower(trim(coalesce(ac.term,'')))=lower(trim(coalesce(p_term,'')))
+and lower(trim(coalesce(ac.session,'')))=lower(trim(coalesce(p_session,'')))
+and not public.sc_is_midterm_column(ac.name, ac.cbt_assessment_type)
+group by 1,2
+)
+select coalesce(sum(score),0), coalesce(sum(max_mark),0),
+count(distinct subject), count(*)
+into v_total, v_max, v_sub_sat, v_as_sat
+from detail;
+select coalesce((public.sc_expected_load(p_class,p_term,p_session,false)->>'max_total')::numeric,0),
+coalesce((public.sc_expected_load(p_class,p_term,p_session,false)->>'subject_count')::int,0),
+coalesce((public.sc_expected_load(p_class,p_term,p_session,false)->>'assessment_count')::int,0)
+into v_exp, v_sub_exp, v_as_exp;
+if v_exp <= 0 then v_exp := v_max; v_sub_exp := v_sub_sat; v_as_exp := v_as_sat; end if;
+v_pct := case when v_exp > 0 then round((v_total / v_exp) * 100.0, 2) else 0 end;
+v_complete := (v_exp > 0 and v_total > 0 and v_sub_exp > 0 and v_sub_sat >= v_sub_exp);
+v_rankable := (v_exp > 0 and v_as_exp > 0
+and (v_as_sat::numeric / v_as_exp::numeric) >= public.sc_report_min_participation());
+insert into public.report_cards(
+student_id, student_name, student_id_ref, class, term, session,
+total, expected_total, subjects_expected, subjects_sat,
+assessments_expected, assessments_sat, percentage, complete, rankable, grade)
+values(p_sid, coalesce(p_name,''), coalesce(p_sid_ref,''), coalesce(p_class,''),
+coalesce(p_term,''), coalesce(p_session,''),
+coalesce(v_total,0), coalesce(v_exp,0), coalesce(v_sub_exp,0), coalesce(v_sub_sat,0),
+coalesce(v_as_exp,0), coalesce(v_as_sat,0), v_pct, v_complete, v_rankable,
+case when coalesce(v_as_sat,0) = 0 then '' else public.sc_report_grade(v_pct) end)
+on conflict(student_id_ref, class, term, session) do update set
+student_id = coalesce(excluded.student_id, report_cards.student_id),
+student_name = excluded.student_name,
+total = excluded.total, expected_total = excluded.expected_total,
+subjects_expected = excluded.subjects_expected, subjects_sat = excluded.subjects_sat,
+assessments_expected = excluded.assessments_expected, assessments_sat = excluded.assessments_sat,
+percentage = excluded.percentage, complete = excluded.complete,
+rankable = excluded.rankable, grade = excluded.grade;
 end$$;
 revoke execute on function public.sc_terminal_rebuild_one(uuid,text,text,text,text,text) from public,anon;
 grant execute on function public.sc_terminal_rebuild_one(uuid,text,text,text,text,text) to authenticated;
@@ -4154,62 +4159,62 @@ create or replace function public.sc_terminal_rank(p_class text, p_term text, p_
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare n_ranked int := 0; n_held int := 0; cohort int := 0;
 begin
-  update public.report_cards
-     set position = null, tie_group = 0, rank_cohort_size = 0, rank_basis = ''
-   where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-         = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-     and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
-     and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
-  /* see the note in sc_midterm_rank: RANK() orders by score only, so genuine
-     ties share a place (1,1,3); the extra columns only make the output stable. */
-  with pool as (
-    select id, percentage, assessments_sat, subjects_sat, student_name,
-           rank() over (order by percentage desc) as pos,
-           row_number() over (order by percentage desc, assessments_sat desc,
-                                       subjects_sat desc, student_name asc) as rownum,
-           dense_rank() over (order by percentage) as tgroup,
-           count(*) over () as csize
-      from public.report_cards
-     where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-           = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-       and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
-       and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')))
-       and rankable and percentage > 0
-  )
-  update public.report_cards m
-     set position = p.pos, tie_group = p.tgroup, rank_cohort_size = p.csize,
-         rank_basis = format('Ranked against %s candidate(s) on percentage of the full expected load; ties broken by assessments completed, then subjects, then name.', p.csize)
-    from pool p where m.id = p.id;
-  get diagnostics n_ranked = row_count;
-  update public.report_cards
-     set rank_basis = case
-           when coalesce(percentage,0) = 0 then 'No marks recorded — not ranked.'
-           when not rankable then format('Provisional: %s of %s assessments sat, below the %s%% participation threshold — not ranked.',
-                                          assessments_sat, assessments_expected,
-                                          round(public.sc_report_min_participation()*100))
-           when subjects_sat < subjects_expected
-             then format('Ranked %s of %s on %s%% of the full load, but only %s of %s subjects sat — result is incomplete and must be read as provisional.',
-                          position, rank_cohort_size, trim(to_char(percentage,'FM999990.00')),
-                          subjects_sat, subjects_expected)
-           else rank_basis end
-   where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-         = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-     and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
-     and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
-  update public.report_cards
-     set position = null, tie_group = 0, rank_cohort_size = 0
-   where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-         = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-     and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
-     and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')))
-     and not (rankable and percentage > 0);
-  get diagnostics n_held = row_count;
-  select count(*) into cohort from public.report_cards
-   where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-         = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-     and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
-     and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
-  return jsonb_build_object('ok',true,'ranked',n_ranked,'not_ranked',n_held,'cohort',cohort);
+update public.report_cards
+set position = null, tie_group = 0, rank_cohort_size = 0, rank_basis = ''
+where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
+and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
+/* see the note in sc_midterm_rank: RANK() orders by score only, so genuine
+ties share a place (1,1,3); the extra columns only make the output stable. */
+with pool as (
+select id, percentage, assessments_sat, subjects_sat, student_name,
+rank() over (order by percentage desc) as pos,
+row_number() over (order by percentage desc, assessments_sat desc,
+subjects_sat desc, student_name asc) as rownum,
+dense_rank() over (order by percentage) as tgroup,
+count(*) over () as csize
+from public.report_cards
+where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
+and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')))
+and rankable and percentage > 0
+)
+update public.report_cards m
+set position = p.pos, tie_group = p.tgroup, rank_cohort_size = p.csize,
+rank_basis = format('Ranked against %s candidate(s) on percentage of the full expected load; ties broken by assessments completed, then subjects, then name.', p.csize)
+from pool p where m.id = p.id;
+get diagnostics n_ranked = row_count;
+update public.report_cards
+set rank_basis = case
+when coalesce(percentage,0) = 0 then 'No marks recorded — not ranked.'
+when not rankable then format('Provisional: %s of %s assessments sat, below the %s%% participation threshold — not ranked.',
+assessments_sat, assessments_expected,
+round(public.sc_report_min_participation()*100))
+when subjects_sat < subjects_expected
+then format('Ranked %s of %s on %s%% of the full load, but only %s of %s subjects sat — result is incomplete and must be read as provisional.',
+position, rank_cohort_size, trim(to_char(percentage,'FM999990.00')),
+subjects_sat, subjects_expected)
+else rank_basis end
+where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
+and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
+update public.report_cards
+set position = null, tie_group = 0, rank_cohort_size = 0
+where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
+and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')))
+and not (rankable and percentage > 0);
+get diagnostics n_held = row_count;
+select count(*) into cohort from public.report_cards
+where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
+and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
+return jsonb_build_object('ok',true,'ranked',n_ranked,'not_ranked',n_held,'cohort',cohort);
 end$$;
 revoke execute on function public.sc_terminal_rank(text,text,text) from public,anon;
 grant execute on function public.sc_terminal_rank(text,text,text) to authenticated;
@@ -4217,33 +4222,33 @@ create or replace function public.sc_generate_terminal_reports(p_class text, p_t
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare s record; n int := 0; rk jsonb; scored int := 0; unscored int := 0;
 begin
-  if auth.uid() is null or not (public.is_admin(auth.uid()) or public.is_staff(auth.uid())) then
-    return jsonb_build_object('ok',false,'error','Only staff can generate terminal reports');
-  end if;
-  if coalesce(trim(p_class),'')='' or coalesce(trim(p_term),'')='' or coalesce(trim(p_session),'')='' then
-    return jsonb_build_object('ok',false,'error','class, term, and session are required');
-  end if;
-  for s in
-    select st.id, coalesce(nullif(trim(st.admission_no),''),st.id::text) sid_ref, st.full_name, st.class
-      from public.students st
-     where regexp_replace(lower(trim(coalesce(st.class,''))),'[^a-z0-9]','','g')
-           = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-       and coalesce(st.status,'active') in ('active','approved')
-  loop
-    perform public.sc_terminal_rebuild_one(s.id, s.sid_ref, s.full_name, s.class, p_term, p_session);
-    n := n + 1;
-  end loop;
-  rk := public.sc_terminal_rank(p_class, p_term, p_session);
-  select count(*) filter (where percentage > 0), count(*) filter (where percentage = 0)
-    into scored, unscored from public.report_cards
-   where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-         = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-     and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
-     and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
-  return jsonb_build_object('ok',true,'generated',n,'with_scores',coalesce(scored,0),
-    'without_scores',coalesce(unscored,0),'ranking',rk,
-    'expected_load',public.sc_expected_load(p_class,p_term,p_session,false),
-    'class',p_class,'term',p_term,'session',p_session);
+if auth.uid() is null or not (public.is_admin(auth.uid()) or public.is_staff(auth.uid())) then
+return jsonb_build_object('ok',false,'error','Only staff can generate terminal reports');
+end if;
+if coalesce(trim(p_class),'')='' or coalesce(trim(p_term),'')='' or coalesce(trim(p_session),'')='' then
+return jsonb_build_object('ok',false,'error','class, term, and session are required');
+end if;
+for s in
+select st.id, coalesce(nullif(trim(st.admission_no),''),st.id::text) sid_ref, st.full_name, st.class
+from public.students st
+where regexp_replace(lower(trim(coalesce(st.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and coalesce(st.status,'active') in ('active','approved')
+loop
+perform public.sc_terminal_rebuild_one(s.id, s.sid_ref, s.full_name, s.class, p_term, p_session);
+n := n + 1;
+end loop;
+rk := public.sc_terminal_rank(p_class, p_term, p_session);
+select count(*) filter (where percentage > 0), count(*) filter (where percentage = 0)
+into scored, unscored from public.report_cards
+where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
+and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
+return jsonb_build_object('ok',true,'generated',n,'with_scores',coalesce(scored,0),
+'without_scores',coalesce(unscored,0),'ranking',rk,
+'expected_load',public.sc_expected_load(p_class,p_term,p_session,false),
+'class',p_class,'term',p_term,'session',p_session);
 end$$;
 grant execute on function public.sc_generate_terminal_reports(text,text,text) to authenticated;
 create or replace function public.sc_reports_recompute(
@@ -4251,86 +4256,86 @@ create or replace function public.sc_reports_recompute(
   p_dry_run boolean default false)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare
-  g record; n_mid int := 0; n_term int := 0; findings jsonb := '[]'::jsonb;
-  changed int := 0; rk_mid jsonb; rk_term jsonb;
+g record; n_mid int := 0; n_term int := 0; findings jsonb := '[]'::jsonb;
+changed int := 0; rk_mid jsonb; rk_term jsonb;
 begin
-  if auth.uid() is null or not (public.is_admin(auth.uid()) or public.is_staff(auth.uid())) then
-    return jsonb_build_object('ok',false,'error','Staff/admin only.');
-  end if;
-  select coalesce(jsonb_agg(x),'[]'::jsonb) into findings from (
-    select jsonb_build_object(
-             'kind','percentage_not_of_expected_load',
-             'class',m.class,'student',m.student_name,'percentage',m.percentage,
-             'expected_total',m.expected_total,'total',m.total) as x
-      from public.midterm_report_cards m
-     where m.has_scores and m.expected_total > 0
-       and abs(m.percentage - round((m.total / nullif(m.expected_total,0)) * 100.0, 2)) > 0.01
-       and (p_class is null or regexp_replace(lower(trim(coalesce(m.class,''))),'[^a-z0-9]','','g')
-                          = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g'))
-    union all
-    select jsonb_build_object(
-             'kind','partial_ranked_above_complete',
-             'class',m.class,'student',m.student_name,'position',m.position,
-             'subjects_sat',m.subjects_sat,'subjects_expected',m.subjects_expected)
-      from public.midterm_report_cards m
-     where m.position is not null and m.subjects_expected > 0 and m.subjects_sat < m.subjects_expected
-       and exists (select 1 from public.midterm_report_cards o
-                    where o.class = m.class and o.term = m.term and o.session = m.session
-                      and o.position > m.position and o.subjects_sat >= o.subjects_expected
-                      and o.subjects_expected > 0)
-       and (p_class is null or regexp_replace(lower(trim(coalesce(m.class,''))),'[^a-z0-9]','','g')
-                          = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g'))
-  ) f;
-  if p_dry_run then
-    return jsonb_build_object('ok',true,'mode','dry_run','findings',findings,
-      'finding_count',jsonb_array_length(findings),
-      'note','Nothing was written. Re-run with p_dry_run => false to repair.');
-  end if;
-  for g in
-    select distinct
-           regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g') k,
-           min(class) cls, min(term) trm, min(session) ses
-      from public.midterm_report_cards
-     where (p_class is null or regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-                            = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g'))
-       and (p_term is null or lower(trim(coalesce(term,'')))=lower(trim(p_term)))
-       and (p_session is null or lower(trim(coalesce(session,'')))=lower(trim(p_session)))
-     group by 1
-  loop
-    perform public.sc_midterm_rebuild_one(m.student_id, m.student_id_ref, m.student_name,
-                                          m.class, m.term, m.session)
-       from public.midterm_report_cards m
-      where regexp_replace(lower(trim(coalesce(m.class,''))),'[^a-z0-9]','','g') = g.k
-        and lower(trim(coalesce(m.term,'')))=lower(trim(coalesce(g.trm,'')))
-        and lower(trim(coalesce(m.session,'')))=lower(trim(coalesce(g.ses,'')));
-    get diagnostics n_mid = row_count;
-    rk_mid := public.sc_midterm_rank(g.cls, g.trm, g.ses);
-  end loop;
-  for g in
-    select distinct
-           regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g') k,
-           min(class) cls, min(term) trm, min(session) ses
-      from public.report_cards
-     where (p_class is null or regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-                            = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g'))
-       and (p_term is null or lower(trim(coalesce(term,'')))=lower(trim(p_term)))
-       and (p_session is null or lower(trim(coalesce(session,'')))=lower(trim(p_session)))
-     group by 1
-  loop
-    perform public.sc_terminal_rebuild_one(r.student_id, r.student_id_ref, r.student_name,
-                                           r.class, r.term, r.session)
-       from public.report_cards r
-      where regexp_replace(lower(trim(coalesce(r.class,''))),'[^a-z0-9]','','g') = g.k
-        and lower(trim(coalesce(r.term,'')))=lower(trim(coalesce(g.trm,'')))
-        and lower(trim(coalesce(r.session,'')))=lower(trim(coalesce(g.ses,'')));
-    get diagnostics n_term = row_count;
-    rk_term := public.sc_terminal_rank(g.cls, g.trm, g.ses);
-  end loop;
-  return jsonb_build_object('ok',true,'mode','applied',
-    'findings_before',findings,'finding_count',jsonb_array_length(findings),
-    'midterm_groups_repaired',n_mid,'terminal_groups_repaired',n_term,
-    'midterm_ranking',rk_mid,'terminal_ranking',rk_term,
-    'rule','Percentage is of the full expected assessment load. Competition ranking. Ties broken by assessments completed, then subjects, then name. Learners below the participation threshold are not ranked.');
+if auth.uid() is null or not (public.is_admin(auth.uid()) or public.is_staff(auth.uid())) then
+return jsonb_build_object('ok',false,'error','Staff/admin only.');
+end if;
+select coalesce(jsonb_agg(x),'[]'::jsonb) into findings from (
+select jsonb_build_object(
+'kind','percentage_not_of_expected_load',
+'class',m.class,'student',m.student_name,'percentage',m.percentage,
+'expected_total',m.expected_total,'total',m.total) as x
+from public.midterm_report_cards m
+where m.has_scores and m.expected_total > 0
+and abs(m.percentage - round((m.total / nullif(m.expected_total,0)) * 100.0, 2)) > 0.01
+and (p_class is null or regexp_replace(lower(trim(coalesce(m.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g'))
+union all
+select jsonb_build_object(
+'kind','partial_ranked_above_complete',
+'class',m.class,'student',m.student_name,'position',m.position,
+'subjects_sat',m.subjects_sat,'subjects_expected',m.subjects_expected)
+from public.midterm_report_cards m
+where m.position is not null and m.subjects_expected > 0 and m.subjects_sat < m.subjects_expected
+and exists (select 1 from public.midterm_report_cards o
+where o.class = m.class and o.term = m.term and o.session = m.session
+and o.position > m.position and o.subjects_sat >= o.subjects_expected
+and o.subjects_expected > 0)
+and (p_class is null or regexp_replace(lower(trim(coalesce(m.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g'))
+) f;
+if p_dry_run then
+return jsonb_build_object('ok',true,'mode','dry_run','findings',findings,
+'finding_count',jsonb_array_length(findings),
+'note','Nothing was written. Re-run with p_dry_run => false to repair.');
+end if;
+for g in
+select distinct
+regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g') k,
+min(class) cls, min(term) trm, min(session) ses
+from public.midterm_report_cards
+where (p_class is null or regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g'))
+and (p_term is null or lower(trim(coalesce(term,'')))=lower(trim(p_term)))
+and (p_session is null or lower(trim(coalesce(session,'')))=lower(trim(p_session)))
+group by 1
+loop
+perform public.sc_midterm_rebuild_one(m.student_id, m.student_id_ref, m.student_name,
+m.class, m.term, m.session)
+from public.midterm_report_cards m
+where regexp_replace(lower(trim(coalesce(m.class,''))),'[^a-z0-9]','','g') = g.k
+and lower(trim(coalesce(m.term,'')))=lower(trim(coalesce(g.trm,'')))
+and lower(trim(coalesce(m.session,'')))=lower(trim(coalesce(g.ses,'')));
+get diagnostics n_mid = row_count;
+rk_mid := public.sc_midterm_rank(g.cls, g.trm, g.ses);
+end loop;
+for g in
+select distinct
+regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g') k,
+min(class) cls, min(term) trm, min(session) ses
+from public.report_cards
+where (p_class is null or regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g'))
+and (p_term is null or lower(trim(coalesce(term,'')))=lower(trim(p_term)))
+and (p_session is null or lower(trim(coalesce(session,'')))=lower(trim(p_session)))
+group by 1
+loop
+perform public.sc_terminal_rebuild_one(r.student_id, r.student_id_ref, r.student_name,
+r.class, r.term, r.session)
+from public.report_cards r
+where regexp_replace(lower(trim(coalesce(r.class,''))),'[^a-z0-9]','','g') = g.k
+and lower(trim(coalesce(r.term,'')))=lower(trim(coalesce(g.trm,'')))
+and lower(trim(coalesce(r.session,'')))=lower(trim(coalesce(g.ses,'')));
+get diagnostics n_term = row_count;
+rk_term := public.sc_terminal_rank(g.cls, g.trm, g.ses);
+end loop;
+return jsonb_build_object('ok',true,'mode','applied',
+'findings_before',findings,'finding_count',jsonb_array_length(findings),
+'midterm_groups_repaired',n_mid,'terminal_groups_repaired',n_term,
+'midterm_ranking',rk_mid,'terminal_ranking',rk_term,
+'rule','Percentage is of the full expected assessment load. Competition ranking. Ties broken by assessments completed, then subjects, then name. Learners below the participation threshold are not ranked.');
 end$$;
 revoke execute on function public.sc_reports_recompute(text,text,text,boolean) from public,anon;
 grant execute on function public.sc_reports_recompute(text,text,text,boolean) to authenticated;
@@ -4339,23 +4344,23 @@ create or replace function public.sc_report_explain(
 returns jsonb language plpgsql stable security definer set search_path=public as $$
 declare r record; load jsonb;
 begin
-  load := public.sc_expected_load(p_class, p_term, p_session, lower(coalesce(p_kind,'midterm')) <> 'terminal');
-  if lower(coalesce(p_kind,'midterm')) = 'terminal' then
-    select * into r from public.report_cards
-     where student_id_ref = p_student_ref and class = p_class and term = p_term and session = p_session;
-  else
-    select * into r from public.midterm_report_cards
-     where student_id_ref = p_student_ref and class = p_class and term = p_term and session = p_session;
-  end if;
-  if not found then return jsonb_build_object('ok',false,'error','No card for that student/term.'); end if;
-  return jsonb_build_object('ok',true,'student',r.student_name,'class',r.class,
-    'total',r.total,'expected_total',r.expected_total,'percentage',r.percentage,
-    'grade',r.grade,'position',r.position,'cohort',r.rank_cohort_size,
-    'subjects_sat',r.subjects_sat,'subjects_expected',r.subjects_expected,
-    'assessments_sat',r.assessments_sat,'assessments_expected',r.assessments_expected,
-    'complete',r.complete,'rankable',r.rankable,'basis',r.rank_basis,
-    'expected_load',load,
-    'working',format('%s marks out of an expected %s = %s%%.', r.total, r.expected_total, r.percentage));
+load := public.sc_expected_load(p_class, p_term, p_session, lower(coalesce(p_kind,'midterm')) <> 'terminal');
+if lower(coalesce(p_kind,'midterm')) = 'terminal' then
+select * into r from public.report_cards
+where student_id_ref = p_student_ref and class = p_class and term = p_term and session = p_session;
+else
+select * into r from public.midterm_report_cards
+where student_id_ref = p_student_ref and class = p_class and term = p_term and session = p_session;
+end if;
+if not found then return jsonb_build_object('ok',false,'error','No card for that student/term.'); end if;
+return jsonb_build_object('ok',true,'student',r.student_name,'class',r.class,
+'total',r.total,'expected_total',r.expected_total,'percentage',r.percentage,
+'grade',r.grade,'position',r.position,'cohort',r.rank_cohort_size,
+'subjects_sat',r.subjects_sat,'subjects_expected',r.subjects_expected,
+'assessments_sat',r.assessments_sat,'assessments_expected',r.assessments_expected,
+'complete',r.complete,'rankable',r.rankable,'basis',r.rank_basis,
+'expected_load',load,
+'working',format('%s marks out of an expected %s = %s%%.', r.total, r.expected_total, r.percentage));
 end$$;
 grant execute on function public.sc_report_explain(text,text,text,text,text) to authenticated;
 drop view if exists public.report_subject_totals cascade;
@@ -4918,3 +4923,149 @@ case when coalesce(p_dry_run,false) then ' (dry run — nothing changed).' else 
 end);
 end $$;
 revoke all on function public.sc_report_remap_cbt(uuid,text,uuid,boolean) from public, anon;
+grant execute on function public.sc_report_remap_cbt(uuid,text,uuid,boolean) to authenticated;
+/* V12.70 (item 10) — CHANGING A CBT'S REPORT COLUMN MOVES ITS SCORES.
+   Reported: a tutor mapped a CBT to the wrong report column, the learners sat
+   it, the results were pushed; he corrected the column, regraded, pushed again,
+   and the mid-term report showed the CBT TWICE — once under each column.
+   Two things had to happen and only one did:
+     • the score rows must MOVE to the new column (never be duplicated), and
+     • the mid-term sheet, which is a stored snapshot, must be rebuilt.
+   `sc_report_remap_cbt` moves them; nothing called it on edit, so the next push
+   added a second copy. This trigger is that link: SERVER-side, AFTER UPDATE,
+   only when `report_column` changed, and a remap failure is recorded (never
+   thrown) — `sc_report_repair_all` can always sweep afterwards. */
+create or replace function public.sc_cbt_report_column_changed()
+returns trigger language plpgsql security definer set search_path=public as $$
+declare res jsonb; e public.cbt_exams%rowtype;
+begin
+if coalesce(btrim(new.report_column),'') = coalesce(btrim(old.report_column),'') then
+return new;
+end if;
+if coalesce(btrim(new.report_column),'') = '' then
+return new;      -- mapping removed: leave the existing scores alone, do not guess a destination
+end if;
+begin
+res := public.sc_report_remap_cbt(new.id, new.report_column, null, false);
+exception when others then
+begin
+insert into public.sc_install_state(key, details)
+values ('v12.70-remap-failed-'||new.id::text,
+jsonb_build_object('exam',coalesce(new.code,''),'to',new.report_column,'error',sqlerrm,'at',now()))
+on conflict (key) do update set details = excluded.details;
+exception when others then null;
+end;
+return new;
+end;
+begin
+insert into public.sc_install_state(key, details)
+values ('v12.70-last-remap-'||new.id::text,
+jsonb_build_object('exam',coalesce(new.code,''),'to',new.report_column,'result',res,'at',now()))
+on conflict (key) do update set details = excluded.details;
+exception when others then null;
+end;
+return new;
+end $$;
+drop trigger if exists trg_cbt_report_column_moves_scores on public.cbt_exams;
+create trigger trg_cbt_report_column_moves_scores
+after update of report_column on public.cbt_exams
+for each row execute function public.sc_cbt_report_column_changed();
+create or replace function public.sc_report_recolumn(p_exam_id uuid, p_new_column text,
+p_dry_run boolean default false)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare me uuid := auth.uid(); e public.cbt_exams%rowtype; res jsonb; st record; n_rebuilt int := 0;
+begin
+if me is null or not (coalesce(public.is_staff(me),false) or coalesce(public.is_admin(me),false)) then
+return jsonb_build_object('ok',false,'error','Only staff can re-map CBT scores.');
+end if;
+select * into e from public.cbt_exams where id = p_exam_id;
+if not found then return jsonb_build_object('ok',false,'error','Exam not found.'); end if;
+res := public.sc_report_remap_cbt(p_exam_id, p_new_column, null, coalesce(p_dry_run,false));
+if coalesce(res->>'ok','false') <> 'true' then return res; end if;
+if not coalesce(p_dry_run,false) then
+for st in
+select distinct x.student_id, x.student_id_ref, x.student_name
+from public.report_scores x
+where x.source like 'cbt:%'
+and nullif(regexp_replace(x.source,'^cbt:',''),'')::uuid in
+(select cr.id from public.cbt_results cr where cr.exam_id = p_exam_id)
+loop
+begin
+perform public.sc_midterm_rebuild_one(st.student_id, st.student_id_ref, st.student_name,
+coalesce(e.class,''), coalesce(e.term,''), coalesce(e.session,''));
+n_rebuilt := n_rebuilt + 1;
+exception when others then null;
+end;
+end loop;
+begin perform public.sc_midterm_rank(coalesce(e.class,''), coalesce(e.term,''), coalesce(e.session,'')); exception when others then null; end;
+begin perform public.sc_terminal_rank(coalesce(e.class,''), coalesce(e.term,''), coalesce(e.session,'')); exception when others then null; end;
+end if;
+return res || jsonb_build_object('snapshots_rebuilt', n_rebuilt, 'column', p_new_column);
+end $$;
+revoke all on function public.sc_report_recolumn(uuid,text,boolean) from public, anon;
+grant execute on function public.sc_report_recolumn(uuid,text,boolean) to authenticated;
+create or replace function public.sc_report_repair_all(p_class text default null,
+p_term text default null,
+p_session text default null,
+p_dry_run boolean default false)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare me uuid := auth.uid(); aud jsonb; r record; remap jsonb;
+n_exams int := 0; n_moved int := 0; n_orphans int := 0; n_dupes int := 0;
+n_rebuilt int := 0; report jsonb := '[]'::jsonb;
+cur record; t_term text; t_session text; dry boolean := coalesce(p_dry_run,false);
+begin
+if me is null or not (coalesce(public.is_staff(me),false) or coalesce(public.is_admin(me),false)) then
+return jsonb_build_object('ok',false,'error','Only staff can repair report sources.');
+end if;
+select term, session into cur from public.academic_periods where is_current = true limit 1;
+t_term    := coalesce(nullif(btrim(p_term),''),    cur.term,    '');
+t_session := coalesce(nullif(btrim(p_session),''), cur.session, '');
+select count(*) into n_orphans from public.report_scores rs
+where rs.source like 'cbt:%'
+and nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid is not null
+and not exists (select 1 from public.cbt_results cr
+where cr.id = nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid)
+and (coalesce(btrim(p_class),'') = ''
+or regexp_replace(lower(btrim(coalesce(rs.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(btrim(coalesce(p_class,''))),'[^a-z0-9]','','g'));
+if n_orphans > 0 and not dry then
+delete from public.report_scores rs
+where rs.source like 'cbt:%'
+and nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid is not null
+and not exists (select 1 from public.cbt_results cr
+where cr.id = nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid)
+and (coalesce(btrim(p_class),'') = ''
+or regexp_replace(lower(btrim(coalesce(rs.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(btrim(coalesce(p_class,''))),'[^a-z0-9]','','g'));
+end if;
+for r in
+select distinct cr.exam_id, ce.report_column, ce.title
+from public.report_scores rs
+join public.cbt_results cr on cr.id = nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid
+join public.cbt_exams   ce on ce.id = cr.exam_id
+join public.assessment_columns ac on ac.id = rs.column_id
+where rs.source like 'cbt:%'
+and coalesce(btrim(ce.report_column),'') <> ''
+and lower(btrim(ac.name)) <> lower(btrim(ce.report_column))
+and (coalesce(btrim(p_class),'') = ''
+or regexp_replace(lower(btrim(coalesce(ce.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(btrim(coalesce(p_class,''))),'[^a-z0-9]','','g'))
+loop
+remap := public.sc_report_remap_cbt(r.exam_id, r.report_column, null, dry);
+n_exams := n_exams + 1;
+n_moved := n_moved + coalesce((remap->>'moved')::int, 0);
+report := report || jsonb_build_array(jsonb_build_object(
+'exam', coalesce(r.title,''), 'destination', coalesce(r.report_column,''),
+'moved', coalesce((remap->>'moved')::int,0), 'ok', coalesce((remap->>'ok')::boolean,false),
+'message', coalesce(remap->>'message', remap->>'error','')));
+end loop;
+select count(*) into n_dupes from (
+select rs.student_id_ref, rs.class, rs.subject, rs.term, rs.session,
+nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid rid, count(*) c
+from public.report_scores rs
+where rs.source like 'cbt:%'
+and (coalesce(btrim(p_class),'') = ''
+or regexp_replace(lower(btrim(coalesce(rs.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(btrim(coalesce(p_class,''))),'[^a-z0-9]','','g'))
+group by 1,2,3,4,5,6 having count(*) > 1) d;
+if n_dupes > 0 and not dry then
