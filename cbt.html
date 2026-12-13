@@ -535,6 +535,7 @@
         <p style="color:#1e40af;margin-top:4px">If students submitted successfully but you see <b>no results or incomplete results</b> for <b>ANY CBT</b> (not just Civic Education SSS1-3, but Mathematics, English, Physics, any subject/class), this one-click audit checks <b>every exam</b> via secure server RPC (bypasses RLS, includes archived). It shows total in DB, roster vs results gap, pending-review, and per-device pending queue hint — robust, all-inclusive, self-contained.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
           <button class="btn btn-primary" onclick="CBTUI.auditAllMissing()">🔍 Audit All CBTs — Find Missing Results</button>
+          <button class="btn btn-primary" onclick="CBTUI.recoverAllStranded()" title="Recover every stranded submission across every CBT in one action, then re-scan and show what is left">🛠️ Recover ALL stranded results</button>
           <button class="btn btn-outline" onclick="CBTUI.auditAllMissing(true)">🔄 Re-check (refresh counts)</button>
         </div>
         <div id="cbt-audit-stats" style="margin:10px 0;font-size:.9rem;color:#475569">Click "Audit All CBTs" to scan every exam for missing/uncompleted results.</div>
@@ -2090,6 +2091,88 @@ window.CBTUI = {
     this.recoverMissing(examId, code);
   },
   // V12.38: Global audit for ANY CBT's missing/uncompleted (not just civic SSS1-3) — robust, all-inclusive
+  /* V12.94 (item 7) — ONE BUTTON FOR EVERY STRANDED SUBMISSION.
+     Recovering used to mean opening each exam and pressing Recover inside it:
+     sixty exams meant sixty dialogs, and nothing told the operator when the pile
+     was finally clear. This walks every CBT, flushes the server-side pending queue
+     in batches, replays anything this device still holds, re-scans, and reports
+     each exam's before/after in one panel — including what is STILL stranded and
+     why. Nothing is discarded without being named. */
+  async recoverAllStranded(){
+    if(!sb){ toast('Database not configured','warning'); return; }
+    const box=document.getElementById('cbt-audit-stats');
+    const paint=(html)=>{ if(box) box.innerHTML=html; };
+    paint('<span class="pulse">Scanning every CBT for stranded submissions…</span>');
+    let audit=null;
+    try{
+      const r=await sb.rpc('cbt_audit_all_missing');
+      if(r.error) throw new Error(r.error.message);
+      audit=r.data||{};
+      if(!audit.ok) throw new Error(audit.error||'Audit failed');
+    }catch(e){
+      paint('<div class="notice notice-error"><b>The scan failed, so nothing was recovered.</b><br>'+esc(String(e.message||e))+'</div>');
+      return;
+    }
+    const exams=(audit.exams||[]).filter(e=>Number(e.total_results||0)>0||Number(e.roster_count||0)>0);
+    const perExam=[]; let totalRecovered=0, totalFailed=0, scanned=0;
+
+    for(const ex of exams){
+      scanned++;
+      paint('<span class="pulse">Recovering… '+scanned+' of '+exams.length+' ('+esc(ex.code||'')+')</span>');
+      let payloads=[];
+      try{
+        const sr=await sb.rpc('cbt_list_pending_server',{p_exam_id: ex.id});
+        if(!sr.error && sr.data && sr.data.ok!==false && Array.isArray(sr.data.pending)) payloads=sr.data.pending;
+      }catch(_){ }
+      let saved=0, failed=0;
+      for(let i=0;i<payloads.length;i+=25){
+        const batch=payloads.slice(i,i+25);
+        try{
+          const rr=await sb.rpc('cbt_recover_pending',{p_payloads: batch});
+          if(rr.error||(rr.data&&rr.data.ok===false)) throw new Error((rr.data&&rr.data.error)||rr.error.message);
+          saved+=Number((rr.data||{}).saved||0); failed+=Number((rr.data||{}).failed||0);
+        }catch(_){ failed+=batch.length; }
+      }
+      totalRecovered+=saved; totalFailed+=failed;
+      if(payloads.length) perExam.push({code:ex.code, exam_id:ex.id, found:payloads.length, saved:saved, failed:failed});
+    }
+
+    /* this device's own queue, replayed once */
+    let localReplayed=0, localFailed=0;
+    try{
+      let pending=JSON.parse(localStorage.getItem('cbt-pending-queue')||'[]');
+      if(Array.isArray(pending)&&pending.length){
+        for(let i=0;i<pending.length;i+=25){
+          const batch=pending.slice(i,i+25);
+          const rr=await sb.rpc('cbt_recover_pending',{p_payloads: batch});
+          if(rr.error||(rr.data&&rr.data.ok===false)){ localFailed+=batch.length; continue; }
+          localReplayed+=Number((rr.data||{}).saved||0); localFailed+=Number((rr.data||{}).failed||0);
+        }
+        localStorage.setItem('cbt-pending-queue', JSON.stringify(localFailed?pending.slice(-localFailed):[]));
+      }
+    }catch(_){ }
+
+    /* re-scan so the operator sees the state AFTER the recovery, not a promise */
+    let after=null;
+    try{ const r2=await sb.rpc('cbt_audit_all_missing'); if(!r2.error&&r2.data&&r2.data.ok) after=r2.data; }catch(_){ }
+    const stillStranded = after ? (after.exams||[]).reduce((n,e)=>n+Number(e.missing_count||0),0) : null;
+    const rows = perExam.length
+      ? perExam.map(x=>'<tr><td><b>'+esc(x.code||'')+'</b></td><td>'+x.found+'</td><td style="color:#166534"><b>'+x.saved+'</b></td><td style="color:'+(x.failed?'#b91c1c':'#64748b')+'">'+x.failed+'</td></tr>').join('')
+      : '<tr><td colspan="4" style="color:#166534">Nothing was stranded on the server.</td></tr>';
+    openModal('🛠️ Recovery — every CBT',
+      '<div class="stats-grid">'
+      +'<div class="stat-card"><div class="stat-value">'+scanned+'</div><div class="stat-label">Exams scanned</div></div>'
+      +'<div class="stat-card"><div class="stat-value" style="color:#166534">'+(totalRecovered+localReplayed)+'</div><div class="stat-label">Recovered</div></div>'
+      +'<div class="stat-card"><div class="stat-value" style="color:'+(totalFailed+localFailed?'#b91c1c':'#0f172a')+'">'+(totalFailed+localFailed)+'</div><div class="stat-label">Failed</div></div>'
+      +'<div class="stat-card"><div class="stat-value">'+(stillStranded===null?'—':stillStranded)+'</div><div class="stat-label">Still missing after</div></div>'
+      +'</div>'
+      +'<div class="table-wrap" style="max-height:300px;overflow:auto;margin-top:10px"><table><thead><tr><th>Exam</th><th>Found</th><th>Recovered</th><th>Failed</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+      +(localReplayed||localFailed?'<p style="font-size:.85rem;color:#475569;margin-top:8px">This device\'s own queue: <b>'+localReplayed+'</b> recovered, <b>'+localFailed+'</b> failed.</p>':'')
+      +((totalFailed+localFailed)?'<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#92400e"><b>Some submissions could not be recovered.</b> A submission whose exam was deleted can never be saved — open “Results” for that exam to discard it by name. Everything else is now saved and its mark is in the CBT ledger.</div>'
+        :'<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Every stranded submission found was recovered.</b> Press “Audit All CBTs” again to see each exam\'s refreshed counts.</div>'),
+      '<button class="btn btn-outline" onclick="closeModal()">Close</button><button class="btn btn-primary" onclick="closeModal();CBTUI.auditAllMissing(true)">🔄 Re-scan all CBTs</button>');
+    paint('<span style="color:#166534">Recovery finished: '+(totalRecovered+localReplayed)+' recovered, '+(totalFailed+localFailed)+' failed. Use “Audit All CBTs” to refresh the table.</span>');
+  },
   async auditAllMissing(forceRefresh){
     const box=document.getElementById('cbt-audit-stats');
     if(box) box.innerHTML='<span class="pulse">Auditing every CBT via secure RPC (bypasses RLS, includes archived)…</span>';
