@@ -1,17 +1,18 @@
 {
  "_meta": {
-  "built_bytes": 998994,
-  "built_from_bytes": 1612770,
+  "built_bytes": 999191,
+  "built_from_bytes": 1613414,
   "removed": {
    "banner-rule": 437,
    "banner-trimmed": 116,
    "blank-squeezed": 1,
    "block-comment-bytes": 17169,
    "body-comment-bytes": 1300,
+   "body-comments-stripped": 384,
    "comment-fitted": 277,
    "covered-grant": 34,
    "covered-revoke": 17,
-   "deindented": 31607,
+   "deindented": 31670,
    "duplicate-enable-rls": 28,
    "duplicate-grant": 12,
    "duplicate-install-marker": 28,

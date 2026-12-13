@@ -3037,7 +3037,7 @@ if public.sc_is_prep_assessment(e.assessment_type) then
 return jsonb_build_object('ok',false,'error','purpose_not_reportable','message','This is a rehearsal (prep) exam. Its scores belong on the prep report, never on a report card.');
 end if;
 select * into col from public.assessment_columns ac
-where ac.class=e.class and (ac.subject='*' or lower(trim(ac.subject))=lower(trim(coalesce(e.subject,''))))
+where ac.class=e.class and (coalesce(btrim(ac.subject),'') in ('','*') or lower(trim(ac.subject))=lower(trim(coalesce(e.subject,''))))
 and lower(trim(ac.term))=lower(trim(e.term))
 and lower(trim(ac.session))=lower(trim(e.session)) and lower(trim(ac.name))=lower(trim(dest))
 order by (ac.subject='*') asc, ac.created_at asc limit 1;
@@ -3050,7 +3050,7 @@ coalesce((select max(position)+1 from public.assessment_columns where class=e.cl
 on conflict(class,subject,term,session,name) do nothing;
 get diagnostics insert_count=row_count;inserted_column:=insert_count=1;
 select * into col from public.assessment_columns ac
-where ac.class=e.class and (ac.subject='*' or lower(trim(ac.subject))=lower(trim(coalesce(e.subject,''))))
+where ac.class=e.class and (coalesce(btrim(ac.subject),'') in ('','*') or lower(trim(ac.subject))=lower(trim(coalesce(e.subject,''))))
 and lower(trim(ac.term))=lower(trim(e.term))
 and lower(trim(ac.session))=lower(trim(e.session)) and lower(trim(ac.name))=lower(trim(dest))
 order by (ac.subject='*') asc, ac.created_at asc limit 1;

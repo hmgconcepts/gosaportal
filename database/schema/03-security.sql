@@ -78,7 +78,6 @@ and lower(btrim(coalesce(ac.term,'')))    = lower(btrim(coalesce(e.term,'')))
 and lower(btrim(coalesce(ac.session,''))) = lower(btrim(coalesce(e.session,'')))
 and lower(btrim(coalesce(ac.name,'')))    = lower(btrim(dest))
 order by (btrim(coalesce(ac.subject,'')) = '*') asc, ac.created_at asc limit 1;
-/* delete this exam's scores from every column except the destination */
   delete from public.report_scores rs
    where rs.source like 'cbt:%'
      and nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid in
@@ -2119,7 +2118,6 @@ matched := true;
 if coalesce(pick.arm_exact,false) then
 mby := case when pick.term_exact then 'exact_term' else 'current_term_label' end;
 elsif coalesce(pick.name_arm,false) and pick.n_name = 1 then
-/* the arm was written into the class name ("JSS 1A"); the price list is per (class,arm) */
 mby := case when pick.term_exact then 'exact_term_from_class_name'
 else 'current_term_label_from_class_name' end;
 elsif coalesce(pick.arm_blank,false) and pick.n_blank = 1 then
@@ -4741,9 +4739,19 @@ select coalesce(array_agg(distinct s),'{}') into subj_list from (
 select nullif(btrim(name),'') s from public.subjects) t
 where s is not null and btrim(s)<>'';
 end if;
+/* V12.94 (round 61) — all-school-wide columns used to refuse; try report_scores,
+then fall back to one class-wide mark (subject '') instead of refusing. */
 if coalesce(array_length(subj_list,1),0)=0 then
-/* last resort: the class's own CBT column headings and the students' class */
-return jsonb_build_object('ok',false,'error','No subject is registered for this class and period, so there is no attendance column to fill. Add the subjects in Settings → Subjects, then push again.'); end if;
+select coalesce(array_agg(distinct s),'{}') into subj_list from (
+select nullif(btrim(r.subject),'') s from public.report_scores r
+where public.sc_normalize_name(r.class)=public.sc_normalize_name(p_class)
+and public.sc_normalize_name(r.term)=public.sc_normalize_name(p_term)
+and public.sc_normalize_name(r.session)=public.sc_normalize_name(p_session)) t
+where s is not null and btrim(s)<>'';
+end if;
+if coalesce(array_length(subj_list,1),0)=0 then
+subj_list := array[''];
+end if;
 for st in select id, full_name, admission_no, class from public.students
 where public.sc_normalize_name(class)=public.sc_normalize_name(p_class)
 and coalesce(status,'active') not in ('left','inactive') loop
@@ -4769,7 +4777,7 @@ where public.sc_normalize_name(c.term)=public.sc_normalize_name(p_term)
 and public.sc_normalize_name(c.session)=public.sc_normalize_name(p_session)
 and ( lower(btrim(c.name))=lower(btrim(coalesce(nullif(btrim(p_column),''),'Attendance')))
 or (nullif(btrim(p_column),'') is null and c.name ilike 'attendance%') )
-and (public.sc_normalize_name(c.subject)=public.sc_normalize_name(subj) or c.subject='*')
+and (coalesce(btrim(c.subject),'') in ('','*') or public.sc_normalize_name(c.subject)=public.sc_normalize_name(subj))
 order by case when public.sc_normalize_name(c.class)=public.sc_normalize_name(p_class) then 0 else 1 end,
 case when coalesce(btrim(c.subject),'')='*' then 1 else 0 end, c.position limit 1;
 /* V12.94 (items 6, 8) — NO AUTOMATIC COLUMN. If the admin's sheet has no
@@ -4787,7 +4795,7 @@ where public.sc_normalize_name(c.term)=public.sc_normalize_name(p_term)
 and public.sc_normalize_name(c.session)=public.sc_normalize_name(p_session)
 and ( lower(btrim(c.name))=lower(btrim(coalesce(nullif(btrim(p_column),''),'Attendance')))
 or (nullif(btrim(p_column),'') is null and c.name ilike 'attendance%') )
-and (public.sc_normalize_name(c.subject)=public.sc_normalize_name(subj) or c.subject='*')
+and (coalesce(btrim(c.subject),'') in ('','*') or public.sc_normalize_name(c.subject)=public.sc_normalize_name(subj))
 order by case when public.sc_normalize_name(c.class)=public.sc_normalize_name(p_class) then 0 else 1 end,
 case when coalesce(btrim(c.subject),'')='*' then 1 else 0 end, c.position limit 1;
 if cid is null then
@@ -5185,7 +5193,7 @@ from public.assessment_columns ac
 where public.sc_period_norm(ac.term)=public.sc_period_norm(e.term)
 and public.sc_period_norm(ac.session)=public.sc_period_norm(e.session)
 and lower(btrim(ac.name))=lower(btrim(dest))
-and (public.sc_period_norm(ac.subject)=public.sc_period_norm(subj) or ac.subject='*')
+and (coalesce(btrim(ac.subject),'') in ('','*') or public.sc_period_norm(ac.subject)=public.sc_period_norm(subj))
 order by (public.sc_period_norm(ac.class)=public.sc_period_norm(e.class)) desc,
 (ac.subject='*') asc, ac.created_at asc limit 1;
 exit when cid is not null or i=2;
@@ -5398,7 +5406,8 @@ cross join lateral (select count(*) n, max(rs.source) src, max(rs.updated_at) at
 from public.report_scores rs where rs.column_id=ac.id
 and public.sc_period_norm(rs.term)=public.sc_period_norm(p_term)
 and public.sc_period_norm(rs.session)=public.sc_period_norm(p_session)) x
-where public.sc_period_norm(ac.class)=public.sc_period_norm(p_class)
+where (coalesce(btrim(ac.class),'') in ('','*')
+or public.sc_period_norm(ac.class)=public.sc_period_norm(p_class))
 and public.sc_period_norm(ac.term)=public.sc_period_norm(p_term)
 and public.sc_period_norm(ac.session)=public.sc_period_norm(p_session);
 select count(*), max(r.updated_at) into sheets, ls from public.report_cards r
@@ -5430,7 +5439,6 @@ en:=least(en,current_date);
 select count(*) into learners from public.students st
 where public.sc_normalize_name(st.class)=public.sc_normalize_name(p_class)
 and coalesce(st.status,'active') not in ('left','inactive');
-/* which sessions exist on each day — 'am', 'pm', or 'day' (a whole-day mark) */
 select coalesce(jsonb_object_agg(t.k,t.v),'{}'::jsonb) into cov from (
 select to_char(a.date,'YYYY-MM-DD') k,
 jsonb_object_agg(lower(coalesce(nullif(btrim(a.slot),''),'day')),true) v
@@ -5573,7 +5581,8 @@ revoke all on function public.sc_prep_refusal(text,text) from public, anon;
 create or replace function public.sc_cbt_default_destination(p_class text, p_term text, p_session text)
 returns text language sql stable security definer set search_path=public as $$
 select ac.name from public.assessment_columns ac
-where public.sc_period_norm(ac.class)=public.sc_period_norm(p_class)
+where (coalesce(btrim(ac.class),'') in ('','*')
+or public.sc_period_norm(ac.class)=public.sc_period_norm(p_class))
 and public.sc_period_norm(ac.term)=public.sc_period_norm(p_term)
 and public.sc_period_norm(ac.session)=public.sc_period_norm(p_session)
 and (coalesce(ac.source,'')='cbt' or ac.name ilike '%cbt%' or ac.name ilike '%computer%exam%')
