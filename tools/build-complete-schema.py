@@ -1007,6 +1007,48 @@ def build(raw: str) -> tuple[str, dict]:
     if len(out) != _before:
         stats['blank-lines-collapsed'] = _before - len(out)
 
+    # ---- 10a3. indentation is not SQL (V12.94 round 59) ----------------------
+    # The 1,000,000-byte box is the binding constraint and leading spaces inside a
+    # function body carry no meaning to PostgreSQL. They are stripped ONLY when the
+    # line does not begin inside a single-quoted literal (a comment or a message
+    # split over two lines), so no string value can change by one byte.
+    def _strip_indent(text):
+        out, in_dollar, tag = [], False, ''
+        in_str = False
+        for line in text.split('\n'):
+            started_in_str = in_str
+            stripped = line
+            if not started_in_str:
+                stripped = line.rstrip()
+                if in_dollar:
+                    stripped = stripped.lstrip(' \t')
+            # update single-quote state for the whole line (handles '' escapes)
+            i = 0
+            while i < len(stripped):
+                ch = stripped[i]
+                if ch == "'":
+                    if in_str and i + 1 < len(stripped) and stripped[i+1] == "'":
+                        i += 2
+                        continue
+                    in_str = not in_str
+                i += 1
+            if not in_dollar:
+                for m in re.finditer(r'\$([A-Za-z_][A-Za-z0-9_]*)?\$', stripped):
+                    if in_dollar and m.group(0) == tag:
+                        in_dollar = False
+                    elif not in_dollar:
+                        in_dollar, tag = True, m.group(0)
+            else:
+                for m in re.finditer(r'\$([A-Za-z_][A-Za-z0-9_]*)?\$', stripped):
+                    if m.group(0) == tag:
+                        in_dollar = False
+            out.append(stripped)
+        return '\n'.join(out)
+    _before = len(out)
+    out = _strip_indent(out)
+    if len(out) != _before:
+        stats['indentation-stripped'] = _before - len(out)
+
     # ---- 10b. comment-on statements fitted to one short line (V12.86) --------
     # The pack is pasted into a 1,000,000-byte box. These `comment on` values are
     # documentation for whoever opens the database; the full wording lives in the
