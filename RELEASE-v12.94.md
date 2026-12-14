@@ -920,6 +920,69 @@ returns 10, and a page that never heard of the file is fixed the moment it assig
   it was an unused heading. `SCSubjects.dropEmptyColumns` removes it from the sheet and
   names it in the diagnostic. A column flagged `keep_empty`/`print_empty` is never dropped.
 
+## Round 64 — what the uploaded PDFs proved
+
+Four faults were visible in the six sheets you sent:
+
+| Evidence in the PDF | Fault | Fixed by |
+|---|---|---|
+| Class Broadsheet JSS 2 lists names that are not in JSS 2 | the sheet built its learner list from score rows, not from the roster | roster is the authority; strays are named and offered for repair |
+| Subject Broadsheet BIOLOGY (SSS 3): **396 students** | same fault on the subject sheet | same gate |
+| A “Coding and Robotics” column on a junior sheet | a heading survived on being *registered* plus marks from *some* class | a heading must also be a subject this class may offer (level + department, or evidence of its own marks) |
+| Termly Report Card: “Ranked 19 of 39 on 37.40% of the **full 1-subject load**” | the register filter removed a learner's own marked subjects | a mark is evidence: a subject the learner has marks in is never removed; the register only decides which EMPTY subject a card may add |
+| “No output generated” for JSS 1 | the sheet could be empty for five different reasons and said none of them | the page now states roster size, marks found, class spellings in existence, columns designed and periods in use |
+| Report logo not the school's | every sheet hard-coded `assets/img/logo.svg` | school's uploaded crest → bundled **GOSA mark** → generic file |
+
+## Round 64 — repairs the admin can run
+
+- **🧭 Learners filed in the wrong class** — every mark whose learner's own record names a
+  different class, grouped by learner, with the two honest repairs: **re-file** the mark
+  to the class the learner is actually in (nothing is lost) and **delete** the marks of
+  learners who do not exist at all (the only rows that can never be right). Nothing
+  changes until you agree, and orphan deletion asks a second time.
+- **📋 Whole-school readiness audit** — every class, learners, marks, verdict, and the one
+  thing to correct first, with a CSV export. This is the answer to “can we print yet?”
+- **Terms and sessions in the processing console are now drop-downs**, built from the
+  current period, every period the admin designed columns for, and the academic calendar.
+  A typed “first term” was silently a different period from the one pushed into.
+- **The class broadsheet now carries its own legend**: how AVG % is computed, the subject
+  count, the subjects deliberately not shown, the note that empty columns are omitted,
+  the class teacher and the print date.
+
+## Round 65 — push → print, proven in one process (t104)
+
+Every complaint from rounds 55–64 had the same shape: *"the push says success and the
+card is blank."* The SQL suites proved the writes; the engine suites proved the render;
+**nothing joined them on the exact template this school uses** — `Attendance · Assignment
+· C/A 1 · CBT EXAM · Paper Exam`, designed **once, school-wide** (`class '*'`,
+`subject '*'`).
+
+`t104` (**18/0**) does the whole journey in one PostgreSQL:
+
+1. a real register (six school days, two sessions a day) and
+   `sc_push_attendance_per_subject` for **JSS 1, JSS 2 and SSS 2** — every class writes,
+   including the two that used to get nothing, and the mark exists for **every subject**;
+2. three CBT categories — assignment, midterm and a **multi-subject exam** — pushed
+   through `sc_cbt_push_columns_v3` into their own designed columns;
+3. the column count is unchanged: **no push created a column**;
+4. the real `report-engine.js` then renders the card **from that same database**, and the
+   printed Mathematics row is asserted to carry the numbers that were written:
+
+```
+Mathematics   3   2.50   5   10   —   6/6 100%   20.50 / 40   D   2nd   Credit
+              ↑Attendance ↑Assignment ↑C/A1 ↑CBT
+```
+
+That is item 10 (attendance reaches every subject), item 12 (each CBT category in its own
+column, nothing omitted, no new column) and items 6/7/13 (a pushed score is printed)
+proven end to end rather than argued.
+
+**One honest correction to my earlier reports:** two of t104's first assertions failed and
+the fault was in the *test*, not the product — the card prints `10` where I expected
+`10.00`, and the fixture had pushed attendance against an empty register (so the honest
+answer was `0`). The engine was printing correctly; the test was reading naively. The
+assertions now compare numerically and the fixture takes a real register first.
+
 ## Open
 * `t87` (push reaches the card) and `tmp-bulk-timeout` are slow in this sandbox
   (load average 8 on 2 shared cores); both are being re-measured.

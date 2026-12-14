@@ -1203,6 +1203,10 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         '<button type="button" class="btn btn-primary" id="rc-add-col">+ Add column</button></div>' +
         '<div id="rc-scale-host" style="margin-top:14px">' + this.scaleEditorHtml() + '</div>' +
         '<div style="margin-top:12px"><button type="button" class="btn btn-sm btn-outline" onclick="RC.purgeMachineColumns()">🧹 Remove columns the system created for itself</button>'
+        + '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">'
+        + '<button type="button" class="btn btn-sm btn-outline" onclick="RC.fixClassMembership()">🧭 Learners filed in the wrong class</button>'
+        + '<button type="button" class="btn btn-sm btn-outline" onclick="RC.auditAllClasses()">📋 Whole-school readiness audit</button>'
+        + '</div>'
         + '<span style="font-size:.8rem;color:#64748b;margin-left:8px">Headings like <code>assignment.BSVRWT(5)</code> — never anything an admin typed.</span></div>';
       $('rc-add-col').addEventListener('click', () => this.addCol());
       $('rc-cols').querySelectorAll('[data-edit-col]').forEach(btn=>btn.addEventListener('click',()=>this.editCol(btn.dataset.editCol)));
@@ -1229,6 +1233,128 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
        A heading the school never designed cannot be a destination: it must not exist.
        This finds them by their machine signature (NAME.CODE(max)), SHOWS every one
        with the number of marks it holds, and deletes only after the operator agrees. */
+    /* ==================================================================
+       V12.94 (round 64, item 7) — LEARNERS FILED IN THE WRONG CLASS.
+       A mark row names a learner and a class. When the learner's own record says a
+       different class, the sheet of the class he is NOT in still printed his name.
+       This finds every such row, groups it by learner, and offers the two honest
+       repairs: RE-FILE the mark to the class the learner is actually in (nothing is
+       lost), and DELETE the marks of learners who do not exist at all (those are the
+       only rows that can never be right). Nothing is changed until you agree.
+       ================================================================== */
+    async fixClassMembership(){
+      if(!this._isAdminNow()){ toast('Only an administrator can repair class membership.','warning'); return; }
+      const K = (v) => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+      toast('Reading every mark…','info',3000);
+      let st = [], sc = [];
+      try{ const r = await sb.from('students').select('id,full_name,admission_no,class,status').limit(20000); st = r.data||[]; }catch(e){ toast('Could not read the students: '+(e.message||e),'danger'); return; }
+      try{ const r = await sb.from('report_scores').select('id,student_id,student_id_ref,student_name,class,subject,column_id').limit(50000); sc = r.data||[]; }catch(e){ toast('Could not read the marks: '+(e.message||e),'danger'); return; }
+      const byId = new Map(); const byRef = new Map(); const byName = new Map();
+      st.forEach(x => { if(x.id) byId.set(String(x.id), x); if(x.admission_no) byRef.set(K(x.admission_no), x); if(x.full_name) byName.set(K(x.full_name), x); });
+      const who = r => byId.get(String(r.student_id||'')) || byRef.get(K(r.student_id_ref)) || byName.get(K(r.student_name)) || null;
+      const misfiled = sc.filter(r => { const s = who(r); return s && String(s.class||'').trim() && K(s.class) !== K(r.class); });
+      const orphans = sc.filter(r => !who(r));
+      const refile = new Map(), orphanNames = new Map();
+      misfiled.forEach(r => { const s = who(r); const k = String(s.id||s.admission_no||s.full_name); const cur = refile.get(k) || {name: s.full_name||r.student_name, from: r.class, to: s.class, n: 0}; cur.n++; refile.set(k, cur); });
+      orphans.forEach(r => { const k = String(r.student_id_ref||r.student_name||'?'); const cur = orphanNames.get(k) || {name: r.student_name||r.student_id_ref, cls: r.class, n: 0}; cur.n++; orphanNames.set(k, cur); });
+      const reList = [...refile.values()];
+      const orList = [...orphanNames.values()];
+      this._refile = misfiled; this._orphans = orphans;
+      const t = (rows, head) => '<div class="table-wrap" style="max-height:240px;overflow:auto"><table><thead><tr>' + head.map(h => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>'
+        + rows.map(r => '<tr>' + r.map(c => '<td>' + esc(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
+      openModal('🧭 Learners filed in a class they are not in',
+        (reList.length
+          ? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>' + misfiled.length + ' mark(s) belong to ' + reList.length + ' learner(s) whose own record names a different class.</b> Re-filing moves the mark to the class they are actually in — no mark is lost.</div>'
+            + t(reList.map(r => [r.name, r.from || '(blank)', r.to, r.n]), ['Learner','Mark filed under','Actually in','Marks'])
+          : '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534">No mark is filed under a class its learner does not belong to.</div>')
+        + (orList.length
+          ? '<div class="notice" style="background:#fef2f2;border-color:#fca5a5;color:#991b1b;margin-top:10px"><b>' + orphans.length + ' mark(s) name a learner who is not in the students table at all.</b> These can never be right: either the learner was deleted, or a name was mistyped. Deleting them removes marks, and only these.</div>'
+            + t(orList.map(r => [r.name, r.cls || '(blank)', r.n]), ['Name on the mark','Class','Marks'])
+          : ''),
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        + (reList.length ? '<button class="btn btn-primary" onclick="RC.doRefile()">Re-file ' + misfiled.length + ' mark(s)</button>' : '')
+        + (orList.length ? '<button class="btn btn-outline" style="border-color:#fca5a5;color:#b91c1c" onclick="RC.doDeleteOrphans()">Delete ' + orphans.length + ' orphan mark(s)</button>' : ''));
+    },
+    async doRefile(){
+      const rows = this._refile || []; if(!rows.length){ closeModal(); return; }
+      const K = (v) => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+      let st = [];
+      try{ const r = await sb.from('students').select('id,full_name,admission_no,class').limit(20000); st = r.data||[]; }catch(_){ }
+      const byId = new Map(), byRef = new Map(), byName = new Map();
+      st.forEach(x => { if(x.id) byId.set(String(x.id),x); if(x.admission_no) byRef.set(K(x.admission_no),x); if(x.full_name) byName.set(K(x.full_name),x); });
+      let okN = 0, bad = 0;
+      for(const r of rows){
+        const s = byId.get(String(r.student_id||'')) || byRef.get(K(r.student_id_ref)) || byName.get(K(r.student_name));
+        if(!s || !s.class){ bad++; continue; }
+        try{ const u = await sb.from('report_scores').update({class: s.class}).eq('id', r.id); if(u.error) bad++; else okN++; }catch(_){ bad++; }
+      }
+      closeModal();
+      toast('Re-filed ' + okN + ' mark(s)' + (bad ? ' · ' + bad + ' could not be moved' : '') + '. Reload the sheet to see it clean.', okN ? 'success' : 'warning', 9000);
+      this.load();
+    },
+    async doDeleteOrphans(){
+      const rows = this._orphans || []; if(!rows.length){ closeModal(); return; }
+      if(!confirm('Delete ' + rows.length + ' mark(s) whose learner does not exist in the students table?\n\nThis cannot be undone. Only these marks are touched.')) return;
+      let okN = 0, bad = 0;
+      for(const r of rows){
+        try{ const d = await sb.from('report_scores').delete().eq('id', r.id); if(d.error) bad++; else okN++; }catch(_){ bad++; }
+      }
+      closeModal();
+      toast('Deleted ' + okN + ' orphan mark(s)' + (bad ? ' · ' + bad + ' failed' : '') + '.', okN ? 'success' : 'warning', 9000);
+      this.load();
+    },
+
+    /* ==================================================================
+       V12.94 (round 64, item 13) — THE WHOLE-SCHOOL READINESS AUDIT.
+       One screen an admin can read before results day: for every class, what is
+       done, what is missing, and the single highest-priority correction. It runs the
+       same audit the console runs, per class, and exports the table.
+       ================================================================== */
+    async auditAllClasses(){
+      if(!window.ResultProcessing || !ResultProcessing.runAudit){ toast('The processing console is not loaded on this page.','warning'); return; }
+      const hint = openModal('📋 Whole-school readiness audit', '<p class="pulse">Auditing every class…</p>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      let classes = [];
+      try{ const r = await sb.from('classes').select('name').order('name').limit(300); classes = (r.data||[]).map(x=>String(x.name||'').trim()).filter(Boolean); }catch(_){ }
+      if(!classes.length){ try{ const r2 = await sb.from('students').select('class').limit(20000); classes = [...new Set((r2.data||[]).map(x=>String(x.class||'').trim()).filter(Boolean))].sort(); }catch(_){ } }
+      const term = (document.getElementById('rc-term')||{}).value || this.ctx.term || '';
+      const session = (document.getElementById('rc-session')||{}).value || this.ctx.session || '';
+      const out = [];
+      for(const cls of classes){
+        let row = { cls: cls, learners: 0, marks: 0, verdict: '', notes: [], error: '' };
+        try{
+          const a = await ResultProcessing.runAudit(cls, term, session);
+          const j = JSON.stringify(a||{});
+          row.learners = (a && (a.students || a.learners) || []).length || (a && a.rosterCount) || 0;
+          row.marks = (a && (a.markCount || a.marks)) || 0;
+          row.verdict = (a && (a.ready ? 'READY' : (a.verdict || 'NOT READY'))) || 'NOT READY';
+          const issues = (a && (a.issues || a.problems)) || [];
+          row.notes = (Array.isArray(issues) ? issues : []).slice(0,3).map(x => typeof x === 'string' ? x : (x.message || x.title || ''));
+          if(!row.notes.length){ const m = j.match(/"(?:message|title)\s*":\s*"([^"]{5,120})"/); if(m) row.notes = [m[1]]; }
+        }catch(e){ row.error = String(e.message||e); row.verdict = 'ERROR'; }
+        out.push(row);
+      }
+      const ready = out.filter(x => /ready/i.test(x.verdict) && !/not/i.test(x.verdict)).length;
+      const html = '<div class="notice" style="background:' + (ready === out.length ? '#f0fdf4;border-color:#86efac;color:#166534' : '#fffbeb;border-color:#fcd34d;color:#78350f') + '">'
+        + '<b>' + ready + ' of ' + out.length + ' class(es) ready to print</b> · ' + esc(term) + ' · ' + esc(session)
+        + '<br><span style="font-size:.82rem">A class is ready when its marks, columns, comments, domains and attendance are all present for every learner.</span></div>'
+        + '<div class="table-wrap" style="max-height:460px;overflow:auto"><table><thead><tr><th>Class</th><th>Learners</th><th>Marks</th><th>Verdict</th><th>What to correct first</th></tr></thead><tbody>'
+        + out.map(r => '<tr><td><b>' + esc(r.cls) + '</b></td><td>' + (r.learners || '—') + '</td><td>' + (r.marks || '—') + '</td><td>'
+            + (/^ready$/i.test(r.verdict) ? '<span style="color:#065f46"><b>READY</b></span>' : '<span style="color:#b91c1c"><b>' + esc(r.verdict) + '</b></span>') + '</td><td style="font-size:.82rem">'
+            + esc(r.notes.join(' · ') || r.error || '—') + '</td></tr>').join('')
+        + '</tbody></table></div>';
+      const csv = 'Class,Learners,Marks,Verdict,First correction\n' + out.map(r => [r.cls, r.learners, r.marks, r.verdict, (r.notes.join(' / ')||r.error||'')].map(v => '"' + String(v==null?'':v).replace(/"/g,'""') + '"').join(',')).join('\n');
+      this._auditCsv = csv;
+      openModal('📋 Whole-school readiness audit — ' + esc(term) + ' · ' + esc(session), html,
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button><button class="btn btn-primary" onclick="RC.downloadAuditCsv()">⬇ Export CSV</button>');
+    },
+    downloadAuditCsv(){
+      const csv = this._auditCsv || ''; if(!csv){ toast('Nothing to export.','warning'); return; }
+      const a = document.createElement('a');
+      a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+      a.download = 'readiness-audit-' + String(this.ctx.term||'term').replace(/[^a-z0-9]+/gi,'-') + '.csv';
+      document.body.appendChild(a); a.click(); a.remove();
+    },
+
     async purgeMachineColumns(){
       if(!this._isAdminNow()){ toast('Only an administrator can delete report-card columns.','warning'); return; }
       const S=window.SCSubjects;
