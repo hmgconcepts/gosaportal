@@ -486,8 +486,14 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       </div>
     </header>
     <div class="app-content">
-      <div class="card" style="margin-bottom:16px;background:#eef2ff;border-color:#c7d2fe"><h3 style="margin-top:0">📋 Class E-Register / Attendance</h3><p style="color:var(--gray-700);line-height:1.7;margin:0">Select a class to show every registered student in that class. Class/subject teachers can mark each learner Present, Absent, Late or Excused by clicking one button. Parents/students can read scoped attendance where allowed. <b>V10.1:</b> QR/ID check-ins now mark the day's register PRESENT automatically (a teacher's explicit mark always wins), and 🚀 Push to report sheets writes each student's present/total counts onto their report card.</p></div><div class="card" style="margin-bottom:16px"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="form-group"><label>Class</label><select class="form-select" id="at-class" onchange="AT.load()"><option value="">— choose class —</option></select></div><div class="form-group"><label>Date</label><input class="form-input" id="at-date" type="date" onchange="AT.load()" title="Pick ANY date — past registers load as saved for review or correction"></div><button class="btn btn-outline" onclick="AT.load()">Load register</button><button class="btn btn-primary" data-staff-only onclick="AT.saveAll()">Save all marks</button><button class="btn btn-outline" data-staff-only onclick="AT.printRegister()">🖨️ Print register</button><button class="btn btn-outline" data-staff-only id="at-scan-btn" onclick="AT.toggleScan()">📷 Scan ID cards</button><button class="btn btn-primary" data-admin-only onclick="AT.pushToReports()" title="Fill every student's attendance count on their report sheet for this class + term">🚀 Push to report sheets</button></div></div><div id="at-scan-wrap" style="display:none;margin-bottom:16px" class="card"><h3 style="margin-top:0">📷 Scan to mark present</h3><p style="color:var(--gray-600);font-size:.85rem;margin:4px 0 10px">Load the class register first, then scan each student's physical ID card (QR or barcode) — their row flips to <b>Present</b> instantly and is highlighted. A plugged-in USB/Bluetooth barcode scanner works page-wide with no camera. Click <b>Save all marks</b> when done (unscanned students keep their current mark — set the dropdown default to Absent first if you prefer scan-only marking).</p><video id="at-video" style="width:100%;max-width:420px;border-radius:12px;display:none" muted playsinline></video><canvas id="at-canvas" style="display:none"></canvas><div id="at-scan-log" style="font-size:.85rem;color:var(--gray-600);margin-top:8px"></div></div><div id="at-register"><p style="color:var(--gray-500)">Choose a class to open the e-register.</p></div>
+      <div class="card" style="margin-bottom:16px;background:#eef2ff;border-color:#c7d2fe"><h3 style="margin-top:0">📋 Class E-Register / Attendance</h3><p style="color:var(--gray-700);line-height:1.7;margin:0">Select a class to show every registered student in that class. Class/subject teachers can mark each learner Present, Absent, Late or Excused by clicking one button. Parents/students can read scoped attendance where allowed. <b>V10.1:</b> QR/ID check-ins now mark the day's register PRESENT automatically (a teacher's explicit mark always wins), and 🚀 Push to report sheets writes each student's present/total counts onto their report card.</p></div><div class="card" style="margin-bottom:16px"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="form-group"><label>Class</label><select class="form-select" id="at-class" onchange="AT.load()"><option value="">— choose class —</option></select></div><div class="form-group"><label>Date</label><input class="form-input" id="at-date" type="date" onchange="AT.load()" title="Pick ANY date — past registers load as saved for review or correction"></div><div class="form-group"><label>Session</label><select class="form-select" id="at-slot" onchange="AT.load()" title="A school day is attended twice: in the morning and in the afternoon. Mark them separately and a learner who came in the morning but was collected at break scores half a day — which is the truth."><option value="day">Whole day</option><option value="am">Morning (AM)</option><option value="pm">Afternoon (PM)</option></select></div><button class="btn btn-outline" onclick="AT.load()">Load register</button><button class="btn btn-primary" data-staff-only onclick="AT.saveAll()">Save all marks</button><button class="btn btn-outline" data-staff-only onclick="AT.printRegister()">🖨️ Print register</button><button class="btn btn-outline" data-staff-only id="at-scan-btn" onclick="AT.toggleScan()">📷 Scan ID cards</button><button class="btn btn-outline" data-staff-only onclick="AT.missingDays()" title="School days in this term with no register saved — open them and mark them here">🗓️ Days with no register</button><button class="btn btn-primary" data-staff-only onclick="AT.pushToReports()" title="Fill every student's attendance count on their report sheet for this class + term">🚀 Push to report sheets</button></div></div><div id="at-scan-wrap" style="display:none;margin-bottom:16px" class="card"><h3 style="margin-top:0">📷 Scan to mark present</h3><p style="color:var(--gray-600);font-size:.85rem;margin:4px 0 10px">Load the class register first, then scan each student's physical ID card (QR or barcode) — their row flips to <b>Present</b> instantly and is highlighted. A plugged-in USB/Bluetooth barcode scanner works page-wide with no camera. Click <b>Save all marks</b> when done (unscanned students keep their current mark — set the dropdown default to Absent first if you prefer scan-only marking).</p><video id="at-video" style="width:100%;max-width:420px;border-radius:12px;display:none" muted playsinline></video><canvas id="at-canvas" style="display:none"></canvas><div id="at-scan-log" style="font-size:.85rem;color:var(--gray-600);margin-top:8px"></div></div><div id="at-register"><p style="color:var(--gray-500)">Choose a class to open the e-register.</p></div>
 <div id="at-attendance-gap" style="margin-top:16px"></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+  <button type="button" class="btn btn-outline" onclick="AT.openBoard()" data-staff-only>📅 Attendance board (learners × days)</button>
+  <button type="button" class="btn btn-outline" onclick="AT.pushAllClasses()" data-staff-only>🚀 Push attendance for EVERY class</button>
+  <button type="button" class="btn btn-outline" onclick="AT.openClosures()" data-staff-only>🏖 School closures &amp; holidays</button>
+  <button type="button" class="btn btn-outline" onclick="AT.openCoverage()" data-staff-only>📅 Days attendance was NOT taken</button>
+</div>
     </div>
     <footer style="padding:20px 28px;border-top:1px solid var(--gray-200);font-size:0.82rem;color:var(--gray-500);text-align:center">
       © 2026 School Connect Demo School · Licensed by <a href="https://hmgtechnologies.pages.dev" target="_blank" rel="noopener">HMG Technologies</a> · <a href="https://whatsapp.com/channel/0029Vb7kGoN2ER6feTzs8q2f" target="_blank" rel="noopener" title="Product news, tips and updates">📢 HMG Channel</a>
@@ -496,6 +502,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 </div>
 <script src="assets/vendor/supabase-js-2.58.0.js"></script>
 <script src="assets/vendor/chart.umd.js"></script>
+<script src="assets/js/fetch-all.js"></script>
 <script src="assets/js/net-resilience.js"></script>
 <script src="assets/js/config.js"></script>
 <script src="assets/js/license.js"></script>
@@ -583,20 +590,443 @@ const AT={
      The push now resolves the period the way the rest of the product does,
      REFUSES to write without one, and reads every learner back before it says
      a word about success. */
+  /* V12.92 (items 5/9) — THE DAYS NOBODY MARKED.
+     A term's attendance figure is "present / school days", so a day with no
+     register silently counts as absent for the whole class, and the school could
+     not even see which days those were: they had to walk the calendar. The list
+     is read from the server, one row per missing school day, and any day can be
+     marked from here — one at a time, or all of them at once. */
+  /* open a specific day in a specific session, ready to mark */
+  async openSession(day, slot){
+    try{ closeModal(); }catch(_){}
+    const d=document.getElementById('at-date'); if(d) d.value=day;
+    const sl=document.getElementById('at-slot'); if(sl) sl.value=(slot==='am'?'am':'pm'), this.slot=sl.value;
+    await this.load();
+    try{ toast('Register opened for '+day+' — '+((slot==='am')?'morning':'afternoon')+'. Mark and save.','info',6000); }catch(_){}
+  },
+  /* ==================================================================
+     V12.94 (round 62, item 5) — ONE PUSH FOR EVERY CLASS.
+     Attendance was pushed one class at a time, so a school of fourteen classes
+     pressed fourteen buttons and could not tell which ones had worked. This pushes
+     every class in one pass and prints a per-class line: school days, chances, marks
+     written, headings it could not find, and the exact error when a class failed.
+     Nothing is created and no class is silently skipped.
+     ================================================================== */
+  async pushAllClasses(){
+    if(!window.sb){ toast('Database not configured.','warning'); return; }
+    const cur = (window.SCTerm && SCTerm.resolve) ? await SCTerm.resolve(sb) : {};
+    const today = new Date().toISOString().slice(0,10);
+    openModal('🚀 Attendance → EVERY class',
+      '<div class="grid grid-2">'
+      +'<div class="form-group"><label>Term</label><select class="form-input" id="apa-term">'+this._periodOptions('term',cur.term||'')+'</select></div>'
+      +'<div class="form-group"><label>Session</label><select class="form-input" id="apa-session">'+this._periodOptions('session',cur.session||'')+'</select></div>'
+      +'<div class="form-group"><label>Term start</label><input class="form-input" type="date" id="apa-start" value="'+(cur.start||'')+'"></div>'
+      +'<div class="form-group"><label>Term end (or today)</label><input class="form-input" type="date" id="apa-end" value="'+(cur.end||today)+'"></div>'
+      +'</div>'
+      +'<p style="font-size:.85rem;color:#475569">Every class is pushed with its own register and its own school days. A class that cannot be pushed is NAMED with the reason — it is never skipped silently.</p>'
+      +'<div id="apa-out"></div>',
+      '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'
+      +'<button class="btn btn-primary" onclick="AT.runPushAllClasses()">🚀 Push every class</button>');
+  },
+  async runPushAllClasses(){
+    const out=document.getElementById('apa-out');
+    const term=(document.getElementById('apa-term')||{}).value||'';
+    const session=(document.getElementById('apa-session')||{}).value||'';
+    const start=(document.getElementById('apa-start')||{}).value||'';
+    const end=(document.getElementById('apa-end')||{}).value||'';
+    if(!term||!session||!start||!end){ toast('Choose the term, session and the two dates.','warning'); return; }
+    if(!out) return;
+    out.innerHTML='<p class="pulse">Pushing…</p>';
+    let classes=[];
+    try{
+      const r=await sb.from('classes').select('name').order('name').limit(300);
+      classes=((r&&r.data)||[]).map(x=>String(x.name||'').trim()).filter(Boolean);
+    }catch(_){ }
+    if(!classes.length) classes=(this._classes||[]).slice();
+    if(!classes.length){ out.innerHTML='<div class="notice notice-error">No classes are registered, so there is nothing to push.</div>'; return; }
+    const results=[];
+    for(const cls of classes){
+      let row={cls:cls, ok:false, marks:0, days:0, chances:0, missing:[], error:''};
+      try{
+        const r=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:false,p_column:null});
+        if(r&&r.error) row.error=r.error.message||String(r.error);
+        else{
+          const d=(r&&r.data)||{};
+          row.ok=d.ok===true;
+          row.marks=Number(d.marks_written||d.saved||0);
+          row.days=Number(d.school_days||0);
+          row.chances=Number(d.chances||0);
+          row.missing=(d.missing_destinations||[]);
+          if(!row.ok) row.error=d.error||d.message||'refused';
+        }
+      }catch(e){ row.error=String(e.message||e); }
+      results.push(row);
+      out.innerHTML=this._pushAllHtml(results, classes.length);
+    }
+    out.innerHTML=this._pushAllHtml(results, classes.length);
+    this._pushAllReport={results:results,term:term,session:session,start:start,end:end};
+  },
+  _pushAllHtml(results, total){
+    const okN=results.filter(r=>r.ok&&r.marks>0).length;
+    const rows=results.map(r=>'<tr><td><b>'+esc(r.cls)+'</b></td><td>'+(r.ok?'✅':'⚠️')+'</td><td>'+r.days+'</td><td>'+r.chances+'</td><td>'+r.marks+'</td>'
+      +'<td style="font-size:.8rem">'+(r.missing&&r.missing.length?'<span style="color:#92400e">'+esc(r.missing.join(', '))+'</span>':'—')+'</td>'
+      +'<td style="font-size:.8rem;color:#b91c1c">'+esc(r.error||'')+'</td></tr>').join('');
+    return '<div class="notice" style="background:'+(okN===results.length?'#f0fdf4;border-color:#86efac;color:#166534':'#fffbeb;border-color:#fcd34d;color:#78350f')+'" id="apa-summary">'
+      +'<b>'+okN+' of '+results.length+' class(es) written</b>'+(results.length<total?' · still working…':'')+'</div>'
+      +'<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Class</th><th></th><th>School days</th><th>Chances</th><th>Marks written</th><th>No heading found</th><th>Reason</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+  },
+
+  /* V12.94 (round 60) — THE PER-DAY BOARD. Learners down, school days across,
+     both sessions in every cell, the arrival time in the tooltip, and the totals
+     the report card is built from. The grid is computed by the database
+     (sc_attendance_board), so the page never stitches thousands of rows itself. */
+  async openBoard(){
+    if(!window.sb){ toast('Database not configured.','warning'); return; }
+    const cur=(window.SCTerm&&SCTerm.resolve)?await SCTerm.resolve(sb):{};
+    const cls=(document.getElementById('at-class')||{}).value||(this._classes&&this._classes[0])||'';
+    const to=new Date(), from=new Date(); from.setDate(to.getDate()-27);
+    const iso=d=>d.toISOString().slice(0,10);
+    openModal('📅 Attendance board — learners × days',
+      '<div class="grid grid-3">'
+      +'<div class="form-group"><label>Class</label><select class="form-input" id="ab-class">'
+        +((this._classes||[cls]).filter(Boolean).map(c=>'<option value="'+esc(c)+'"'+(c===cls?' selected':'')+'>'+esc(c)+'</option>').join('')||'<option value="">— no classes —</option>')
+      +'</select></div>'
+      +'<div class="form-group"><label>From</label><input class="form-input" type="date" id="ab-from" value="'+(cur.start||iso(from))+'"></div>'
+      +'<div class="form-group"><label>To</label><input class="form-input" type="date" id="ab-to" value="'+(cur.end||iso(to))+'"></div>'
+      +'</div>'
+      +'<p style="font-size:.85rem;color:#475569">Weekends and declared closures are not columns. Each cell holds the morning and the afternoon; hover for the arrival time.</p>'
+      +'<div id="ab-out" style="margin-top:8px"></div>',
+      '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+      +'<button class="btn btn-primary" onclick="AT.loadBoard()">Show the board</button>');
+    try{ await this.loadBoard(); }catch(_){}
+  },
+  async loadBoard(){
+    const out=document.getElementById('ab-out'); if(!out) return;
+    const cls=(document.getElementById('ab-class')||{}).value||'';
+    const from=(document.getElementById('ab-from')||{}).value||'';
+    const to=(document.getElementById('ab-to')||{}).value||'';
+    if(!cls||!from||!to){ out.innerHTML='<div class="notice notice-error">Choose a class and a date range.</div>'; return; }
+    out.innerHTML='<p class="pulse" style="color:#64748b">Reading the register…</p>';
+    let b=null;
+    try{
+      const r=await sb.rpc('sc_attendance_board',{p_class:cls,p_from:from,p_to:to,p_slot:null});
+      if(r&&r.error) throw new Error(r.error.message);
+      b=r&&r.data;
+    }catch(e){
+      out.innerHTML='<div class="notice notice-error"><b>The board could not be read.</b><br>'+esc(/sc_attendance_board|does not exist|schema cache/i.test(String(e.message||e))?'Run the latest database/complete-schema.sql — the board is new.':String(e.message||e))+'</div>';
+      return;
+    }
+    if(!b||b.ok===false){ out.innerHTML='<div class="notice notice-error">'+esc((b&&b.error)||'Nothing to show.')+'</div>'; return; }
+    const days=b.days||[], learners=b.learners||[];
+    if(!days.length){ out.innerHTML='<div class="notice">No school day in that range — weekends and closures are not counted.</div>'; return; }
+    const LET={present:'P',late:'L',absent:'A',excused:'E'};
+    const COL={present:'#dcfce7;color:#166534',late:'#fef3c7;color:#854d0e',absent:'#fee2e2;color:#991b1b',excused:'#e0e7ff;color:#3730a3'};
+    const cell=(v,time)=>v?'<span title="'+esc((v||'')+(time?' · arrived '+time:''))+'" style="display:inline-block;min-width:14px;border-radius:4px;font-size:.68rem;font-weight:800;padding:1px 2px;background:'+(COL[v]||'#f1f5f9')+'">'+(LET[v]||'?')+'</span>':'<span style="color:#cbd5e1">·</span>';
+    const head='<tr><th class="left" style="min-width:170px">Learner</th>'
+      +days.map(d=>'<th style="font-size:.68rem;white-space:nowrap">'+esc(d.slice(8,10))+'/'+esc(d.slice(5,7))+'<br><small style="font-weight:400">'+esc(['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(d+'T00:00:00').getDay()])+'</small></th>').join('')
+      +'<th>Present</th><th>Late</th><th>Absent</th><th>Excused</th><th>%</th></tr>';
+    const rows=learners.map(L=>{
+      let p=0,l=0,a=0,x=0,lost=0;
+      const tds=days.map(d=>{
+        const c=(L.cells||{})[d]||{};
+        const am=c.am||'', pm=c.pm||'', day=c.day||'';
+        const vals=day?[day]:[am,pm].filter(Boolean);
+        let any=false;
+        vals.forEach(v=>{ any=true; if(v==='present')p++; else if(v==='late'){p++;l++;} else if(v==='absent'){a++;lost++;} else if(v==='excused'){x++;lost++;} });
+        if(!any) lost+= (b.sessions_per_day||2);
+        const shown=day?cell(day,c.time_in):(cell(am,c.time_in)+' '+cell(pm,''));
+        return '<td style="text-align:center;padding:2px">'+shown+'</td>';
+      }).join('');
+      const chances=(b.chances_per_learner||0);
+      const pct=chances?Math.round(p*100/chances*10)/10:0;
+      return '<tr><td class="left"><b>'+esc(L.name||'')+'</b><br><small style="color:#64748b">'+esc(L.admission_no||'')+'</small></td>'+tds
+        +'<td><b>'+p+'</b></td><td>'+l+'</td><td>'+a+'</td><td>'+x+'</td>'
+        +'<td><b style="color:'+(pct>=75?'#166534':pct>=50?'#b45309':'#b91c1c')+'">'+pct+'%</b></td></tr>';
+    }).join('');
+    this._board={b:b,days:days,learners:learners};
+    out.innerHTML='<div class="notice" style="background:#f0f9ff;border-color:#bae6fd;color:#075985"><b>'+learners.length+' learner(s)</b> × <b>'+days.length+' school day(s)</b> = <b>'+(b.chances_per_learner||0)+'</b> chances each (2 sessions a day). '
+      +'<span style="margin-left:8px">Legend: <b>P</b> present · <b>L</b> late · <b>A</b> absent · <b>E</b> excused · · = no register</span></div>'
+      +'<div style="display:flex;gap:8px;margin:8px 0"><button type="button" class="btn btn-sm btn-outline" onclick="AT.exportBoard()">⬇ Export CSV</button>'
+      +'<button type="button" class="btn btn-sm btn-outline" onclick="AT.printBoard()">🖨 Print</button></div>'
+      +'<div class="table-wrap" style="max-height:460px;overflow:auto"><table><thead>'+head+'</thead><tbody>'+rows+'</tbody></table></div>';
+  },
+  exportBoard(){
+    const s=this._board; if(!s){ toast('Show the board first.','warning'); return; }
+    const days=s.days, head=['Learner','Admission'].concat(days,'Present','Late','Absent','Excused','%');
+    const lines=[head.join(',')];
+    s.learners.forEach(L=>{
+      let p=0,l=0,a=0,x=0;
+      const cells=days.map(d=>{
+        const c=(L.cells||{})[d]||{}; const v=c.day||[c.am,c.pm].filter(Boolean).join('/');
+        [c.day?[c.day]:[c.am,c.pm]].flat().filter(Boolean).forEach(sv=>{ if(sv==='present')p++; else if(sv==='late'){p++;l++;} else if(sv==='absent')a++; else if(sv==='excused')x++; });
+        return v;
+      });
+      const chances=s.b.chances_per_learner||0;
+      lines.push(['"'+String(L.name||'').replace(/"/g,'""')+'"','"'+String(L.admission_no||'')+'"'].concat(cells,[p,l,a,x,chances?Math.round(p*100/chances*10)/10:0]).map(v=>'"'+String(v==null?'':v)+'"').join(','));
+    });
+    const blob=new Blob([lines.join('\n')],{type:'text/csv'});
+    const a2=document.createElement('a'); a2.href=URL.createObjectURL(blob);
+    a2.download='attendance-board-'+(document.getElementById('ab-class')||{}).value+'-'+(document.getElementById('ab-from')||{}).value+'.csv'; a2.click();
+  },
+  printBoard(){
+    const s=this._board; if(!s){ toast('Show the board first.','warning'); return; }
+    const w=window.open('','_blank'); if(!w){ toast('Popup blocked — allow popups to print the board.','warning'); return; }
+    const body=document.getElementById('ab-out');
+    w.document.write('<!DOCTYPE html><html><head><title>Attendance board</title><style>body{font-family:system-ui,sans-serif;padding:14px}table{width:100%;border-collapse:collapse;font-size:.7rem}th,td{border:1px solid #cbd5e1;padding:2px 4px;text-align:center}td.left,th.left{text-align:left}h3{margin:0 0 8px}</style></head><body><h3>Attendance board — '+String((document.getElementById('ab-class')||{}).value||'')+'</h3>'+body.innerHTML+'</body></html>');
+    w.document.close(); w.focus();
+  },
+
+  /* V12.94 (round 59) — the button existed, the method did not. */
+  async openCoverage(){ try{ await this.missingDays(); }catch(e){ toast('Could not check the register: '+(e.message||e),'danger',8000); } },
+
+  /* V12.94 (round 59) — THE SCHOOL'S CLOSURE CALENDAR.
+     Attendance is a fraction of the days the school was OPEN. Without a place to
+     record public holidays, mid-term breaks and closures, the denominator had to
+     guess (it guessed "the days a clerk marked"). This is that place. */
+  async openClosures(){
+    if(!window.sb){ toast('Database not configured.','warning'); return; }
+    let rows=[], err='';
+    try{ const r=await sb.from('school_holidays').select('id,day,label,class').order('day').limit(500);
+         if(r&&r.error) err=r.error.message; rows=(r&&r.data)||[]; }catch(e){ err=String(e.message||e); }
+    const scope=o=>(!String(o||'').trim()||String(o)==='*')?'Whole school':'Class '+o;
+    const list=rows.map(h=>'<tr><td>'+esc(String(h.day||''))+'</td><td>'+esc(h.label||'School closed')+'</td>'
+      +'<td>'+esc(scope(h.class))+'</td><td><button type="button" class="btn btn-sm btn-outline" onclick="AT.delClosure(\''+esc(h.id)+'\')">✕</button></td></tr>').join('');
+    openModal('🏖 School closures &amp; holidays',
+      '<p style="font-size:.88rem;color:#475569">A closed day is not a school day: it never counts against a learner. Weekends are excluded automatically.</p>'
+      +(err?'<div class="notice notice-error">'+esc(/school_holidays/.test(err)?'Run the latest database/complete-schema.sql — the closure calendar is new.':err)+'</div>':'')
+      +'<div class="grid grid-2">'
+      +'<div class="form-group"><label>Date</label><input class="form-input" type="date" id="hol-day"></div>'
+      +'<div class="form-group"><label>Reason</label><input class="form-input" id="hol-label" placeholder="Public holiday / mid-term break"></div>'
+      +'<div class="form-group"><label>Applies to</label><select class="form-input" id="hol-class"><option value="*">Whole school</option>'
+      +((window.AT&&AT._classes)||[]).map(c=>'<option value="'+esc(c)+'">Class '+esc(c)+'</option>').join('')+'</select></div></div>'
+      +'<button type="button" class="btn btn-primary" onclick="AT.addClosure()">+ Add closed day</button>'
+      +'<div class="table-wrap" style="max-height:280px;overflow:auto;margin-top:12px"><table><thead><tr><th>Date</th><th>Reason</th><th>Applies to</th><th></th></tr></thead><tbody>'
+      +(list||'<tr><td colspan="4" style="color:#64748b">No closures recorded — every weekday in the term is a school day.</td></tr>')
+      +'</tbody></table></div>',
+      '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+  },
+  async addClosure(){
+    const day=(document.getElementById('hol-day')||{}).value||'';
+    const label=((document.getElementById('hol-label')||{}).value||'').trim()||'School closed';
+    const cls=((document.getElementById('hol-class')||{}).value||'*');
+    if(!day){ toast('Pick the date the school is closed.','warning'); return; }
+    try{
+      const r=await sb.from('school_holidays').insert({day,label,class:cls});
+      if(r&&r.error) throw new Error(r.error.message);
+      toast('Recorded: '+day+' is not a school day. Attendance denominators follow immediately.','success',8000);
+      await this.openClosures();
+    }catch(e){ toast('Could not save the closure: '+(e.message||e),'danger',9000); }
+  },
+  async delClosure(id){
+    if(!confirm('Remove this closure? The day becomes a school day again.')) return;
+    try{ const r=await sb.from('school_holidays').delete().eq('id',id); if(r&&r.error) throw new Error(r.error.message);
+         toast('Closure removed.','success'); await this.openClosures(); }
+    catch(e){ toast('Could not remove it: '+(e.message||e),'danger',9000); }
+  },
+
+  async missingDays(){
+    const cls=(document.getElementById('at-class')||{}).value;
+    if(!cls){toast('Choose a class first.','warning');return;}
+    const cur=window.SCTerm?await SCTerm.resolve(sb):{term:'',session:''};
+    let d=null;
+    try{
+      const r=await sb.rpc('sc_attendance_missing_days',{p_class:cls,p_term:cur.term||'',p_session:cur.session||''});
+      if(r&&r.error)throw new Error(r.error.message);
+      d=r&&r.data;
+    }catch(e){
+      openModal('🗓️ Days with no register','<div class="notice notice-error"><b>The list could not be read.</b><br>'+esc(String(e.message||e))+'</div>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');return;
+    }
+    if(!d||d.ok===false){
+      openModal('🗓️ Days with no register','<div class="notice notice-error"><b>'+esc((d&&d.error)||'Not available on this build.')+'</b></div>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');return;
+    }
+    const days=d.days||[];
+    const body='<div class="notice" style="background:'+(days.length?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'"><b>'
+      +esc(d.verdict||'')+'</b>'+(days.length?'<br>Every one of these counts as “not present” for all '+Number(d.learners||0)+' learner(s) until it is marked.':'' )+'</div>'
+      /* V12.94 (item 9) — a day with only the morning taken is NOT covered: the
+         afternoon is missing, so the push will score that day on one session.
+         Say which session, and offer to open it, instead of calling the day done. */
+      +((d.partial||[]).length?'<div class="notice" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a8a;margin-top:8px"><b>'
+        +Number(d.partial_count||(d.partial||[]).length)+' day(s) have only one session.</b> The missing half is what the push will score, so it is worth closing first.'
+        +'<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">'
+        +(d.partial||[]).slice(0,12).map(x=>'<button class="btn btn-sm btn-outline" onclick="AT.openSession(\''+esc(x.day)+'\',\''+esc((x.missing||['pm'])[0])+'\')">'
+            +esc(x.label||x.day)+' — open '+(((x.missing||['pm'])[0])==='am'?'morning':'afternoon')+'</button>').join('')
+        +'</div></div>':'')
+      +(days.length?'<p style="font-size:.84rem;color:#475569">Tick the day(s) you want to mark — one, several, or all — then choose the status. Marking a day never touches a day that is already marked.</p>'
+      +'<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th><input type="checkbox" onchange="AT._tickAll(this.checked)"></th><th>Day</th><th>Learners in class</th><th>One pupil at a time</th></tr></thead><tbody>'
+      +days.map(x=>'<tr><td><input type="checkbox" class="at-md" value="'+esc(x.day)+'"></td><td><b>'+esc(x.label||x.day)+'</b></td><td>'+Number(d.learners||0)+'</td>'
+          +'<td><button type="button" class="btn btn-sm btn-outline" onclick="AT.fillDay(\''+String(cls).replace(/'/g,"\\'")+'\',\''+esc(x.day)+'\')">👤 Fill pupil by pupil</button></td></tr>').join('')
+      +'</tbody></table></div>'
+      +'<div class="form-group" style="margin-top:10px;max-width:260px"><label>Mark the selected day(s) as</label><select class="form-select" id="at-md-status"><option value="present">Present</option><option value="late">Late</option><option value="absent">Absent</option><option value="excused">Excused</option></select></div>'
+      :'');
+    const btns='<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+      +(days.length?'<button class="btn btn-primary" onclick="AT.markDays(\''+String(cls).replace(/'/g,"\\'")+'\')">✓ Mark selected</button>':'');
+    openModal('🗓️ Days with no register · '+esc(cls),body,btns);
+  },
+  _tickAll(on){document.querySelectorAll('.at-md').forEach(c=>c.checked=!!on);},
+  /* ==================================================================
+     V12.93 (item 5) — "MARK SELECTED" COULD ONLY SAY ONE THING ABOUT
+     EVERYBODY. A register is a per-LEARNER, per-DAY fact: one pupil was
+     in hospital, another arrived late, the rest were present. The old
+     dialog applied a single status to the whole class at once, and the
+     only way to record the truth was to mark the day wrongly.
+     This opens the day itself: every learner in the class, their mark if
+     one exists, and a plain choice per pupil. It writes through
+     sc_attendance_mark_days with a p_marks array, which stores exactly
+     the rows chosen here.
+     ================================================================== */
+  async fillDay(cls, day){
+    let d=null;
+    try{
+      const r=await sb.rpc('sc_attendance_day_roster',{p_class:cls,p_day:day});
+      if(r&&r.error)throw new Error(r.error.message);
+      d=r&&r.data;
+    }catch(e){
+      openModal('👤 '+esc(day),'<div class="notice notice-error"><b>The class list could not be read.</b><br>'+esc(String(e.message||e))
+        +'</div><p style="font-size:.85rem">Run <b>database/complete-schema.sql</b> once (V12.93 adds the day roster), then try again.</p>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      return;
+    }
+    if(!d||d.ok===false){
+      openModal('👤 '+esc(day),'<div class="notice notice-error"><b>'+esc((d&&d.error)||'Not available on this build.')+'</b></div>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');return;
+    }
+    const learners=d.learners||[];
+    if(!learners.length){
+      openModal('👤 '+esc(day),'<div class="notice"><b>No active learners in '+esc(cls)+'.</b></div>','<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      return;
+    }
+    const opts=(cur)=>['present','absent','late','excused'].map(v=>'<option value="'+v+'"'+(String(cur||'').toLowerCase()===v?' selected':'')+'>'+v.charAt(0).toUpperCase()+v.slice(1)+'</option>').join('');
+    /* V12.94 (round 60) — WHEN a learner was late, not only THAT he was.
+       A "late" mark used to be the whole story: 08:05 and 10:40 looked identical.
+       The time box appears the moment "Late" is chosen and is saved with the mark
+       (attendance.time_in). Leaving it empty keeps whatever time was already there. */
+    const rows=learners.map((x,i)=>'<tr><td>'+esc(x.name||x.ref||'')+'<br><small style="color:#64748b">'+esc(x.ref||'')+'</small></td>'
+      +'<td><select class="form-select at-day-mark" data-student="'+esc(x.student_id)+'" onchange="AT._toggleTime(this)">'
+      +'<option value=""'+(x.status?'':' selected')+'>— not marked —</option>'+opts(x.status)+'</select></td>'
+      +'<td><input type="time" class="form-input at-day-time" data-student="'+esc(x.student_id)+'" value="'+esc(x.time_in||'')+'" '
+      +'style="width:120px;'+(String(x.status||'').toLowerCase()==='late'?'':'display:none')+'" title="Arrival time"></td></tr>').join('');
+    this._dayJob={cls:cls,day:day};
+    openModal('👤 Register · '+esc(cls)+' · '+esc(day),
+      '<div class="notice" style="background:#f0f9ff;border-color:#bae6fd;color:#075985"><b>'+learners.length+' learner(s).</b> '
+      +'Each pupil is marked on this day only — nothing else on the register changes. A pupil left at “not marked” is left exactly as it is.</div>'
+      +'<div style="display:flex;gap:8px;margin:10px 0"><button type="button" class="btn btn-sm btn-outline" onclick="AT._dayAll(\'present\')">All present</button>'
+      +'<button type="button" class="btn btn-sm btn-outline" onclick="AT._dayAll(\'absent\')">All absent</button>'
+      +'<button type="button" class="btn btn-sm btn-outline" onclick="AT._dayAll(\'\')">Clear all</button></div>'
+      +'<div class="table-wrap" style="max-height:380px;overflow:auto"><table><thead><tr><th>Learner</th><th>Mark for '+esc(day)+'</th><th>Arrived at</th></tr></thead><tbody>'+rows+'</tbody></table></div>',
+      '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'
+      +'<button class="btn btn-primary" onclick="AT.saveDay()">💾 Save this day</button>');
+  },
+  _dayAll(v){document.querySelectorAll('.at-day-mark').forEach(sel=>{sel.value=v;this._toggleTime(sel);});},
+  _toggleTime(sel){
+    const row=sel.closest('tr'); if(!row) return;
+    const box=row.querySelector('.at-day-time'); if(!box) return;
+    const late=String(sel.value||'').toLowerCase()==='late';
+    box.style.display=late?'':'none';
+    if(late&&!box.value){ const n=new Date(); box.value=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0'); }
+  },
+  async saveDay(){
+    const job=this._dayJob||{};
+    if(!job.cls||!job.day){toast('Reopen the day and try again.','warning');return;}
+    const marks=[...document.querySelectorAll('.at-day-mark')]
+      .filter(sel=>String(sel.value||'').trim()!=='')
+      .map(sel=>{
+        const row=sel.closest('tr');
+        const tb=row&&row.querySelector('.at-day-time');
+        const rec={student_id:sel.dataset.student,status:sel.value};
+        if(tb&&tb.value&&String(sel.value).toLowerCase()==='late') rec.time_in=tb.value;
+        return rec;
+      });
+    if(!marks.length){toast('Nothing changed — every pupil was left unmarked.','info');return;}
+    let d=null;
+    try{
+      const r=await sb.rpc('sc_attendance_mark_days',{p_class:job.cls,p_days:[job.day],p_status:'present',p_learner:null,p_marks:marks,p_slot:(document.getElementById('at-slot')||{}).value||'day'});
+      if(r&&r.error)throw new Error(r.error.message);
+      d=r&&r.data;
+    }catch(e){toast('Nothing was marked: '+String(e.message||e),'danger',10000);return;}
+    if(!d||d.ok===false){toast((d&&d.error)||'Nothing was marked.','danger',9000);return;}
+    try{ closeModal(); }catch(_){}
+    toast('✓ '+Number(d.marked||marks.length)+' learner(s) marked for '+job.day+'. Push to report sheets when the register is complete.','success',9000);
+    try{ await this.load(); }catch(_){}
+    try{ await this.missingDays(); }catch(_){}
+  },
+  async markDays(cls){
+    const picked=[...document.querySelectorAll('.at-md')].filter(c=>c.checked).map(c=>c.value);
+    const status=(document.getElementById('at-md-status')||{}).value||'present';
+    if(!picked.length){toast('Tick at least one day.','warning');return;}
+    let d=null;
+    try{
+      const r=await sb.rpc('sc_attendance_mark_days',{p_class:cls,p_days:picked,p_status:status,p_learner:null,p_slot:(document.getElementById('at-slot')||{}).value||'day'});
+      if(r&&r.error)throw new Error(r.error.message);
+      d=r&&r.data;
+    }catch(e){toast('Nothing was marked: '+String(e.message||e),'danger',10000);return;}
+    if(!d||d.ok===false){toast((d&&d.error)||'Nothing was marked.','danger',9000);return;}
+    closeModal();
+    toast('✓ '+Number(d.marked||0)+' register entr(ies) saved across '+Number(d.days||picked.length)+' day(s) as '+esc(status)+'. Push to report sheets to send the new figure to the card.','success',9000);
+    try{await this.load();}catch(_){}
+  },
+  /* V12.94 (item 3) — every column the class actually has, by name. */
+  _columnOptions(){
+    try{
+      const cols=(this._cols||[]);
+      if(!cols.length) return '';
+      return cols.map(c=>'<option value="'+esc(c.name)+'">'+esc(c.name)+' · max '+esc(String(c.max_mark))+'</option>').join('');
+    }catch(_){ return ''; }
+  },
+  async loadColumnsFor(cls,term,session){
+    try{
+      const r=await sb.from('assessment_columns').select('name,max_mark,subject,position')
+        .eq('class',cls).order('position');
+      this._cols=(r&&r.data)||[];
+    }catch(_){ this._cols=[]; }
+  },
+  /* V12.94 (item 7) — the option list for the term/session drop-downs.
+     Falls back to a single option (the current period) so the modal still works
+     before any academic period is configured. */
+  _periodOptions(kind, current){
+    const values = Array.isArray(this._periods) ? this._periods.map(p => (p&&p[kind])||'').filter(Boolean) : [];
+    const uniq = [];
+    values.forEach(v => { if(!uniq.some(x => String(x).toLowerCase() === String(v).toLowerCase())) uniq.push(v); });
+    if (current && !uniq.some(v => String(v).toLowerCase() === String(current).toLowerCase())) uniq.unshift(current);
+    if (!uniq.length) return '<option value="">— no academic period configured —</option>';
+    return uniq.map(v => '<option value="'+esc(v)+'"'+(String(v).toLowerCase()===String(current||'').toLowerCase()?' selected':'')+'>'+esc(v)+'</option>').join('');
+  },
+  /* load the school's academic periods once, so both drop-downs are real lists */
+  async loadPeriods(){
+    this._periods = this._periods || [];
+    try{
+      const r = await sb.from('academic_periods').select('term,session,starts_on,ends_on').order('starts_on',{ascending:false}).limit(60);
+      if(!r.error && Array.isArray(r.data)) this._periods = r.data;
+    }catch(_){ }
+    return this._periods;
+  },
   async pushToReports(){
     const cls=document.getElementById('at-class').value;
     if(!cls){toast('Choose a class first.','warning');return;}
     const cur=window.SCTerm?await SCTerm.resolve(sb):{term:'',session:'',notices:[]};
+    await this.loadPeriods();
+    await this.loadColumnsFor(cls,cur.term,cur.session);
     const cov=this._coverage;
     openModal('🚀 Push attendance → report sheets · '+cls,
       '<p style="font-size:.85rem;color:var(--gray-600)">Counts each learner\'s <b>present + late</b> days between the two dates and writes <b>present / school days</b> onto their report sheet for this term. Re-pushing updates the same rows — never duplicates.</p>'+
-      (cur.complete?'':'<div class="notice notice-error" style="margin-bottom:10px"><b>No term/session is recorded as current.</b> Type them below — a score written without a period can never appear on a report card.</div>')+
+      (cur.complete?'':'<div class="notice notice-error" style="margin-bottom:10px"><b>No term/session is recorded as current.</b> Choose one below — a score written without a period can never appear on a report card.</div>')+
       (cov&&cov.missingDays&&cov.missingDays.length?'<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f;margin-bottom:10px"><b>'+cov.missingDays.length+' school day(s) in this term have no register saved.</b> Those days will count as “not present” for every learner. Take them first if the class met: <a href="attendance.html" style="font-weight:800">open the register</a>.</div>':'')+
       '<div class="grid grid-2">'+
-      '<div class="form-group"><label>Term</label><input class="form-input" id="atp-term" value="'+(cur.term||'')+'" '+(cur.complete?'':'')+'></div>'+
-      '<div class="form-group"><label>Session</label><input class="form-input" id="atp-session" value="'+(cur.session||'')+'"></div>'+
+      /* V12.94 (item 7) — TERM AND SESSION MUST BE CHOSEN, NOT TYPED.
+         A typed period is a period that can be spelled differently from the one
+         the report card joins on: "First term", "FIRST TERM", "1st Term" all look
+         right and none of them matches, so the push "succeeds" and the card stays
+         blank. These are drop-downs built from the school's own academic periods,
+         with the current one preselected. Nothing is typed. */
+      '<div class="form-group"><label>Term</label><select class="form-input" id="atp-term">'+this._periodOptions('term',cur.term||'')+'</select></div>'+
+      '<div class="form-group"><label>Session</label><select class="form-input" id="atp-session">'+this._periodOptions('session',cur.session||'')+'</select></div>'+
       '<div class="form-group"><label>Term start date</label><input class="form-input" id="atp-start" type="date" value="'+(cur.start||'')+'"></div>'+
-      '<div class="form-group"><label>Term end date (or today)</label><input class="form-input" id="atp-end" type="date" value="'+(cur.end||scDay(new Date()))+'"></div></div>'+
+      '<div class="form-group"><label>Term end date (or today)</label><input class="form-input" id="atp-end" type="date" value="'+(cur.end||scDay(new Date()))+'"></div>'+
+      '<div class="form-group"><label>Column these scores appear in</label><select class="form-input" id="atp-column">'+
+        '<option value="">The class\'s own Attendance column (recommended)</option>'+
+        this._columnOptions()+
+      '</select><div style="font-size:.76rem;color:#64748b;margin-top:4px">Leave this alone unless your school keeps attendance under a different heading. The figure is scaled to that column\'s maximum.</div></div></div>'+
       (cur.source?'<p style="font-size:.78rem;color:#64748b">Period read from: '+esc(cur.source)+'</p>':''),
       '<button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="AT.pushRun(\''+cls.replace(/'/g,"\\'")+'\')">🚀 Push now</button>');
   },
@@ -628,6 +1058,7 @@ const AT={
 
     /* ---- 1. what the register says, learner by learner ---- */
     let counts={}, schoolDays=0, regError='';
+    let schoolDaysExpected=0, daysRecorded=0, daysMissing=0;
     try{
       const att=await sb.from('attendance').select('student_id,date,status,class').gte('date',start).lte('date',end).limit(20000);
       if(att&&att.error) regError=att.error.message;
@@ -643,7 +1074,38 @@ const AT={
         if(['present','late'].includes(k)) counts[id].present++;
         counts[id].total++;
       });
-      schoolDays=days.size;
+      /* V12.94 (round 59) — THE PAGE COUNTED THE DAYS A CLERK MARKED TOO.
+         `days.size` is the number of days WITH REGISTER ROWS. Out of 45 school
+         days with 40 marked, every learner was scored out of 40, so a child
+         present 38 times read 95% instead of 84% — the less diligently the
+         register was kept, the better the attendance looked. The denominator is
+         now the school's own calendar: Monday–Friday between the two dates, less
+         every declared closure (whole-school or this class). It never falls below
+         the days actually recorded, so a Saturday marked after the fact is not
+         punished and nobody can exceed 100%. */
+      daysRecorded = days.size;
+      let expected = 0;
+      try {
+        const holR = await sb.from('school_holidays').select('day,class').gte('day', start).lte('day', end).limit(1000);
+        const closed = new Set();
+        ((holR && holR.data) || []).forEach(h => {
+          const hc = String(h.class || '').trim();
+          if (!hc || hc === '*' || (window.SCTerm ? SCTerm.classEq(hc, cls) : hc.toLowerCase() === String(cls).toLowerCase())) {
+            closed.add(String(h.day || '').slice(0, 10));
+          }
+        });
+        const d0 = new Date(start + 'T00:00:00'), d1 = new Date(end + 'T00:00:00');
+        for (let d = new Date(d0); d <= d1; d.setDate(d.getDate() + 1)) {
+          const dow = d.getDay();
+          const iso = d.toISOString().slice(0, 10);
+          if (dow === 0 || dow === 6) continue;          /* weekend: school closed */
+          if (closed.has(iso)) continue;                  /* declared closure */
+          expected++;
+        }
+      } catch (_) { expected = 0; }
+      schoolDaysExpected = expected;
+      schoolDays = Math.max(expected, days.size);
+      if (schoolDays > 0 && days.size < schoolDays) daysMissing = schoolDays - days.size;
     }catch(e){ regError=String(e.message||e); }
     if(!schoolDays){
       openModal('🚀 Nothing to push', '<div class="notice notice-error"><b>No register rows exist between '+esc(start)+' and '+esc(end)+'.</b><br>'
@@ -683,19 +1145,25 @@ const AT={
        exactly which subject columns would receive an attendance mark ---- */
     let subj={ok:false,dry_run:true,preview:[],subjects:0,warning:''};
     try{
-      const dr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:true});
+      const dr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:true,p_column:(this._pushJob&&this._pushJob.column)||null});
       if(dr&&!dr.error&&dr.data) subj=dr.data;
       else if(dr&&dr.error) subj.warning=dr.error.message||String(dr.error);
     }catch(e){ subj.warning=String(e.message||e); }
     const subjRows=(subj.preview||[]).slice(0,60).map(x=>'<tr><td>'+esc(x.student||'')+'</td><td>'+esc(x.subject||'')+'</td><td>'+esc(String(x.percent!=null?x.percent:''))+'%</td><td><b>'+esc(String(x.score!=null?x.score:''))+'</b> / '+esc(String(x.max_mark!=null?x.max_mark:''))+'</td><td>'+esc(x.column||'')+'</td></tr>').join('');
 
-    this._pushJob={cls,term,session,start,end};
+    /* V12.94 (item 3) — THE SCHOOL CHOOSES THE COLUMN.
+       sc_push_attendance_per_subject has taken a p_column since this release but
+       the page never passed it, so the school could not say WHICH column the
+       attendance figure should land in. The selector below is that choice; blank
+       means "the class's own Attendance column", which is the default. */
+    const chosen=(document.getElementById('atp-column')||{}).value||'';
+    this._pushJob={cls,term,session,start,end,column:chosen};
     openModal('🚀 Attendance → report sheets · '+esc(cls)+' — preview',
       '<div class="notice" style="background:'+(overwrite?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0f9ff;border-color:#bae6fd;color:#075985')+'">'
       +'<b>'+fresh+' new</b> · <b>'+overwrite+' will be OVERWRITTEN</b> · '+same+' already identical.'
       +(overwrite?'<br>The figure on each report card is replaced by the register for '+esc(start)+' → '+esc(end)+'. The old figure is shown beside the new one, so nothing changes silently.':'' )
       +'</div>'
-      +'<p style="font-size:.85rem;color:#475569"><b>'+schoolDays+'</b> school day(s) counted in this range · period <b>'+esc(term)+' · '+esc(session)+'</b>. '
+      +'<p style="font-size:.85rem;color:#475569"><b>'+schoolDays+'</b> school day(s) in this range (<b>'+daysRecorded+'</b> marked'+(daysMissing?', '+daysMissing+' with no register — they still count against attendance':'')+') × 2 sessions · period <b>'+esc(term)+' · '+esc(session)+'</b>. '
       +'Present + late days count as attendance; the column lands on every subject row of the sheet.</p>'
       +'<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Learner</th><th>Admission</th><th>On the sheet now</th><th>Will become</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
       +(subj.warning?'<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f">Per-subject attendance could not be previewed: '+esc(subj.warning)+'</div>':'')
@@ -725,7 +1193,7 @@ const AT={
     /* the per-SUBJECT pass: same register, each subject's own Attendance column */
     let subjRes={ok:false};
     try{
-      const sr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:false});
+      const sr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:false,p_column:(this._pushJob&&this._pushJob.column)||null});
       if(sr&&!sr.error&&sr.data) subjRes=sr.data;
       else if(sr&&sr.error) subjRes={ok:false,error:sr.error.message||String(sr.error)};
     }catch(e){ subjRes={ok:false,error:String(e.message||e)}; }
@@ -746,6 +1214,30 @@ const AT={
       });
     }catch(_){}
 
+    /* V12.93 (item 6) — THE ONLY PROOF THAT MATTERS: read back the ATTENDANCE
+       COLUMNS on the report sheet itself. "It said success" was the complaint;
+       this asks the same table the tutor's report-card page asks, and reports the
+       learner-by-learner truth (how many learners have a mark in an Attendance
+       column, and how many columns received one). */
+    let attProof={columns:0,learners:0,rows:0,missing:[]};
+    try{
+      const cols=await sb.from('assessment_columns').select('id,subject,class,term,session,name')
+        .eq('class',cls).ilike('name','%attend%').limit(200);
+      const mine=(cols&&cols.data||[]).filter(c=>window.SCTerm?SCTerm.periodEq(c,{term,session}):true);
+      attProof.columns=mine.length;
+      if(mine.length){
+        const r2=await sb.from('report_scores').select('column_id,student_id_ref,student_name,score')
+          .in('column_id',mine.map(c=>c.id)).limit(20000);
+        const seen=new Set();
+        (r2&&r2.data||[]).forEach(x=>{ if(x.score!=null){ attProof.rows++; seen.add(String(x.student_id_ref||x.student_name||'').toLowerCase()); } });
+        attProof.learners=seen.size;
+        (this.students||[]).forEach(st=>{
+          const k=String(st.admission_no||st.full_name||'').toLowerCase();
+          if(!seen.has(k)&&!seen.has(String(st.full_name||'').toLowerCase())) attProof.missing.push(st.full_name);
+        });
+      }
+    }catch(_){}
+
     /* REBUILD the published sheet, so the report card cannot print the old figure */
     let rebuilt=null;
     if(window.SCPush&&SCPush.rebuildSheets){
@@ -763,6 +1255,13 @@ const AT={
                 + Number(subjRes.scored_columns||0) +' Attendance column(s).</div>'
               : '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f">The card-level figure is saved, but the per-subject pass did not run: '
                 + esc(subjRes.error||'no subject columns for this class') + '. Each subject row will show the card figure.</div>')
+          +'<div class="notice" style="background:'+(attProof.rows?"#f0fdf4;border-color:#86efac;color:#166534":"#fffbeb;border-color:#fcd34d;color:#78350f")+'">'
+          + (attProof.rows
+              ? '<b>On the report sheets now:</b> '+attProof.rows+' attendance mark(s) across '+attProof.columns+' Attendance column(s), covering '+attProof.learners+' learner(s). '
+                + 'Open <b>Report Cards</b>, choose this class and press <b>Load</b> — the figure is in the Attendance column of every subject row.'
+                + (attProof.missing.length?' <b>'+attProof.missing.length+'</b> learner(s) still have no mark: '+esc(attProof.missing.slice(0,6).join(', '))+(attProof.missing.length>6?'…':''):'')
+              : 'No Attendance column carries a mark yet for this period ('+attProof.columns+' column(s) exist). Nothing was proven on the sheet — press Push again after the register is complete, or create an <b>Attendance</b> column on the report-card page.')
+          + '</div>'
           +(rebuilt&&rebuilt.rebuilt!=null?'<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Report sheets rebuilt: '+esc(rebuilt.rebuilt)+'.</b> Open Report Cards and the figure is printed on every subject row — no Build press needed.</div>'
             :(rebuilt&&rebuilt.error?'<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f">The figure is saved; the sheet rebuild was refused: '+esc(rebuilt.error)+'. Open Report Cards and press <i>Load / Build</i>.</div>':'')),
         note:missing.length?'The learners listed as “not found” have no report_cards row for this period yet — press Build on the report-card page for this class, then push again. Nothing was lost; the count is on record.':'',
@@ -905,8 +1404,18 @@ const AT={
        correct or reprint any previous day instead of always starting blank. */
     const date=document.getElementById('at-date').value||scDay(new Date());
     let saved={};
-    try{ const r=await sb.from('attendance').select('student_id,status').eq('class',cls).eq('date',date).limit(500);
-      (r.data||[]).forEach(a=>{saved[a.student_id]=String(a.status||'').toLowerCase();}); }catch(_){ }
+    /* V12.94 (item 9) — morning and afternoon are separate registers. A learner
+       can be present at 8am and collected at break; one row a day cannot say so.
+       The chosen session is read, a whole-day row already saved is shown as a
+       fallback so nothing looks blank, and the session is remembered for saving. */
+    this.slot=document.getElementById('at-slot')?document.getElementById('at-slot').value:'day';
+    try{ const r=await sb.from('attendance').select('student_id,status,slot').eq('class',cls).eq('date',date).limit(1500);
+      const want=this.slot||'day';
+      (r.data||[]).forEach(a=>{
+        const sl=String(a.slot||'day').toLowerCase();
+        if(sl===want){ saved[a.student_id]=String(a.status||'').toLowerCase(); }
+        else if(want==='day'&&sl!=='day'){ /* keep a session row visible rather than blank */ if(!(a.student_id in saved)) saved[a.student_id]=String(a.status||'').toLowerCase(); }
+      }); }catch(_){ }
     const savedCount=Object.keys(saved).length;
     const sel=(s)=>{const cur=saved[s.id]||'present';const opt=(v,l)=>'<option value="'+v+'"'+(cur===v?' selected':'')+'>'+l+'</option>';
       return '<select class="form-select" id="ats-'+s.id+'">'+opt('present','Present')+opt('absent','Absent')+opt('late','Late')+opt('excused','Excused')+'</select>';};
@@ -940,10 +1449,11 @@ const AT={
   async saveAll(){ 
     if(!this.students.length){toast('Load a class first','warning');return;} 
     const date=document.getElementById('at-date').value||scDay(new Date()); 
-    const rows=this.students.map(s=>({student_id:s.id,student_name:s.full_name,class:s.class,date:date,status:document.getElementById('ats-'+s.id).value,recorded_by:(window.SC_PROFILE&&SC_PROFILE.id)||null})); 
-    const {error}=await sb.from('attendance').upsert(rows,{onConflict:'student_id,date'}); 
+    const slot=(document.getElementById('at-slot')?document.getElementById('at-slot').value:'day')||'day';
+    const rows=this.students.map(s=>({student_id:s.id,student_name:s.full_name,class:s.class,date:date,slot:slot,status:document.getElementById('ats-'+s.id).value,recorded_by:(window.SC_PROFILE&&SC_PROFILE.id)||null})); 
+    const {error}=await sb.from('attendance').upsert(rows,{onConflict:'student_id,date,slot'}); 
     if(error){toast(error.message,'danger');return;} 
-    toast('Attendance saved for '+rows.length+' student(s)','success'); 
+    toast('Attendance saved for '+rows.length+' student(s) — '+(slot==='am'?'morning':slot==='pm'?'afternoon':'whole day'),'success'); 
   }
 }; 
 document.addEventListener('DOMContentLoaded',()=>{ AT.init(); try{ if(window.AttFill) AttFill.mount('at-attendance-gap',{classSelect:'at-class'}); }catch(_){} if(window.Super&&Super.scanner) Super.scanner.attach(function(raw){ if(AT.students&&AT.students.length) AT.markScanned(raw); }); });

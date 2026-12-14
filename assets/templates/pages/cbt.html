@@ -535,6 +535,7 @@
         <p style="color:#1e40af;margin-top:4px">If students submitted successfully but you see <b>no results or incomplete results</b> for <b>ANY CBT</b> (not just Civic Education SSS1-3, but Mathematics, English, Physics, any subject/class), this one-click audit checks <b>every exam</b> via secure server RPC (bypasses RLS, includes archived). It shows total in DB, roster vs results gap, pending-review, and per-device pending queue hint — robust, all-inclusive, self-contained.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
           <button class="btn btn-primary" onclick="CBTUI.auditAllMissing()">🔍 Audit All CBTs — Find Missing Results</button>
+          <button class="btn btn-primary" id="cbt-recover-all" onclick="CBTUI.recoverAllStranded()" title="Recover every stranded submission across every CBT in one action, then re-scan and show what is left">🛠️ Recover ALL stranded results</button>
           <button class="btn btn-outline" onclick="CBTUI.auditAllMissing(true)">🔄 Re-check (refresh counts)</button>
         </div>
         <div id="cbt-audit-stats" style="margin:10px 0;font-size:.9rem;color:#475569">Click "Audit All CBTs" to scan every exam for missing/uncompleted results.</div>
@@ -566,6 +567,7 @@
 <!-- V12.37 cbt_update_exam_bank_verified verified -->
 <script src="assets/vendor/supabase-js-2.58.0.js"></script>
 <script src="assets/vendor/chart.umd.js"></script>
+<script src="assets/js/fetch-all.js"></script>
 <script src="assets/js/net-resilience.js"></script>
 <script src="assets/js/config.js"></script>
 <script src="assets/js/notifications.js"></script>
@@ -579,6 +581,26 @@
 <script src="assets/js/term-context.js"></script>
 <script src="assets/js/push-ledger.js"></script>
 <script src="assets/js/report-engine.js"></script>
+<script src="assets/js/column-scope.js"></script>
+<script>
+/* V12.94 (round 59) — the last push report is reachable after the modal closed:
+   a button in the CBT toolbar and the address cbt.html#last-push-report. */
+document.addEventListener('DOMContentLoaded', function(){
+  try{
+    if(location.hash === '#last-push-report' && window.ReportEngine){ setTimeout(()=>ReportEngine.reopenLastPushReport(), 600); }
+    const bar = document.querySelector('[data-cbt-toolbar], .cbt-toolbar, #cbt-toolbar');
+    const host = bar || (document.querySelector('#cbt-bulk-actions') || (document.querySelector('.page-actions') || document.querySelector('main') || document.body));
+    if(host && !document.getElementById('cbt-last-report')){
+      const b = document.createElement('button');
+      b.id = 'cbt-last-report'; b.type = 'button'; b.className = 'btn btn-sm btn-outline';
+      b.textContent = '📊 Last push report';
+      b.title = 'Reopen the report from the last CBT push in this tab';
+      b.onclick = function(){ if(window.ReportEngine) ReportEngine.reopenLastPushReport(); };
+      host.appendChild(b);
+    }
+  }catch(_){}
+});
+</script>
 <script src="assets/js/analytics.js"></script>
 <script src="assets/js/app.js"></script>
 <script>
@@ -1808,30 +1830,51 @@ window.CBTUI = {
     // V12.35 robust: push ONLY this particular CBT with detailed progress report (no typing prompt)
     if(!window.ReportEngine){ toast('Report engine not loaded','warning'); return; }
     if(!sb){ toast('Database not configured','warning'); return; }
-    // Pre-check via new RPC for detailed progress (optional, fallback to direct push)
-    let exam=null, colInfo=null;
+    /* V12.91 (item 5) — THE PRE-FLIGHT CHECK WAS THE BUG.
+       This used to call `cbt_push_exam_to_reports`, an entry point that only
+       accepts `subject='*'`. For a normal subject paper it refused with
+       "column not found" (so tutors could not push at all), and for a
+       multi-subject paper it counted every result once, so the panel promised
+       a single column and the marks then went wherever the legacy RPC felt.
+       The preview below resolves the destinations the CURRENT pipeline will
+       actually use — one per subject for a multi-subject paper — and reads
+       result counts, so what the tutor is told is what will happen. */
+    let exam=null, colInfo=null, destList=[];
     try{
       const er=await sb.from('cbt_exams').select('id,code,title,subject,class,term,session,report_column,max_score').eq('id',examId).maybeSingle();
-      if(er.error||!er.data) throw new Error(er.error?.message||'Exam not found');
+      if(er.error||!er.data) throw new Error((er.error&&er.error.message)||'Exam not found');
       exam=er.data;
-      // Try new RPC for pre-flight check (shows column, results count)
-      const chk=await sb.rpc('cbt_push_exam_to_reports',{p_exam_id:examId, p_column: exam.report_column||null});
-      if(chk.data && chk.data.ok===false){
-        // Show error in modal, not just toast, so teacher sees why push failed
-        openModal('⚠️ Cannot push — '+esc(exam.code||''), '<div class="notice notice-error"><b>'+esc(chk.data.error||'Push blocked')+'</b><br>'+esc(chk.data.message||'Check report column exists.')+'</div><p>Fix: Create report column "'+esc(chk.data.message?.match(/"(.*)"/)?.[1]||exam.report_column||'CBT / Online Exam')+'" in Report Cards for '+esc(exam.class||'')+' / '+esc(exam.term||'')+' / '+esc(exam.session||'')+'</p>', '<button class="btn btn-outline" onclick="closeModal()">Close</button><a class="btn btn-primary" href="report-cards.html">Open Report Cards</a>');
-        return;
-      }
-      colInfo=chk.data;
+      const rr=await sb.from('cbt_results').select('student_name,subject_scores').eq('exam_id',examId).limit(5000);
+      const results=(rr&&rr.data)||[];
+      const perSubject={};
+      results.forEach(r=>{
+        const subs=(r.subject_scores&&typeof r.subject_scores==='object')?Object.keys(r.subject_scores):[];
+        if(subs.length) subs.forEach(k=>{ perSubject[k]=(perSubject[k]||0)+1; });
+        else perSubject['__single__']=(perSubject['__single__']||0)+1;
+      });
+      const names=Object.keys(perSubject).filter(k=>k!=='__single__');
+      const multi=names.length>1||/multi-subject/i.test(String(exam.subject||''));
+      destList = multi
+        ? (names.length?names:[String(exam.subject||'').replace(/^multi-subject\s*\(?|\)?$/gi,'').split(/[+,]/).map(x=>x.trim()).filter(Boolean)].flat()
+            .map(s=>({subject:s,column:exam.report_column||'CBT / Online Exam',max:Number(exam.max_score)||null})))
+        : [{subject:exam.subject||'',column:exam.report_column||'CBT / Online Exam',max:Number(exam.max_score)||null}];
+      colInfo={column:exam.report_column||'CBT / Online Exam',max_mark:Number(exam.max_score)||0,results:results.length,multi,destinations:destList};
     }catch(e){
       // Fallback: still try push, ReportEngine will handle missing column via ensureCBTDestination
       console.warn('Pre-check failed, continuing:', e.message||e);
     }
     // Show progress modal
-    openModal('🚀 Pushing '+esc(exam?.code||examId)+' — '+esc(exam?.title||'')+'', '<div style="text-align:center;padding:20px"><span class="pulse">Preparing to push verified scores…</span><br><small>Destination: '+(colInfo?esc(colInfo.column||exam.report_column||'CBT / Online Exam')+' (max '+Number(colInfo.max_mark||exam.max_score||10)+') · '+Number(colInfo.results||'?')+' result(s)':'Checking…')+'</small></div>', '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>');
+    openModal('🚀 Pushing '+esc(exam?.code||examId)+' — '+esc(exam?.title||'')+'', '<div style="text-align:center;padding:20px"><span class="pulse">Preparing to push verified scores…</span><br><small>Destination: '+(colInfo?(colInfo.multi
+      ? esc(colInfo.column)+' — one mark per subject ('+esc((colInfo.destinations||[]).map(d=>d.subject).filter(Boolean).join(', '))+')'
+      : esc(colInfo.column||exam.report_column||'CBT / Online Exam')+' (max '+Number(colInfo.max_mark||exam.max_score||10)+')')
+      +' · '+Number(colInfo.results||0)+' result(s)':'Checking…')+'</small></div>', '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>');
     try{
       await ReportEngine.pushCBTToResults(examId);
       // ReportEngine.pushCBTToResults shows its own toast; we also update modal with success details
-      const successMsg = '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>✅ Push complete for '+esc(exam.code||'')+' — '+esc(exam.title||'')+'</b><br>'+(colInfo?'Pushed '+Number(colInfo.results||0)+' result(s) for '+esc(exam.subject||'')+' to column <b>'+esc(colInfo.column||'')+'</b> (max '+Number(colInfo.max_mark||0)+')':'Scores pushed to report card')+'<br><small>Re-pushing updates existing rows (report_scores_uq), not duplicates. Check Report Cards → Generate.</small></div><p style="text-align:center"><a class="btn btn-primary" href="report-cards.html">Open Report Cards</a> <button class="btn btn-outline" onclick="closeModal()">Close</button></p>';
+      const successMsg = '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>✅ Push complete for '+esc(exam.code||'')+' — '+esc(exam.title||'')+'</b><br>'+(colInfo?(colInfo.multi
+          ? 'Pushed '+Number(colInfo.results||0)+' result(s), split per subject into <b>'+esc(colInfo.column||'CBT')+'</b>: '+esc((colInfo.destinations||[]).map(d=>d.subject).filter(Boolean).join(', '))
+          : 'Pushed '+Number(colInfo.results||0)+' result(s) for '+esc(exam.subject||'')+' to column <b>'+esc(colInfo.column||'')+'</b> (max '+Number(colInfo.max_mark||0)+')')
+        :'Scores pushed to report card')+'<br><small>Re-pushing updates existing rows (report_scores_uq), not duplicates. Check Report Cards → Generate.</small></div><p style="text-align:center"><a class="btn btn-primary" href="report-cards.html">Open Report Cards</a> <button class="btn btn-outline" onclick="closeModal()">Close</button></p>';
       // If modal still open (push didn't close it), update it; else show new
       const body=document.getElementById('modal-body');
       if(body && body.innerHTML.includes('Preparing to push')){
@@ -2069,7 +2112,122 @@ window.CBTUI = {
     this.recoverMissing(examId, code);
   },
   // V12.38: Global audit for ANY CBT's missing/uncompleted (not just civic SSS1-3) — robust, all-inclusive
+  /* V12.94 (item 7) — ONE BUTTON FOR EVERY STRANDED SUBMISSION.
+     Recovering used to mean opening each exam and pressing Recover inside it:
+     sixty exams meant sixty dialogs, and nothing told the operator when the pile
+     was finally clear. This walks every CBT, flushes the server-side pending queue
+     in batches, replays anything this device still holds, re-scans, and reports
+     each exam's before/after in one panel — including what is STILL stranded and
+     why. Nothing is discarded without being named. */
+  async recoverAllStranded(){
+    if(!sb){ toast('Database not configured','warning'); return; }
+    const box=document.getElementById('cbt-audit-stats');
+    const paint=(html)=>{ if(box) box.innerHTML=html; };
+    paint('<span class="pulse">Scanning every CBT for stranded submissions…</span>');
+    let audit=null;
+    try{
+      const r=await sb.rpc('cbt_audit_all_missing');
+      if(r.error) throw new Error(r.error.message);
+      audit=r.data||{};
+      if(!audit.ok) throw new Error(audit.error||'Audit failed');
+    }catch(e){
+      paint('<div class="notice notice-error"><b>The scan failed, so nothing was recovered.</b><br>'+esc(String(e.message||e))+'</div>');
+      return;
+    }
+    const exams=(audit.exams||[]).filter(e=>Number(e.total_results||0)>0||Number(e.roster_count||0)>0);
+    const perExam=[]; let totalRecovered=0, totalFailed=0, scanned=0;
+
+    for(const ex of exams){
+      scanned++;
+      paint('<span class="pulse">Recovering… '+scanned+' of '+exams.length+' ('+esc(ex.code||'')+')</span>');
+      let payloads=[];
+      try{
+        const sr=await sb.rpc('cbt_list_pending_server',{p_exam_id: ex.id});
+        if(!sr.error && sr.data && sr.data.ok!==false && Array.isArray(sr.data.pending)) payloads=sr.data.pending;
+      }catch(_){ }
+      let saved=0, failed=0;
+      for(let i=0;i<payloads.length;i+=25){
+        const batch=payloads.slice(i,i+25);
+        try{
+          const rr=await sb.rpc('cbt_recover_pending',{p_payloads: batch});
+          if(rr.error||(rr.data&&rr.data.ok===false)) throw new Error((rr.data&&rr.data.error)||rr.error.message);
+          saved+=Number((rr.data||{}).saved||0); failed+=Number((rr.data||{}).failed||0);
+        }catch(_){ failed+=batch.length; }
+      }
+      totalRecovered+=saved; totalFailed+=failed;
+      if(payloads.length) perExam.push({code:ex.code, exam_id:ex.id, found:payloads.length, saved:saved, failed:failed});
+    }
+
+    /* this device's own queue, replayed once */
+    let localReplayed=0, localFailed=0;
+    try{
+      let pending=JSON.parse(localStorage.getItem('cbt-pending-queue')||'[]');
+      if(Array.isArray(pending)&&pending.length){
+        for(let i=0;i<pending.length;i+=25){
+          const batch=pending.slice(i,i+25);
+          const rr=await sb.rpc('cbt_recover_pending',{p_payloads: batch});
+          if(rr.error||(rr.data&&rr.data.ok===false)){ localFailed+=batch.length; continue; }
+          localReplayed+=Number((rr.data||{}).saved||0); localFailed+=Number((rr.data||{}).failed||0);
+        }
+        localStorage.setItem('cbt-pending-queue', JSON.stringify(localFailed?pending.slice(-localFailed):[]));
+      }
+    }catch(_){ }
+
+    /* re-scan so the operator sees the state AFTER the recovery, not a promise */
+    let after=null;
+    try{ const r2=await sb.rpc('cbt_audit_all_missing'); if(!r2.error&&r2.data&&r2.data.ok) after=r2.data; }catch(_){ }
+    const stillStranded = after ? (after.exams||[]).reduce((n,e)=>n+Number(e.missing_count||0),0) : null;
+    const rows = perExam.length
+      ? perExam.map(x=>'<tr><td><b>'+esc(x.code||'')+'</b></td><td>'+x.found+'</td><td style="color:#166534"><b>'+x.saved+'</b></td><td style="color:'+(x.failed?'#b91c1c':'#64748b')+'">'+x.failed+'</td></tr>').join('')
+      : '<tr><td colspan="4" style="color:#166534">Nothing was stranded on the server.</td></tr>';
+    openModal('🛠️ Recovery — every CBT',
+      '<div class="stats-grid">'
+      +'<div class="stat-card"><div class="stat-value">'+scanned+'</div><div class="stat-label">Exams scanned</div></div>'
+      +'<div class="stat-card"><div class="stat-value" style="color:#166534">'+(totalRecovered+localReplayed)+'</div><div class="stat-label">Recovered</div></div>'
+      +'<div class="stat-card"><div class="stat-value" style="color:'+(totalFailed+localFailed?'#b91c1c':'#0f172a')+'">'+(totalFailed+localFailed)+'</div><div class="stat-label">Failed</div></div>'
+      +'<div class="stat-card"><div class="stat-value">'+(stillStranded===null?'—':stillStranded)+'</div><div class="stat-label">Still missing after</div></div>'
+      +'</div>'
+      +'<div class="table-wrap" style="max-height:300px;overflow:auto;margin-top:10px"><table><thead><tr><th>Exam</th><th>Found</th><th>Recovered</th><th>Failed</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+      +(localReplayed||localFailed?'<p style="font-size:.85rem;color:#475569;margin-top:8px">This device\'s own queue: <b>'+localReplayed+'</b> recovered, <b>'+localFailed+'</b> failed.</p>':'')
+      +((totalFailed+localFailed)?'<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#92400e"><b>Some submissions could not be recovered.</b> A submission whose exam was deleted can never be saved — open “Results” for that exam to discard it by name. Everything else is now saved and its mark is in the CBT ledger.</div>'
+        :'<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Every stranded submission found was recovered.</b> Press “Audit All CBTs” again to see each exam\'s refreshed counts.</div>'),
+      '<button class="btn btn-outline" onclick="closeModal()">Close</button><button class="btn btn-primary" onclick="closeModal();CBTUI.auditAllMissing(true)">🔄 Re-scan all CBTs</button>');
+    paint('<span style="color:#166534">Recovery finished: '+(totalRecovered+localReplayed)+' recovered, '+(totalFailed+localFailed)+' failed. Use “Audit All CBTs” to refresh the table.</span>');
+    try{ await this.refreshRecoverButton(); }catch(_){ }
+  },
+  /* V12.94 (item 1) — WHEN THERE IS NOTHING LEFT TO RECOVER, THE BUTTON GOES.
+     A permanent "Recover ALL" button is noise: it implies a problem that may not
+     exist, and it invites the operator to press it forever. After every audit and
+     after every sweep, the button is shown only if something is actually stranded —
+     server-side queue or this device's own queue. Nothing hidden is left unreported:
+     the audit table still lists each exam's counts. */
+  async refreshRecoverButton(){
+    const btn=document.getElementById('cbt-recover-all');
+    if(!btn) return;
+    let pending=0;
+    try{
+      const sr=await sb.rpc('cbt_list_pending_server',{p_exam_id:null});
+      if(!sr.error && sr.data && sr.data.ok!==false) pending+=Number(sr.data.count||0);
+    }catch(_){ }
+    try{ pending+=(JSON.parse(localStorage.getItem('cbt-pending-queue')||'[]')||[]).length; }catch(_){ }
+    var box=document.getElementById('cbt-strand-note');
+    if(pending>0){
+      btn.style.display=''; btn.textContent='🛠️ Recover ALL stranded ('+pending+')';
+      if(box) box.remove();
+    }else{
+      btn.style.display='none';
+      if(!box){
+        const host=btn.parentElement;
+        if(host){ const d=document.createElement('div'); d.id='cbt-strand-note';
+          d.className='notice'; d.style.cssText='background:#f0fdf4;border-color:#86efac;color:#166534;margin:8px 0';
+          d.innerHTML='<b>✓ Nothing is stranded.</b> Every submission on the server and on this device has been recovered, so the recovery button is hidden until something new needs it.';
+          host.appendChild(d); }
+      }
+    }
+    return pending;
+  },
   async auditAllMissing(forceRefresh){
+    try{ await this.refreshRecoverButton(); }catch(_){ }
     const box=document.getElementById('cbt-audit-stats');
     if(box) box.innerHTML='<span class="pulse">Auditing every CBT via secure RPC (bypasses RLS, includes archived)…</span>';
     if(!sb){ if(box) box.innerHTML='<span style="color:#b91c1c">Database not configured</span>'; return; }
@@ -2275,7 +2433,11 @@ CBTUI.refresh();
     const cls=document.getElementById('ex-class')?.value||'', sub=document.getElementById('ex-subject')?.value||'', term=document.getElementById('ex-term')?.value||'', session=document.getElementById('ex-session')?.value||'';
     out.innerHTML='<option value="">— select a report-card column —</option>';
     if(!window.sb || !cls || !sub || !term || !session) return;
-    try { const {data,error}=await window.sb.from('assessment_columns').select('name,max_mark,position').eq('class',cls).in('subject',['*',sub]).eq('term',term).eq('session',session).order('position'); if(error) throw error;
+    try { /* V12.94 (round 56) — the picker asked for THIS class only, so a column
+       the admin designed for the whole school never appeared and the teacher could
+       not choose it (the server would have accepted it). */
+      const _raw=await window.sb.from('assessment_columns').select('name,max_mark,position,class,subject,term,session'); if(_raw.error) throw _raw.error;
+      const data=window.SCCols?SCCols.pick(_raw.data||[],{class:cls,subject:sub,term:term,session:session}):(_raw.data||[]);
       (data||[]).forEach(c=>{const o=document.createElement('option');o.value=String(c.name||'');o.dataset.max=Number(c.max_mark||0);o.textContent=c.name+(c.max_mark!=null?' (max '+c.max_mark+')':'');out.appendChild(o);});
       if(!(data||[]).length) out.innerHTML+='<option value="" disabled>No report-card columns yet — create them in Report Cards first</option>';out.onchange=()=>{const m=document.getElementById('ex-max'),o=out.options[out.selectedIndex];if(m&&o&&o.value)m.value=Number(o.dataset.max||0);};
     } catch(e){ console.warn('Report-card column lookup failed',e); }

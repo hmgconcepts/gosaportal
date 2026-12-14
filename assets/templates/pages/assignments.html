@@ -619,6 +619,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           <button class="btn btn-outline" onclick="AP.totals()">Σ Totals only</button>
           <span style="font-weight:800;color:var(--primary);margin-left:10px">4️⃣</span>
           <button class="btn btn-primary" onclick="AP.pushModal()" data-staff-only>🚀 Push totals → Report card</button>
+          <button class="btn btn-outline" onclick="SCBulkAssign.open()" data-staff-only title="One pass: every class, every subject, one report">🚀🚀 Bulk push ALL classes &amp; subjects</button>
           <button class="btn btn-primary" onclick="AP.collateAllSubjects()" data-staff-only style="background:#0f766e;border-color:#0f766e" title="Collate every subject of this class in one pass: each subject's own Assignment column, with a preview and an overwrite warning before anything is written">🧮 Collate ALL subjects → their own columns</button>
           <span style="font-weight:800;color:var(--primary);margin-left:10px">5️⃣</span>
           <button class="btn btn-outline" onclick="ICSExport.exportAssignments()" title="Export assignments as .ics calendar (TutorBird-style)">📅 Assignments .ics</button>
@@ -654,6 +655,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 </div>
 <script src="assets/vendor/supabase-js-2.58.0.js"></script>
 <script src="assets/vendor/chart.umd.js"></script>
+<script src="assets/js/fetch-all.js"></script>
 <script src="assets/js/net-resilience.js"></script>
 <script src="assets/js/config.js"></script>
 <script src="assets/js/license.js"></script>
@@ -1209,4 +1211,5 @@ document.addEventListener('DOMContentLoaded',()=>AP.init());
 
 /* V12.62: inline handlers resolve through window — expose the controller. */
 window.AP = AP;
-</script></body></html>
+</script><script src="assets/js/bulk-assignment-push.js"></script>
+</body></html>
