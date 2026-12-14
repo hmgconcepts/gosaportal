@@ -418,6 +418,17 @@ const ReportEngine = {
             });
           });
           normalized=normalized.concat(filled);
+          /* (round 63) THE BLANK STRIPS. A heading nobody in this class has a mark
+             for printed as an empty column down every learner — read as "a missing
+             score" when it was an unused column. It is dropped from the sheet and
+             named in the diagnostic; a column flagged print-empty is kept. */
+          try{
+            const dp=S.dropEmptyColumns(assessmentPack.columns||[], normalized, {});
+            if(dp.dropped.length){
+              assessmentPack.columns=dp.kept;
+              diagnostic.unusedColumns=dp.dropped.map(c=>String(c.name||'')+(c.subject?' · '+c.subject:''));
+            }
+          }catch(_){ }
         }
       }
     }catch(e){ console.warn('Subject scope skipped:', e); }

@@ -123,15 +123,78 @@
       if (!machineMade(c)) return false;
       return !keepAdmins.some(function (n) { return norm(n) === norm(c.name); });
     });
-    return {
+  
+
+  return {
       delete: victims,
       count: victims.length,
       headings: victims.map(function (c) { return c.name; })
     };
   }
 
+  /* ------------------------------------------------------------------
+     V12.94 (round 63) — TWO MORE FAULTS THE BROADSHEET SHOWED.
+     ------------------------------------------------------------------
+     (a) A subject that is not on the Subjects page appeared on the sheet.
+         A mark row carries a subject as TEXT; nothing checked that the school
+         ever registered it. Typed or renamed spellings therefore became
+         phantom subjects ("Mathematics " / "MATHEMATICS" / "Further Maths"
+         on a school that offers none of it). Once the register is non-empty it
+         is the authority. An empty register still means "no list yet", and
+         everything is allowed — an install that never filled the page must not
+         lose its marks.
+     (b) A column with no mark for anyone in the class printed as an empty
+         strip down every learner — it looked like a missing score when it was
+         an unused heading. It is now dropped from the sheet and named, so the
+         admin can see it exists instead of hunting a "blank".
+  ------------------------------------------------------------------ */
+  function key(v) { return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+
+  function registered(register, name) {
+    const k = key(name);
+    if (!k) return false;
+    return (register || []).some(r => key(r && (r.name || r)) === k);
+  }
+
+  /* keep only subjects the school actually registered; if it registered none,
+     keep everything (no list yet is not the same as "offers nothing") */
+  function filterRegistered(names, register) {
+    const list = (register || []).filter(Boolean);
+    if (!list.length) return (names || []).slice();
+    return (names || []).filter(n => registered(list, n));
+  }
+
+  /* which columns nobody in this class/period has a mark for */
+  function dropEmptyColumns(columns, scores, opts) {
+    opts = opts || {};
+    const rows = scores || [];
+    const seen = new Set(rows.map(r => String(r && r.column_id)));
+    const kept = [], dropped = [];
+    (columns || []).forEach(c => {
+      const has = seen.has(String(c && c.id));
+      /* a column deliberately marked "print even if empty" is never dropped */
+      if (has || opts.keepEmpty === true || c && (c.keep_empty === true || c.print_empty === true)) kept.push(c);
+      else dropped.push(c);
+    });
+    return { kept, dropped };
+  }
+
+  /* the same for subjects: a subject with no column and no mark at all */
+  function dropEmptySubjects(subjects, columns, scores) {
+    const rows = scores || [];
+    const named = new Set(rows.map(r => key(r && r.subject)).filter(Boolean));
+    const withCol = new Set((columns || []).map(c => key(c && c.subject)).filter(Boolean));
+    const kept = [], dropped = [];
+    (subjects || []).forEach(s => {
+      const k = key(s && (s.name || s));
+      if (!k || named.has(k) || withCol.has(k)) kept.push(s); else dropped.push(s);
+    });
+    return { kept, dropped };
+  }
+
   var api = { levelOf: levelOf, levelOfSubject: levelOfSubject, offerings: offerings, forClass: forClass,
-              offered: offered, gateToRoster: gateToRoster, machineMade: machineMade, purgePlan: purgePlan, norm: norm, key: key };
+              offered: offered, gateToRoster: gateToRoster, machineMade: machineMade, purgePlan: purgePlan, norm: norm, key: key,
+              registered: registered, filterRegistered: filterRegistered, dropEmptyColumns: dropEmptyColumns, dropEmptySubjects: dropEmptySubjects };
   root.SCSubjects = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
