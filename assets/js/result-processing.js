@@ -479,6 +479,34 @@
         if (host) host.innerHTML = '<div class="card danger">Could not audit: ' + esc(e.message) + '</div>';
       }
     },
+    /* round 64 (item 6) — terms and sessions are CHOSEN, never typed. The options come
+       from what the school actually uses: the current period, every period the admin
+       has designed columns for, and the academic calendar. A typed "first term" that
+       does not exist was silently a different period from the one pushed into. */
+    async _periodOptions(kind, current) {
+      const want = String(current || '').trim();
+      const seen = new Set();
+      const list = [];
+      const add = (v) => {
+        const t = String(v == null ? '' : v).trim();
+        if (!t || seen.has(t.toLowerCase())) return;
+        seen.add(t.toLowerCase()); list.push(t);
+      };
+      add(want);
+      if (kind === 'term') ['First Term', 'Second Term', 'Third Term'].forEach(add);
+      else { const d = new Date(); const y = d.getMonth() >= 8 ? d.getFullYear() : d.getFullYear() - 1;
+             [y + '/' + (y + 1), (y - 1) + '/' + y, (y + 1) + '/' + (y + 2)].forEach(add); }
+      try {
+        const r = await S().from('assessment_columns').select('term,session').limit(4000);
+        ((r && r.data) || []).forEach(x => add(kind === 'term' ? x.term : x.session));
+      } catch (_) { }
+      try {
+        const r2 = await S().from('academic_periods').select('*').limit(200);
+        ((r2 && r2.data) || []).forEach(x => add(kind === 'term' ? (x.term || x.name) : x.session));
+      } catch (_) { }
+      return list.map(v => '<option value="' + esc(v) + '"' + (v.toLowerCase() === want.toLowerCase() ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
+    },
+
     async mount(hostId) {
       const host = document.getElementById(hostId);
       if (!host) return;
@@ -489,11 +517,11 @@
         + '<p style="color:var(--gray-600);font-size:.88rem;margin:4px 0 10px">One screen that answers the only question that matters before results day: <b>is this class ready to print?</b> It reads the same tables the report card reads — marks, domains, comments, health metrics, attendance — then processes and publishes, and proves the result by reading it back.</p>'
         + '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">'
         + '<div class="form-group" style="margin:0"><label>Class</label><select class="form-select" id="rp-class">' + classes.map(c => '<option value="' + esc(c) + '">' + esc(c) + '</option>').join('') + '</select></div>'
-        + '<div class="form-group" style="margin:0"><label>Term</label><input class="form-input" id="rp-term" value="' + esc(cur.term || '') + '"></div>'
-        + '<div class="form-group" style="margin:0"><label>Session</label><input class="form-input" id="rp-session" value="' + esc(cur.session || '') + '"></div>'
+        + '<div class="form-group" style="margin:0"><label>Term</label><select class="form-select" id="rp-term">' + this._periodOptions('term', cur.term) + '</select></div>'
+        + '<div class="form-group" style="margin:0"><label>Session</label><select class="form-select" id="rp-session">' + this._periodOptions('session', cur.session) + '</select></div>'
         + '<button class="btn btn-primary" onclick="ResultProcessing.auditNow()">🔍 Audit this class</button>'
         + '</div>'
-        + (cur.complete ? '' : '<div class="notice notice-error" style="margin-top:8px"><b>No current period recorded.</b> Type the term and session — the audit cannot guard a period-less push otherwise.</div>')
+        + (cur.complete ? '' : '<div class="notice notice-error" style="margin-top:8px"><b>No current period recorded.</b> Choose the term and session — the audit cannot guard a period-less push otherwise.</div>')
         + '</div><div id="rp-body"></div>';
       if (classes.length) this.auditNow();
     }

@@ -70,6 +70,19 @@ const ReportEngine = {
     );
   },
 
+  /* V12.94 (round 64, item 4) — THE WRONG LOGO ON EVERY REPORT.
+     Every sheet hard-coded `assets/img/logo.svg`, so whatever generic file shipped won,
+     and a school that had uploaded its own crest never saw it. Resolution order:
+     the school's uploaded logo → the bundled GOSA mark → the generic file. */
+  _logoUrl(){
+    const sc=this.school()||{}, st=window.SC_SETTINGS||{};
+    let u = sc.logoUrl||sc.logo_url||sc.logo||st.logo_url||st.logoUrl||'';
+    try{ u = u || localStorage.getItem('sc-school-logo-url') || localStorage.getItem('sc-school-logo') || ''; }catch(_){}
+    if(u && window.Super && Super.idcard && Super.idcard.driveDirect){ try{ u=Super.idcard.driveDirect(u); }catch(_){} }
+    if(u) return u;
+    return 'assets/img/gosa-logo.svg';
+  },
+
   school(){
     const sc = window.SCHOOL || {};
     return {
@@ -396,8 +409,17 @@ const ReportEngine = {
             const nm=S.key(r.student_name);
             return (students||[]).find(x=>S.key(x.full_name)===nm)||null;
           };
+          /* round 64 — THE ONE-SUBJECT REPORT CARD.
+             The register filter was absolute: if the Subjects page described a senior
+             subject without a department, or the learner's department was spelled
+             differently, his subjects were removed and the card printed "37.40% of the
+             full 1-subject load". A mark is evidence that the learner sits the subject,
+             so a row that carries a mark is never removed; the register decides only
+             which EMPTY subject a card may add. */
           normalized=normalized.filter(r=>{
             const st=whoAmI(r);
+            const anyMark=['project','ca1','ca2','cbt','paper','total'].some(f=>Number(r[f])>0);
+            if(anyMark) return true;
             const off=S.offerings(reg,{class:klass,department:st?st.department:''});
             return S.offered(r.subject, off.length?off:classSet);
           });
@@ -539,6 +561,25 @@ const ReportEngine = {
     if(ad) return 'adm:'+ad.replace(/[^a-z0-9]+/g,'');
     return 'name:'+String(r&&r.student_name||'').trim().toLowerCase().replace(/\s+/g,' ');
   },
+  /* V12.94 (round 64) — WHO IS ACTUALLY IN THIS CLASS.
+     The broadsheet built its learner list from the score rows it had in hand, so one
+     stray mark from another class's learner (a school-wide column collects them all)
+     put that name on the sheet — and every sheet leaked a few names. The class roster
+     is the authority. Rows are evidence; the roster is membership. */
+  async _rosterFor(klass){
+    const K = (window.SCSubjects && SCSubjects.key) ? SCSubjects.key
+      : (v) => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+    let all = [];
+    try {
+      const r = await this.sb.from('students').select('id,full_name,admission_no,class,status,department').limit(20000);
+      all = (r && r.data) || [];
+    } catch (_) { }
+    if (!all.length) { try { const r2 = await this.sb.from('students').select('*').limit(20000); all = (r2 && r2.data) || []; } catch (_) { } }
+    const kk = K(klass);
+    const inClass = all.filter(x => K(x.class) === kk && String(x.status || 'active').toLowerCase() !== 'left');
+    return { all, inClass, K, found: all.length > 0 };
+  },
+
   studentsFromRows(rows){
     const seen=new Map();
     (rows||[]).forEach(r=>{
@@ -802,7 +843,7 @@ const ReportEngine = {
   },
 
   reportHeader(title, landscape=false){
-    const sc=this.school(); const logo='assets/img/logo.'+sc.logoExt;
+    const sc=this.school(); const logo=this._logoUrl();
     return `<div class="re-head ${landscape?'landscape':''}">
       <img src="${logo}" onerror="this.style.display='none'" class="re-logo">
       <div class="re-school"><h1>${this.esc(sc.name)}</h1><p><b>${this.esc(sc.motto)}</b></p><p>${this.esc(sc.address)}</p><p>Phone No: ${this.esc(sc.phone)} &nbsp; Email: ${this.esc(sc.email)}</p></div>
@@ -1130,7 +1171,7 @@ const ReportEngine = {
                        || list.reduce((a,b)=>a+this.n(b.max||100),0) || list.length*100;
     const avg = obtainable ? (total/obtainable*100) : 0;
     const bal = data.feeBalances[first.student_id] ?? data.feeBalances[String(first.student_name||'').toLowerCase()] ?? 0;
-    const logo='assets/img/logo.'+sc.logoExt;
+    const logo=this._logoUrl();
     const subjectClassAvg = (sub) => {
       const subRows = rows.filter(r => r.class === first.class && r.subject === sub);
       if (!subRows.length) return '—';
@@ -1547,7 +1588,7 @@ const ReportEngine = {
   },
   async renderClass(ctx){
     await this._preparePolicy(ctx, ctx.report_kind || 'terminal');
-    const data=await this.loadContext(ctx); const rows=data.rows; if(!rows.length)return this.empty('No class score records found.');
+    const data=await this.loadContext(ctx); let rows=data.rows; if(!rows.length)return await this._explainEmpty(ctx.class||'', ctx, { roster: 0, rowsBefore: 0 });
     const sc=data.school;
     /* V12.94 (round 57) — SUBJECTS THAT THE SCHOOL NEVER REGISTERED.
        A class broadsheet listed headings taken from score rows alone, so a typo in
@@ -1555,15 +1596,61 @@ const ReportEngine = {
        with nothing but dashes under it. A subject is shown when it is registered
        on the Subjects page OR when it actually carries marks for this class; the
        rest are dropped and reported. */
-    const _reg=new Set();
-    try{ const rr=await this.sb.from('subjects').select('name').limit(2000);
-         (rr.data||[]).forEach(x=>_reg.add(String(x.name||'').trim().toLowerCase().replace(/\s+/g,' '))); }catch(_){}
+    let _regRows=[];
+    try{ const rr=await this.sb.from('subjects').select('name,level,department').limit(2000); _regRows=(rr&&rr.data)||[]; }catch(_){}
+    const _reg=new Set(_regRows.map(x=>String(x.name||'').trim().toLowerCase().replace(/\s+/g,' ')));
     const _nsub=x=>String(x||'').trim().toLowerCase().replace(/\s+/g,' ');
     const _hasMarks=sub=>(rows||[]).some(r=>_nsub(r.subject)===_nsub(sub)&&['project','ca1','ca2','cbt','paper','total'].some(f=>Number(r[f])>0));
     const _allSubjects=this.subjects(rows);
-    const subjects=_reg.size?_allSubjects.filter(sub=>_reg.has(_nsub(sub))||_hasMarks(sub)):_allSubjects;
+    /* round 64 (item 3) — "CODING AND ROBOTICS" ON A JSS 2 SHEET.
+       A heading survived because it was registered somewhere and carried marks from
+       SOME class. Now that the marks are this class's own, a heading must also be a
+       subject this class may offer at all: the level and department on the Subjects
+       page decide that, exactly as they do on a report card. A heading with marks
+       from this class is always kept — evidence beats metadata. */
+    let _offer=null;
+    try{
+      if(window.SCSubjects && _regRows.length) _offer=SCSubjects.forClass(_regRows,{class:klassName},[]);
+    }catch(_){ }
+    const _mayOffer=sub=>!_offer||!_offer.length||_offer.some(x=>_nsub(x)===_nsub(sub));
+    const subjects=_reg.size?_allSubjects.filter(sub=>(_reg.has(_nsub(sub))&&_mayOffer(sub))||_hasMarks(sub)):_allSubjects;
     this._droppedSubjects=_allSubjects.filter(sub=>!subjects.includes(sub));
-    const students=this.studentsFromRows(rows);const classTeacher=await this.loadClassTeacherIdentity(ctx.class||rows[0].class);
+    /* ---- MEMBERSHIP (round 64, items 2, 11, 12) -----------------------
+       The sheet lists the class, not whoever happens to have a mark. */
+    const klassName = ctx.class || rows[0].class || '';
+    const R = await this._rosterFor(klassName);
+    let strays = [];
+    if (R.inClass.length) {
+      const allowed = new Set();
+      R.inClass.forEach(x => {
+        if (x.id) allowed.add(String(x.id));
+        if (x.admission_no) allowed.add(R.K(x.admission_no));
+        if (x.full_name) allowed.add(R.K(x.full_name));
+      });
+      const inRoster = (r) => {
+        if (r.student_id && allowed.has(String(r.student_id))) return true;
+        if (r.admission_no && allowed.has(R.K(r.admission_no))) return true;
+        if (r.student_id_ref && allowed.has(R.K(r.student_id_ref))) return true;
+        if (r.student_name && allowed.has(R.K(r.student_name))) return true;
+        return false;
+      };
+      strays = this.studentsFromRows(rows.filter(r => !inRoster(r)));
+      rows = rows.filter(inRoster);
+      if (!rows.length) {
+        /* the roster is right and the marks are not: say so, do not wipe the page */
+        return this._explainEmpty(klassName, ctx, { roster: R.inClass.length, rowsBefore: strays.length });
+      }
+    } else if (R.found) {
+      /* nobody in the school is in this class: the marks that surfaced belong to
+         other learners, so there is no honest sheet to print — explain, don't leak */
+      return await this._explainEmpty(klassName, ctx, { roster: 0, rowsBefore: rows.length });
+    } else {
+      this._rosterMissing = true;   // the students table itself could not be read
+    }
+    const students = R.inClass.length
+      ? [...new Set(R.inClass.map(x => String(x.full_name || '').trim()).filter(Boolean))].sort()
+      : this.studentsFromRows(rows);
+    const classTeacher=await this.loadClassTeacherIdentity(klassName);
     /* V12.64 — one aggregation for the whole broadsheet, through the shared
        engine. The old version measured each learner against the sum of the
        subjects THEY submitted (`sr.reduce((a,b)=>a+this.n(b.max))`), so a
@@ -1585,10 +1672,52 @@ const ReportEngine = {
     }).sort((a,b)=> (b.avg-a.avg) || String(a.st).localeCompare(String(b.st)));
     const classAvg=aggregates.filter(x=>x.total>0).reduce((a,b)=>a+b.avg,0)/(aggregates.filter(x=>x.total>0).length||1);
     const body=aggregates.map((x,i)=>`<tr${i===0?' class="top"':''}><td>${x.pos!=null?this.ordinal(x.pos):'—'}</td><td class="left"><b>${this.esc(x.st)}</b></td><td>${this.esc((x.sr[0]||{}).admission_no||'')}</td>${subjects.map(s=>{const r=x.sr.find(y=>y.subject===s);return '<td>'+(r?this.fmt(this.n(r.max)?this.n(r.total)/this.n(r.max)*100:r.total):'-')+'</td>';}).join('')}<td><b>${this.fmt(x.total)}</b></td><td>${this.fmt(x.avg,1)}</td><td>${x.pos!=null?this.ordinal(x.pos):'—'}</td><td>${this.grade(x.avg)}</td><td>${this.remark(x.avg)}</td></tr>`).join('');
+    /* round 64 (item 5) — the sheet must be readable without the person who made it:
+       what each column means, which subjects were left out and why, who signed it. */
+    const _legend = `<div class="sheet-legend" style="margin-top:10px;font-size:.78rem;color:#334155;border-top:1px solid #cbd5e1;padding-top:8px">`
+      + `<div><b>How to read this sheet:</b> AVG&nbsp;% is the learner's total divided by the same full load for every row (${subjects.length} subject${subjects.length===1?'':'s'} × 100); POS is the position in this class only; GRADE and REMARK follow the school's own grading scale.</div>`
+      + `<div style="margin-top:3px"><b>Subjects printed (${subjects.length}):</b> ${this.esc(subjects.join(' · ') || '(none)')}</div>`
+      + (this._droppedSubjects && this._droppedSubjects.length ? `<div style="margin-top:3px"><b>Not shown — not registered for this class:</b> ${this.esc(this._droppedSubjects.join(' · '))}</div>` : '')
+      + `<div style="margin-top:3px"><b>Columns with no mark for anyone in this class are omitted</b>, so an empty strip is never mistaken for a missing score.</div>`
+      + `<div style="margin-top:6px;display:flex;justify-content:space-between"><span>Class Teacher: <b>${this.esc(classTeacher && classTeacher.name || '—')}</b></span><span>Printed ${this.esc(new Date().toLocaleDateString())}</span></div>`
+      + `</div>`;
     return `<div class="sheet class-sheet"><h1>${this.esc(sc.name)} — CLASS BROADSHEET</h1><p class="meta">${this.esc(ctx.term||rows[0].term||'TERM')} · ${this.esc(ctx.session||rows[0].session||'SESSION')} · CLASS: ${this.esc(ctx.class||rows[0].class||'')} · ${students.length} students · Class Average: ${this.fmt(classAvg,1)}% · Max obtainable per subject: 100</p><table><thead><tr><th>S/N</th><th class="left">FULL NAME</th><th>ADM NO.</th>${subjects.map(s=>'<th class="rot"><span>'+this.esc(s)+'</span></th>').join('')}<th>TOTAL</th><th>AVG %</th><th>POS</th><th>GRADE</th><th>REMARK</th></tr></thead><tbody>${body}</tbody></table><div class="grading-scale"><b>Grading scale:</b> A (80–100) Excellent · B (70–79) Very Good · C (60–69) Good · D (50–59) Credit · E (40–49) Pass · F (0–39) Fail</div><div class="sig"><div><div class="sig-script">${this.teacherSignatureInk(classTeacher)}</div><div class="sig-line">${this.esc(classTeacher.name||'Class Teacher')}<br><small>Class Teacher's Signature</small></div></div><div>${this.sealSvg('classSeal','EXAMINATIONS OFFICE')}<div class="sig-line">Principal's Signature &amp; Stamp</div></div></div><p class="note">Official class broadsheet. One row per student, one column per subject, automatic totals, averages, positions and grades. Landscape A4. Licensed Platform · HMG Technologies.</p></div>${(this._droppedSubjects&&this._droppedSubjects.length)?'<p class="meta" style="margin-top:6px"><b>Not shown — not registered on the Subjects page and carrying no marks:</b> '+this.esc(this._droppedSubjects.join(', '))+'</p>':''}`;
   },
 
-  empty(msg){ return `<div class="card"><h3>No output generated</h3><p>${this.esc(msg)}</p></div>`; },
+  empty(msg){ return `<div class="card"><h3>No output generated</h3><p>${this.esc(msg)}</p></div>` + _legend; },
+  /* round 64 — "No output generated" is not an answer. When a sheet comes back empty
+     this states what the database actually held, so the next step is known instead of
+     guessed: the roster size, the marks found before membership was applied, the class
+     names that exist, and the period spellings in use. */
+  async _explainEmpty(klass, ctx, info){
+    let names = [], periods = [], cols = 0, marks = 0;
+    try {
+      const r = await this.sb.from('students').select('class').limit(20000);
+      names = [...new Set(((r && r.data) || []).map(x => String(x.class || '').trim()).filter(Boolean))].sort();
+    } catch (_) { }
+    try {
+      const r = await this.sb.from('assessment_columns').select('term,session,class').limit(4000);
+      const rowsC = (r && r.data) || []; cols = rowsC.length;
+      periods = [...new Set(rowsC.map(x => (String(x.term || '') + ' · ' + String(x.session || '')).trim()).filter(x => x && x !== '·'))].slice(0, 8);
+    } catch (_) { }
+    try {
+      const r = await this.sb.from('report_scores').select('id').limit(1);
+      marks = ((r && r.data) || []).length;
+    } catch (_) { }
+    const K = (window.SCSubjects && SCSubjects.key) ? SCSubjects.key : (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const near = names.filter(n => K(n) === K(klass));
+    const html = '<div class="card" style="border-color:#fca5a5"><h3>No sheet was produced for ' + this.esc(klass) + ' — here is exactly why</h3>'
+      + '<table style="font-size:.86rem"><tbody>'
+      + '<tr><td><b>Learners on this class roster</b></td><td>' + (info && info.roster != null ? info.roster : '—') + '</td></tr>'
+      + '<tr><td><b>Marks that belonged to them</b></td><td>' + (info && info.rowsBefore != null ? (info.rowsBefore ? 'none — ' + info.rowsBefore + ' mark(s) found belong to other classes' : 'none') : '—') + '</td></tr>'
+      + '<tr><td><b>Class names in the database</b></td><td>' + this.esc(names.join(' · ') || '(none)') + '</td></tr>'
+      + '<tr><td><b>Spelling of this class</b></td><td>' + (near.length ? 'matches the roster ✓' : '<span style="color:#b91c1c">no learner has the class “' + this.esc(klass) + '” — the roster spells it differently</span>') + '</td></tr>'
+      + '<tr><td><b>Columns designed</b></td><td>' + cols + '</td></tr>'
+      + '<tr><td><b>Periods in use</b></td><td>' + this.esc(periods.join(' · ') || '(none)') + '</td></tr>'
+      + '</tbody></table>'
+      + '<p style="font-size:.85rem;color:#475569">Nothing was deleted. If “columns designed” is 0 the admin has not created report columns for this term yet; if the spelling row is red the marks are filed under a different class name.</p></div>';
+    return html;
+  },
 
   signatureInk(kind){
     const sc=window.SCHOOL||{},st=window.SC_SETTINGS||{},isTeacher=kind==='teacher';let url='',name='';
