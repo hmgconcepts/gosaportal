@@ -1,0 +1,10 @@
+import { PGlite } from '@electric-sql/pglite';
+import fs from 'node:fs';
+import { schemaText } from './schema-loader.mjs';
+const H = new URL('.', import.meta.url).pathname;
+const db = await PGlite.create();
+await db.exec(fs.readFileSync(H+'pglite-boot.sql','utf8'));
+await db.exec(`create or replace function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;`);
+await db.exec(schemaText(H+'../../database/complete-schema.sql'));
+const r = await db.query(`select pg_get_function_identity_arguments(oid) ident, pronargdefaults d, pg_get_function_arguments(oid) full from pg_proc where proname='sc_push_attendance_per_subject'`);
+console.log(JSON.stringify(r.rows, null, 1));
