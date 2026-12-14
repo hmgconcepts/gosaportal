@@ -80,7 +80,16 @@ const ReportEngine = {
     try{ u = u || localStorage.getItem('sc-school-logo-url') || localStorage.getItem('sc-school-logo') || ''; }catch(_){}
     if(u && window.Super && Super.idcard && Super.idcard.driveDirect){ try{ u=Super.idcard.driveDirect(u); }catch(_){} }
     if(u) return u;
-    return 'assets/img/gosa-logo.svg';
+    /* the crest is carried IN the document: a report printed from a phone, from a
+       saved PDF or from a page whose assets failed still shows the GOSA mark */
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">'
+      + '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#065f46"/></linearGradient></defs>'
+      + '<circle cx="100" cy="100" r="96" fill="url(#g)" stroke="#f5c542" stroke-width="6"/>'
+      + '<circle cx="100" cy="100" r="82" fill="none" stroke="#f5c542" stroke-width="2" opacity=".8"/>'
+      + '<path d="M100 148c-26 0-44-16-44-38 0-20 16-32 30-32 8 0 12 4 14 8 2-4 6-8 14-8 14 0 30 12 30 32 0 22-18 38-44 38z" fill="#f5c542" opacity=".95"/>'
+      + '<path d="M100 44v46M100 62c-10-6-18-6-24-4M100 74c12-8 20-8 26-6" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>'
+      + '<text x="100" y="176" text-anchor="middle" font-family="Georgia,serif" font-size="19" font-weight="bold" fill="#fff">GOSA</text></svg>');
   },
 
   school(){
@@ -203,8 +212,8 @@ const ReportEngine = {
            the shared rule: this class, then school-wide, then any. */
         const _cn=x=>String(x==null?'':x).toLowerCase().replace(/[^a-z0-9]+/g,'');
         const _crank=c=>{const v=_cn(c.class);return (!v||v==='*'||v==='all classes'||v==='all')?1:(v===_cn(g.class)?0:2);};
-        const globals=cols.filter(c=>String(c.subject||'').trim()==='*' && _crank(c)<2);
-        const specific=cols.filter(c=>sameTxt(c.subject,g.subject));
+        const globals=cols.filter(c=>!this.isMachineHeading(c.name)).filter(c=>String(c.subject||'').trim()==='*' && _crank(c)<2);
+        const specific=cols.filter(c=>!this.isMachineHeading(c.name)).filter(c=>sameTxt(c.subject,g.subject));
         /* V12.94 — BOTH SETS, or the card lies.
            `globals.length ? globals : specific` meant that as soon as the school
            had a template (the normal install) every subject-specific column was
@@ -550,7 +559,11 @@ const ReportEngine = {
     };
   },
 
-  subjects(rows){ return [...new Set(rows.map(r=>r.subject).filter(Boolean))].sort(); },
+  subjects(rows){
+    const list = this._subjectsRaw(rows) || [];
+    return list.filter(x => !this.isMachineHeading(x) && !/^multi[\s_-]*subject/i.test(String(x)));
+  },
+  _subjectsRaw(rows){ return [...new Set(rows.map(r=>r.subject).filter(Boolean))].sort(); },
   /* V12.94 (round 57) — students were de-duplicated by the RAW name string, so
      "Chidi Okafor" / "CHIDI OKAFOR" / "Chidi  Okafor " were three learners with
      partial marks each: the same child repeated down the class broadsheet. The key
@@ -578,6 +591,24 @@ const ReportEngine = {
     const kk = K(klass);
     const inClass = all.filter(x => K(x.class) === kk && String(x.status || 'active').toLowerCase() !== 'left');
     return { all, inClass, K, found: all.length > 0 };
+  },
+
+  /* V12.94 (round 66) — HEADINGS THE SYSTEM INVENTED.
+     `MULTI-SUBJECT: Mathematics, English Language`, `Section A`, `Subject 1`,
+     `Assignment · 7THGR8`. These are the names an old push gave its own columns, and
+     they must never be printed as report headings: their marks belong to the subject
+     they were split from, in the admin's own column. The repair on the Report Cards
+     page moves those marks and deletes the columns; this keeps them off every sheet
+     in the meantime, including on a school that has not run the repair yet. */
+  isMachineHeading(name){
+    const n = String(name == null ? '' : name).trim();
+    if (!n) return false;
+    if (window.SCSubjects && SCSubjects.machineMade && SCSubjects.machineMade({ name: n })) return true;
+    if (/^multi[\s_-]*subject/i.test(n)) return true;
+    if (/^section\s+[a-z](\b|\s|$)/i.test(n)) return true;
+    if (/^subject\s*\d+$/i.test(n)) return true;
+    if (/[.\u00b7]\s*[A-Z0-9]{4,}\s*\(\s*\d+\s*\)\s*$/i.test(n)) return true;
+    return false;
   },
 
   studentsFromRows(rows){
@@ -1974,7 +2005,13 @@ const ReportEngine = {
         +'<p style="font-size:.82rem;color:#475569">Open those CBTs in the editor and set a Report column by hand, or push them individually.</p>',
         '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
     }
-    try{ this.previewBulkCBTPush(); }catch(_){}
+    /* V12.94 (round 66, item 9) — THE PUSH REPORT THAT STOPPED APPEARING.
+       The report was already on screen when this preview ran, and the call was wrapped
+       in `try{…}catch(_){}` — so any error inside it (a missing column, a timeout, a
+       single malformed row) was silently swallowed and the operator was left with no
+       report and no explanation. The report stays; a failed preview now says so. */
+    try{ await this.previewBulkCBTPush(); }
+    catch(e){ console.warn('push preview failed', e); try{ toast('The push finished. The preview could not be built: ' + (e && e.message || e) + ' — the score report above is complete.','warning',10000); }catch(_){} }
   },
 
   /* V12.91 (item 5) — THE MARK MUST LAND IN ITS OWN SUBJECT COLUMN.
@@ -1988,12 +2025,12 @@ const ReportEngine = {
   async pushOneCBTExam(exam,targetName,opts){
     opts=opts||{};
     const payload={p_exam_id:(exam&&(exam.id||exam.exam_id))||exam,p_destination:targetName||null,
-      p_create_missing:!!opts.createMissing,p_max_mark:Number(opts.maxMark)||null,
+      p_create_missing:false   /* V12.94 r66 — a push NEVER creates a column */,p_max_mark:Number(opts.maxMark)||null,
       p_verified_only:opts.verifiedOnly!==false,p_attempt_policy:opts.attemptPolicy||'best'};
     let res=await this.sb.rpc('sc_cbt_push_columns_v3',payload);
     if(res&&res.error&&/could not find the function|does not exist|schema cache/i.test(String(res.error.message||''))){
       res=await this.sb.rpc('sc_cbt_bulk_push_exam_v2',{
-        p_exam_id:exam.id,p_destination:targetName,p_create_missing:!!opts.createMissing,
+        p_exam_id:exam.id,p_destination:targetName,p_create_missing:false   /* V12.94 r66 — a push NEVER creates a column */,
         p_max_mark:Number(opts.maxMark)||10,p_verified_only:opts.verifiedOnly!==false,
         p_attempt_policy:opts.attemptPolicy||'best',p_subject_filter:opts.subjectFilter||null,
         p_require_midterm:!!opts.requireMidterm
@@ -2474,6 +2511,40 @@ const ReportEngine = {
 
 };
 if (typeof sb !== 'undefined') ReportEngine.init(sb);
+/* ==================================================================
+   round 67 (item 22) — a subject sheet that explains itself.
+   Installed as a wrapper so the table, totals and columns are untouched: after the
+   sheet, the reader gets the subject, class, how many learners are on it, which
+   headings were printed, how to read the figures, and the print date.
+   ================================================================== */
+(function () {
+  try {
+    const orig = ReportEngine.renderSubject;
+    if (!orig || orig.__withLegend) return;
+    const wrapped = async function (ctx) {
+      const html = await orig.call(this, ctx);
+      try {
+        const body = String(html);
+        if (!/<div class="sheet subject-sheet"/.test(body) || /sheet-legend/.test(body)) return html;
+        const heads = [...new Set((body.match(/<th[^>]*>[\s\S]{0,60}?<\/th>/g) || [])
+          .map(x => x.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+          .filter(x => x && !/^(s\/n|full ?name|adm\.? ?no\.?|total.*|avg ?%?|grade|pos\.?|position|remark|subject)$/i.test(x)))];
+        const rowsOn = Math.max(0, (body.match(/<tr/g) || []).length - 1);
+        const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const legend = '<div class="sheet-legend" style="margin-top:10px;font-size:.78rem;color:#334155;border-top:1px solid #cbd5e1;padding-top:8px">'
+          + '<div><b>Subject:</b> ' + esc((ctx && ctx.subject) || '') + ' · <b>Class:</b> ' + esc((ctx && ctx.class) || '') + '</div>'
+          + '<div style="margin-top:3px"><b>Learners on this sheet:</b> ' + rowsOn
+          + (heads.length ? ' · <b>Headings printed:</b> ' + esc(heads.join(' · ')) : '') + '</div>'
+          + '<div style="margin-top:3px"><b>How to read it:</b> each figure is the mark out of the maximum in brackets; TOTAL sums the headings shown, ACTIVE MAX is what they add to, and GRADE follows the school scale. A dash means no mark was recorded — never read as zero.</div>'
+          + '<div style="margin-top:6px;display:flex;justify-content:space-between"><span>Subject Teacher: <b>' + esc(this._subjectTeacherName || '') + '</b></span><span>Printed ' + esc(new Date().toLocaleDateString()) + '</span></div></div>';
+        return body.replace(/<\/div>\s*$/, legend + '</div>');
+      } catch (_) { return html; }
+    };
+    wrapped.__withLegend = true;
+    ReportEngine.renderSubject = wrapped;
+  } catch (_) { }
+})();
+
 window.ReportEngine = ReportEngine;
 
 
