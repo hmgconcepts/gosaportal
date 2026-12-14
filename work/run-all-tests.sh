@@ -174,6 +174,8 @@ node tools/verification/t100-null-subject-column.mjs || fail=$((fail+1))
 node tools/verification/t101-results-processing.mjs || fail=$((fail+1))
 node tools/verification/t102-postgrest-cap.mjs || fail=$((fail+1))
 node tools/verification/t103-class-sheet-membership.mjs || fail=$((fail+1))
+node tools/verification/t104-push-then-print.mjs || fail=$((fail+1))
+node tools/verification/t105-no-invented-columns.mjs || fail=$((fail+1))
 node tools/audit-handlers.mjs . || fail=$((fail+1))
 run "V12.94: assignment, CBT and attendance all reach the card"  node tools/verification/t91-end-to-end-push.mjs
 run "V12.94: morning and afternoon attendance"  node tools/verification/t92-attendance-slots.mjs
