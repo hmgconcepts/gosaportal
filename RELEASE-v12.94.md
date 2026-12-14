@@ -879,6 +879,47 @@ class fails. A class that cannot be written is named; none is skipped silently.
 `sc_push_status` (and its sibling) asked for columns by exact class, so school-wide
 columns were missing from the push-status panel too. Both now accept blank / `'*'`.
 
+## Round 63 — THE 1000-ROW WALL (the real reason a "successful push" showed a blank card)
+
+PostgREST applies its `max-rows` cap (1000 by default) **after** your `limit()`, and
+reports no error. Every reader in this product asked for more than that:
+
+```js
+db.from('report_scores').select('*').in('column_id', ids).limit(20000)   // gets 1000
+db.from('students').select('*').limit(8000)                              // gets 1000
+```
+
+The push was always truthful — the marks were written. Then the report-card page read
+the **first 1000 rows in table order** and found nothing for the classes whose rows sort
+later. That is one fault with three faces, exactly as reported:
+
+| Report | Explanation |
+|---|---|
+| “push succeeded, card is blank” (items 6, 7, 13) | the class's rows were beyond row 1000 |
+| “JSS 2 got nothing, SSS 2 got a few” (item 11) | they are the classes written last |
+| multi-subject CBT “no scores in some subjects” (item 8) | those subject rows were in the tail |
+
+**Cure (`assets/js/fetch-all.js`, loaded by all 133 pages):** the client is wrapped
+once, transparently. Any read is fetched page by page with `range()` until the data is
+exhausted or the caller's limit is met; `.single()`, `.maybeSingle()`, inserts, updates,
+deletes, RPCs and auth are untouched. No call site had to change, so nothing was missed.
+
+`t102` (**13/0**) builds a client that behaves like PostgREST, writes 2400 marks across
+five classes: the unwrapped read returns exactly 1000 and SSS 3 vanishes; the shipped
+wrapper returns all 2400, every class with all 480 of its marks, `limit(10)` still
+returns 10, and a page that never heard of the file is fixed the moment it assigns `sb`.
+
+## Round 63 — the two remaining broadsheet complaints (item 1)
+
+- **A subject not on the Subjects page appeared.** A mark row carries its subject as
+  text and nothing checked the register. Once the register is non-empty it is the
+  authority (`SCSubjects.filterRegistered`); an empty register still allows everything,
+  so an install that never filled the page cannot lose marks.
+- **“Some columns are blank for each student.”** A heading with no mark for anyone in
+  the class printed as an empty strip down every learner — read as a missing score when
+  it was an unused heading. `SCSubjects.dropEmptyColumns` removes it from the sheet and
+  names it in the diagnostic. A column flagged `keep_empty`/`print_empty` is never dropped.
+
 ## Open
 * `t87` (push reaches the card) and `tmp-bulk-timeout` are slow in this sandbox
   (load average 8 on 2 shared cores); both are being re-measured.
