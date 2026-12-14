@@ -1,22 +1,23 @@
 {
  "_meta": {
-  "built_bytes": 999191,
-  "built_from_bytes": 1613414,
+  "built_bytes": 997587,
+  "built_from_bytes": 1613547,
   "removed": {
    "banner-rule": 437,
    "banner-trimmed": 116,
    "blank-squeezed": 1,
-   "block-comment-bytes": 17169,
+   "block-comment-bytes": 17161,
    "body-comment-bytes": 1300,
-   "body-comments-stripped": 384,
+   "body-comments-stripped": 311,
    "comment-fitted": 277,
+   "comment-lines-dropped": 7022,
    "covered-grant": 34,
    "covered-revoke": 17,
-   "deindented": 31670,
+   "deindented": 31607,
    "duplicate-enable-rls": 28,
    "duplicate-grant": 12,
    "duplicate-install-marker": 28,
-   "indentation-stripped": 15006,
+   "indentation-stripped": 9904,
    "inline-prose-shortened": 154,
    "notify-moved-last": 1,
    "outer-comment-bytes": 10516,
@@ -762,6 +763,7 @@
    "p_exam_ids uuid[],p_destination text default null,p_create_missing boolean default true, p_max_mark numeric default 10,p_verified_only boolean default true, p_attempt_policy text default 'best',p_subject_filter text default null, p_require_midterm boolean default false"
   ],
   "sc_cbt_bulk_push_exam_v2": [
+   "p_exam_id uuid,p_destination text default null,p_create_missing boolean default false, /* V12.94 r66 \u2014 NEVER creates */ p_max_mark numeric default 10,p_verified_only boolean default true, p_attempt_policy text default 'best',p_subject_filter text default null, p_require_midterm boolean default false",
    "p_exam_id uuid,p_destination text default null,p_create_missing boolean default true, p_max_mark numeric default 10,p_verified_only boolean default true, p_attempt_policy text default 'best',p_subject_filter text default null, p_require_midterm boolean default false"
   ],
   "sc_cbt_bulk_result_counts_v1": [
