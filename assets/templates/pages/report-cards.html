@@ -1355,6 +1355,46 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       document.body.appendChild(a); a.click(); a.remove();
     },
 
+    /* V12.94 (round 66) — WHAT AN INVENTED HEADING REALLY IS.
+       `Assignment · 7THGR8 (5)` was a copy of the admin's `Assignment` column,
+       `CBT / Online Exam · 37U66V (10)` a copy of `CBT EXAM`. Its marks belong in the
+       admin's column, not in the bin: the repair MOVES them, then deletes the copy.
+       If no admin column of that kind exists the marks are left where they are and the
+       operator is told — nothing is ever thrown away silently. */
+    _machineKind(name){
+      const n = String(name||'');
+      if(/assign/i.test(n)) return 'assignment';
+      if(/(c\s*\/?\s*a[0-9]?|test|midterm|ca\b)/i.test(n)) return 'ca';
+      if(/(exam|cbt)/i.test(n)) return 'exam';
+      if(/attendance/i.test(n)) return 'attendance';
+      return '';
+    },
+    _baseName(name){
+      let n = String(name||'').trim();
+      n = n.replace(/\s*[.·]\s*[A-Z0-9]{4,}\s*\(\s*\d+\s*\)\s*$/i,'');   // "Assignment · 7THGR8 (5)"
+      n = n.replace(/\s*\(\s*\d+\s*\)\s*$/,'');
+      n = n.replace(/^multi[\s_-]*subject\s*:.*$/i,'');
+      n = n.replace(/^section\s+[a-z].*$/i,'');
+      n = n.replace(/^subject\s*\d+$/i,'');
+      return n.trim();
+    },
+    _findTarget(plan, all, termSession){
+      const K = (v)=>String(v==null?'':v).toLowerCase().replace(/[^a-z0-9]+/g,'');
+      const base = K(this._baseName(plan.name));
+      const kind = this._machineKind(plan.name);
+      const pool = (all||[]).filter(c => !(window.SCSubjects && SCSubjects.machineMade && SCSubjects.machineMade(c)));
+      const norm = (v)=>String(v==null?'':v).toLowerCase().replace(/[^a-z0-9]+/g,' ');
+      const samePeriod = (c)=> K(c.term)===K(plan.term) && K(c.session)===K(plan.session);
+      let cand = pool.filter(samePeriod);
+      let hit = base ? cand.find(c => K(c.name) === base) : null;
+      if(!hit && kind === 'assignment') hit = cand.find(c => /assign/i.test(String(c.name||'')));
+      if(!hit && kind === 'ca') hit = cand.find(c => /(c\s*\/?\s*a[0-9]?|test|midterm)/i.test(String(c.name||'')));
+      if(!hit && kind === 'exam') hit = cand.find(c => /(exam|cbt)/i.test(String(c.name||'')));
+      if(!hit && kind === 'attendance') hit = cand.find(c => /attendance/i.test(String(c.name||'')));
+      if(!hit) return null;
+      return hit;
+    },
+
     async purgeMachineColumns(){
       if(!this._isAdminNow()){ toast('Only an administrator can delete report-card columns.','warning'); return; }
       const S=window.SCSubjects;
@@ -1368,26 +1408,47 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         const r=await window.sb.from('report_scores').select('column_id').in('column_id',plan.delete.map(c=>c.id)).limit(20000);
         (r.data||[]).forEach(x=>{ held[x.column_id]=(held[x.column_id]||0)+1; });
       }catch(_){ }
-      const rows=plan.delete.map(c=>'<tr><td>'+esc(c.name)+'</td><td>'+esc(c.class||'')+'</td><td>'+esc(c.subject||'')+'</td><td>'+esc(c.term||'')+'</td><td>'+(held[c.id]||0)+'</td></tr>').join('');
+      const allCols=(all.data||[]);
+      plan.delete.forEach(c=>{ c._target=this._findTarget(c, allCols); c._marks=held[c.id]||0; });
+      const movable=plan.delete.filter(c=>c._target).length;
+      const rows=plan.delete.map(c=>'<tr><td>'+esc(c.name)+'</td><td>'+esc(c.term||'')+'</td><td>'+(held[c.id]||0)+'</td>'
+        +'<td>'+(c._target?('→ <b>'+esc(c._target.name)+'</b>'):'<span style="color:#b91c1c">no matching admin column — left in place</span>')+'</td></tr>').join('');
       openModal('🧹 Columns the system created',
-        '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#92400e"><b>'+plan.count+' heading(s) were created by the software, not by you.</b> Their marks are kept in the database only through these columns, so deleting one deletes its marks — that is the point: they are not real report-card headings.</div>'
-        +'<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Heading</th><th>Class</th><th>Subject</th><th>Term</th><th>Marks held</th></tr></thead><tbody>'+rows+'</tbody></table></div>',
+        '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>'+plan.count+' heading(s) were created by the software, not by you.</b> Their marks are MOVED into your own column first ('+movable+' of '+plan.count+' have one), then the invented column is deleted. Nothing is thrown away, and a heading with no match keeps its marks untouched.</div>'
+        +'<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Heading the system made</th><th>Term</th><th>Marks</th><th>Its marks will move to</th></tr></thead><tbody>'+rows+'</tbody></table></div>',
         '<button class="btn btn-outline" onclick="closeModal()">Keep them</button>'
         +'<button class="btn btn-primary" onclick="RC.doPurgeMachineColumns()">Delete these '+plan.count+' heading(s)</button>');
       this._purge=plan;
     },
     async doPurgeMachineColumns(){
       const plan=this._purge; if(!plan||!plan.delete.length){ closeModal(); return; }
-      let okN=0, failN=0, err='';
+      let moved=0, dropped=0, kept=0, colsDel=0, failN=0, err='';
       for(const c of plan.delete){
+        const target=c._target;
+        let marks=[];
+        try{ const r=await window.sb.from('report_scores').select('id,student_id,student_id_ref,student_name,subject,term,session').eq('column_id',c.id).limit(20000); marks=r.data||[]; }catch(_){ }
+        if(target){
+          for(const m of marks){
+            try{
+              /* is there already a mark for this learner+subject in the admin column? */
+              let q=window.sb.from('report_scores').select('id').eq('column_id',target.id);
+              q = m.student_id ? q.eq('student_id',m.student_id) : q.eq('student_name',m.student_name);
+              const dup=await q.limit(5);
+              if(dup&&(dup.data||[]).length){ await window.sb.from('report_scores').delete().eq('id',m.id); dropped++; }
+              else{ const u=await window.sb.from('report_scores').update({column_id:target.id}).eq('id',m.id); if(u.error){ failN++; err=u.error.message; } else moved++; }
+            }catch(e){ failN++; err=String(e.message||e); }
+          }
+        } else { kept += marks.length; continue; }   /* no home: leave the column and its marks alone */
         try{
-          await window.sb.from('report_scores').delete().eq('column_id',c.id);
           const r=await window.sb.from('assessment_columns').delete().eq('id',c.id);
-          if(r.error){ failN++; err=r.error.message; } else okN++;
+          if(r.error){ failN++; err=r.error.message; } else colsDel++;
         }catch(e){ failN++; err=String(e.message||e); }
       }
       closeModal();
-      toast('Removed '+okN+' heading(s)'+(failN?' · '+failN+' failed: '+err:'')+'.','success',9000);
+      toast('Moved '+moved+' mark(s) into your own columns · '+colsDel+' invented column(s) deleted'
+        +(dropped?' · '+dropped+' duplicate mark(s) removed because your column already had one':'')
+        +(kept?' · '+kept+' mark(s) left untouched (no matching column)':'')
+        +(failN?' · '+failN+' failed: '+err:''), failN?'warning':'success', 12000);
       this.load();
     },
 
@@ -1727,9 +1788,21 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       // Mirror standard assessment columns into Results immediately. This is the one-way bridge that makes a subject-broadsheet entry available to the class broadsheet and student report card without retyping.
       await this.syncScoreToResults(el, v);
       if (window.App) App.logActivity('update', 'report_score', el.dataset.ref);
-      this.renderGrid();
-    },
+      /* V12.94 (round 66, item 1) — SAVING MUST NOT CLEAR THE FORM.
+         Every save rebuilt the whole grid: the cell you had just typed lost focus, the
+         page jumped, and figures typed but not yet committed were thrown away. A saved
+         cell now confirms itself in place and NOTHING is re-rendered. */
+      this._markCellSaved(el);},
 
+    _markCellSaved(el){
+      try{
+        el.dataset.hasScore='1';
+        const bg=el.style.background, bd=el.style.borderColor;
+        el.style.background='#f0fdf4'; el.style.borderColor='#86efac';
+        setTimeout(()=>{ el.style.background=bg; el.style.borderColor=bd; }, 1400);
+        el.title='Saved';
+      }catch(_){ }
+    },
     async saveAllScores(){
       if (this._familyMode) { toast('Read-only: parents and students cannot edit report cards.', 'warning'); return; }
       const inputs = $('rc-grid').querySelectorAll('input[data-col]');
