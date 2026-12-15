@@ -192,8 +192,141 @@
     return { kept, dropped };
   }
 
+
+  /* ------------------------------------------------------------------
+     V12.94 (round 68) — THE SAME SUBJECT, SPELLED TWO WAYS.
+     ------------------------------------------------------------------
+     The uploaded sheets print `BASIC SCIENCE` beside `Basic Science`,
+     `Mathematics` beside `JUNIOR MATHEMATICS`, `English Language` beside
+     `JUNIOR ENGLISH LANGUAGE`, `PHE` beside `Phe`, `CRSjunior` beside
+     `junior crs`, `CHEMISTRY` beside `chemistry`. Two columns, half the marks in
+     each — which is also why scores looked "omitted".
+
+     The cause is that subject identity was compared by raw text. Case, spacing and
+     the school's own level prefix ("JUNIOR", "SENIOR") are not part of a subject's
+     identity. canonical() removes them; mergeSubjects() folds the spellings into one
+     column and keeps every alias so a mark can still be found under any of them.
+  ------------------------------------------------------------------ */
+  var LEVEL_WORD = /^(?:junior|senior|jss|sss|primary|basic|preparatory|nursery)/;
+  function canonical(name) {
+    var k = key(name);
+    if (!k) return '';
+    var before = k;
+    k = k.replace(LEVEL_WORD, '');
+    k = k.replace(/(?:junior|senior|jss|sss)$/, '');
+    if (!k) k = before;
+    /* the school's own short forms */
+    if (k === 'phe' || k === 'physicalandhealtheducation' || k === 'physicalhealtheducation') k = 'phe';
+    if (k === 'crs' || k === 'christianreligionsstudies' || k === 'christianreligiousstudies' || k === 'crk') k = 'crs';
+    if (k === 'irs' || k === 'islamicreligiousstudies') k = 'irs';
+    if (k === 'english' || k === 'englishlanguage' || k === 'englishstudies') k = 'englishlanguage';
+    if (k === 'mathematics' || k === 'maths' || k === 'math') k = 'mathematics';
+    return k;
+  }
+
+  /* fold a list of names into one entry per real subject */
+  function mergeSubjects(names) {
+    var out = [], seen = {};
+    (names || []).forEach(function (n) {
+      var v = String(n == null ? '' : n).trim();
+      if (!v) return;
+      var c = canonical(v);
+      if (!c) return;
+      if (!seen[c]) { seen[c] = { name: v, key: c, aliases: [v], count: 1 }; out.push(seen[c]); return; }
+      var e = seen[c];
+      if (e.aliases.indexOf(v) < 0) e.aliases.push(v);
+      e.count++;
+      /* prefer the spelled-out registered style: longer, mixed case, no shouting */
+      var shout = /^[A-Z0-9\s.&/'-]+$/.test(e.name);
+      var nicer = (!shout || /^[A-Z0-9\s.&/'-]+$/.test(v)) ? e.name : v;
+      if (shout && !/^[A-Z0-9\s.&/'-]+$/.test(v)) nicer = v;
+      e.name = nicer;
+    });
+    return out;
+  }
+
+  /* which registered subject does this spelling belong to? */
+  function resolveSubject(name, register) {
+    var c = canonical(name);
+    if (!c) return null;
+    var list = register || [];
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      var rn = String((r && (r.name || r)) || '');
+      if (canonical(rn) === c) return rn;
+    }
+    return null;
+  }
+
+
+  /* ------------------------------------------------------------------
+     V12.94 (round 70, item 1) — WHO OFFERS WHAT IN A SENIOR CLASS.
+     ------------------------------------------------------------------
+     A senior learner is examined in the GENERAL subjects plus the subjects of HIS
+     department. Three things break that in real data, and all three are handled here:
+
+       1. the department is written differently on the learner and on the subject
+          ("science", "SCIENCE", "Science & Technical", "Science/Technical");
+       2. the learner's department was never filled in at all;
+       3. a departmental subject carries no department on the Subjects page, so it
+          would either vanish for everyone or appear for everyone.
+
+     Rule: normalise the words; if the learner's department is unknown, INFER it from
+     the subjects he already has marks in (a learner's marks are evidence); a subject
+     with no department is general only when it is registered as general — otherwise it
+     stays available to the departments it names.
+  ------------------------------------------------------------------ */
+  var GENERAL_WORDS = ['', 'general', 'all', 'common', 'core', 'none', 'allclasses', 'artsciences'];
+  function deptTokens(v) {
+    return String(v == null ? '' : v)
+      .toLowerCase()
+      .split(/[,/&+]|\band\b|\s{2,}/)
+      .map(function (x) { return x.replace(/[^a-z0-9]+/g, ''); })
+      .filter(Boolean);
+  }
+  function isGeneralDept(v) {
+    var t = deptTokens(v);
+    if (!t.length) return true;
+    return t.every(function (x) { return GENERAL_WORDS.indexOf(x) >= 0; });
+  }
+  /* the department a learner *behaves* like, from the subjects he already sat */
+  function inferDepartment(register, rows, learner) {
+    var list = register || [];
+    var mine = (rows || []).filter(function (r) {
+      if (!learner) return true;
+      var k = key(learner.id), ref = key(learner.admission_no), nm = key(learner.full_name);
+      return key(r.student_id) === k || key(r.student_id_ref) === ref || key(r.student_name) === nm;
+    });
+    var votes = {};
+    mine.forEach(function (r) {
+      var c = canonical(r.subject);
+      if (!c) return;
+      list.forEach(function (s) {
+        if (canonical(s && s.name) !== c) return;
+        deptTokens(s && s.department).forEach(function (d) {
+          if (isGeneralDept(d)) return;
+          votes[d] = (votes[d] || 0) + 1;
+        });
+      });
+    });
+    var best = '', n = 0;
+    Object.keys(votes).forEach(function (d) { if (votes[d] > n) { n = votes[d]; best = d; } });
+    return n > 0 ? best : '';
+  }
+  /* does the learner's department satisfy the subject's department? */
+  function deptOffers(subjectDepartment, learnerDepartment) {
+    if (isGeneralDept(subjectDepartment)) return true;              // a general subject
+    var want = deptTokens(subjectDepartment);
+    var has = deptTokens(learnerDepartment);
+    if (!has.length) return true;                                   // unknown learner department: never hide
+    return has.some(function (d) { return want.indexOf(d) >= 0; }) ||
+           want.some(function (w) { return has.some(function (d) { return d === w || d.indexOf(w) === 0 || w.indexOf(d) === 0; }); });
+  }
+
   var api = { levelOf: levelOf, levelOfSubject: levelOfSubject, offerings: offerings, forClass: forClass,
               offered: offered, gateToRoster: gateToRoster, machineMade: machineMade, purgePlan: purgePlan, norm: norm, key: key,
+              canonical: canonical, mergeSubjects: mergeSubjects, resolveSubject: resolveSubject,
+              deptTokens: deptTokens, isGeneralDept: isGeneralDept, inferDepartment: inferDepartment, deptOffers: deptOffers,
               registered: registered, filterRegistered: filterRegistered, dropEmptyColumns: dropEmptyColumns, dropEmptySubjects: dropEmptySubjects };
   root.SCSubjects = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

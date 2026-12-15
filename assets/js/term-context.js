@@ -299,10 +299,81 @@
 
   const API = {
     dayList: dayList, isoDay: isoDay, coverage: coverage,
+    /* ------------------------------------------------------------------
+       round 70 (user rule: the term and the session are CHOSEN, never typed).
+       Any <select data-period-select="term|session"> on any page is filled from
+       the school's own rows — academic_periods first, then whatever the data
+       already contains — and an existing value is preserved. Nothing is invented.
+       ------------------------------------------------------------------ */
+    async fillSelect(el, kind, opts) {
+      opts = opts || {};
+      if (!el) return [];
+      var db = global.sb || null;
+      var keep = String(el.value || '').trim();
+      var list = [];
+      var add = function (v) {
+        v = String(v == null ? '' : v).trim();
+        if (!v || v === 'null') return;
+        if (list.map(function (x) { return x.toLowerCase(); }).indexOf(v.toLowerCase()) < 0) list.push(v);
+      };
+      try {
+        if (db) {
+          var rows = [];
+          try {
+            var r = await db.from('academic_periods').select('*').limit(200);
+            rows = (r && r.data) || [];
+          } catch (_) {
+            try { var r2 = await db.from('academic_periods').select('term,session,is_current').limit(200); rows = (r2 && r2.data) || []; } catch (_2) { }
+          }
+          rows.forEach(function (x) { add(kind === 'term' ? (x.term || x.name) : (x.session || x.name)); });
+          if (!list.length) {
+            var col = kind === 'term' ? 'term' : 'session';
+            try {
+              var r3 = await db.from('assessment_columns').select(col).limit(500);
+              ((r3 && r3.data) || []).forEach(function (x) { add(x[col]); });
+            } catch (_3) { }
+          }
+          if (kind === 'term') { try { var r4 = await db.from('report_scores').select('term').limit(500); ((r4 && r4.data) || []).forEach(function (x) { add(x.term); }); } catch (_4) { } }
+        }
+      } catch (_) { }
+      if (keep && list.indexOf(keep) < 0) list.unshift(keep);      /* never lose what was chosen */
+      if (!list.length) {
+        if (kind === 'term') list = ['First Term', 'Second Term', 'Third Term'];
+        else { try { var cur = await this.resolve(db); if (cur && cur.session) list = [cur.session]; } catch (_5) { } }
+      }
+      var blank = opts.blank === false ? '' : '<option value="">— ' + (kind === 'term' ? 'all terms' : 'all sessions') + ' —</option>';
+      el.innerHTML = blank + list.map(function (v) {
+        return '<option value="' + String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }) + '"' + (v === keep ? ' selected' : '') + '>' + String(v).replace(/[<>]/g, '') + '</option>';
+      }).join('');
+      return list;
+    },
+
+    async autoFillPeriodSelects(rootEl) {
+      var scope = rootEl || (typeof document !== 'undefined' ? document : null);
+      if (!scope || !scope.querySelectorAll) return 0;
+      var nodes = scope.querySelectorAll('select[data-period-select]');
+      var n = 0;
+      for (var i = 0; i < nodes.length; i++) {
+        var kind = String(nodes[i].getAttribute('data-period-select') || 'term').toLowerCase();
+        try { await this.fillSelect(nodes[i], kind === 'session' ? 'session' : 'term'); n++; } catch (_) { }
+      }
+      return n;
+    },
+
     norm: norm, classNorm: classNorm, same: same, classEq: classEq,
     periodEq: periodEq, score: score, cleanTerm: cleanTerm, cleanSession: cleanSession,
     resolve: resolve, remember: remember, requirePeriod: requirePeriod, diagnose: diagnose
   };
   global.SCTerm = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
+
+  /* round 70 — fill every period drop-down the moment the page is ready */
+  try {
+    if (typeof document !== 'undefined') {
+      var _boot = function () { try { SCTerm.autoFillPeriodSelects && SCTerm.autoFillPeriodSelects(); } catch (_) { } };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _boot);
+      else setTimeout(_boot, 0);
+      window.addEventListener('load', _boot);
+    }
+  } catch (_) { }
 })(typeof window !== 'undefined' ? window : globalThis);

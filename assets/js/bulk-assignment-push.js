@@ -54,12 +54,30 @@
     return pick[0];
   }
 
-  function plan(scores, columns, ctx) {
+  /* item 6 (round 70) — THE OPERATOR PICKS THE COLUMN.
+     The push used to choose for you. Now the assignment page can hand in the exact
+     admin column it wants, and the push uses it for every class/subject group that
+     column applies to. Nothing is created; a column that does not exist is reported. */
+  function plan(scores, columns, ctx, forcedId) {
     var groups = collate(scores, ctx);
     groups.sort(function (a, b) { return (a.cls + a.sub).localeCompare(b.cls + b.sub); });
     var ready = [], missing = [];
     groups.forEach(function (g) {
-      var col = destFor(columns, g, ctx);
+      var col = null;
+      if (forcedId) {
+        var want = (columns || []).filter(function (c) { return String(c.id) === String(forcedId); })[0];
+        /* the chosen column must cover this group's class and period */
+        if (want) {
+          var clsOk = !String(want.class || '').trim() || String(want.class).trim() === '*' ||
+            (root.SCTerm && SCTerm.classEq ? SCTerm.classEq(want.class, g.cls) : String(want.class).toLowerCase() === String(g.cls).toLowerCase());
+          var perOk = !ctx.term || !String(want.term || '').trim() ||
+            (root.SCTerm && SCTerm.periodEq ? SCTerm.periodEq(want, ctx) : String(want.term).toLowerCase() === String(ctx.term).toLowerCase());
+          var subOk = !String(want.subject || '').trim() || String(want.subject).trim() === '*' ||
+            (root.SCSubjects && SCSubjects.canonical ? SCSubjects.canonical(want.subject) === SCSubjects.canonical(g.sub) : String(want.subject).toLowerCase() === String(g.sub).toLowerCase());
+          if (clsOk && perOk && subOk) col = want;
+        }
+      }
+      if (!col) col = destFor(columns, g, ctx);
       var learners = Object.keys(g.learners).map(function (k) { return g.learners[k]; })
         .filter(function (L) { return L.max > 0; });
       if (!learners.length) return;
@@ -110,7 +128,7 @@
       var scoresR = await d.sb.from('assignment_scores').select('*').limit(20000);
       if (scoresR.error) { alert('Could not read assignment scores: ' + scoresR.error.message); return { ok: false, error: scoresR.error.message }; }
       var colsR = await d.sb.from('assessment_columns').select('*').limit(4000);
-      var p = plan(scoresR.data || [], (colsR && colsR.data) || [], ctx);
+      var p = plan(scoresR.data || [], (colsR && colsR.data) || [], ctx, opts.columnId || null);
       if (!p.ready.length && !p.missing.length) { alert('There are no assignment scores for this term yet.'); return { ok: false, error: 'nothing to push' }; }
 
       if (opts.previewOnly) return { ok: true, plan: p, ctx: ctx };
@@ -142,6 +160,15 @@
         var verified = g.rows.filter(function (row) { return seen[String(row.student_id_ref || '')] != null; }).length;
         report.groups.push({ cls: g.cls, sub: g.sub, column: g.column.name, max: g.column.max_mark, learners: g.rows.length, saved: gs, failed: gf, verified: verified, error: err });
         report.saved += gs; report.failed += gf;
+        /* round 70 item 2 — this push writes into an EXISTING column only. Say so,
+           and sweep afterwards so a machine-made heading from an older run cannot
+           survive the push. */
+        report.createsColumns = 0;
+        try {
+          if (root.ReportEngine && root.ReportEngine.sweepInventedColumns) {
+            report.swept = await root.ReportEngine.sweepInventedColumns();
+          }
+        } catch (_) { }
       }
       this.showReport(report);
       return report;
@@ -176,6 +203,27 @@
       }
     }
   };
+  /* the list an operator can pick from — only real admin columns, never an invented one */
+  API.columnChoices = async function columnChoices () {
+    var d = root; if (!d.sb) return [];
+    var r = await d.sb.from('assessment_columns').select('*').limit(4000);
+    var all = (r && r.data) || [];
+    var bad = function (c) { return (root.SCSubjects && SCSubjects.machineMade && SCSubjects.machineMade(c)); };
+    return all.filter(function (c) { return !bad(c); })
+      .filter(function (c) { return /assign|ca|test|exam|cbt|project|practical|midterm/i.test(String(c.name || '')); })
+      .map(function (c) { return { id: c.id, label: String(c.name || '') + ' · ' + String(c.class || 'all classes') + ' · ' + String(c.subject || 'all subjects') + ' · ' + String(c.term || '') }; });
+  };
+  API.pushToChosen = async function pushToChosen () {
+    var list = await API.columnChoices();
+    if (!list.length) { alert('No report column exists yet. Create it on the Report Cards page first — a push never creates one.'); return; }
+    var lines = list.map(function (c, i) { return (i + 1) + '. ' + c.label; }).join('\n');
+    var pick = prompt('Push assignments into which column?\n\n' + lines + '\n\nType the number.', '1');
+    if (pick == null) return;
+    var idx = parseInt(pick, 10) - 1;
+    if (isNaN(idx) || !list[idx]) { alert('Not a valid choice.'); return; }
+    return API.run({ columnId: list[idx].id });
+  };
+
   root.SCBulkAssign = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

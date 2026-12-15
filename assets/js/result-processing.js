@@ -508,6 +508,125 @@
       return list.map(v => '<option value="' + esc(v) + '"' + (v.toLowerCase() === want.toLowerCase() ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
     },
 
+    /* ------------------------------------------------------------------
+       round 70, item 13 — audit the DOCUMENTS, not the data.
+       Renders the class broadsheet the school would print and audits what is
+       on it: rows that are not this class's learners, missing learners,
+       headings that are not subjects, arithmetic a parent can disprove.
+       ------------------------------------------------------------------ */
+    async auditSheets() {
+      const cls = (document.getElementById('rp-class') || {}).value || '';
+      const term = (document.getElementById('rp-term') || {}).value || '';
+      const session = (document.getElementById('rp-session') || {}).value || '';
+      const body = document.getElementById('rp-body');
+      const say = (h) => { if (body) body.innerHTML = '<div class="card">' + h + '</div>'; };
+      if (!global.SCSheetAudit) return say('<b>sheet-audit.js did not load.</b> Reload with Ctrl+Shift+R.');
+      if (!cls) return say('<b>Choose a class first.</b>');
+      if (!global.ReportEngine || !ReportEngine.renderClass) return say('<b>The report engine is not on this page.</b> Open Report Cards and run the audit there.');
+      say('Rendering the class broadsheet for ' + esc(cls) + ' …');
+      let html = '', roster = [], register = [];
+      try {
+        html = await ReportEngine.renderClass({ class: cls, term, session });
+        const r = await S().from('students').select('full_name,admission_no,class,status').limit(8000);
+        roster = (r.data || []).filter(x => String(x.class || '').trim().toLowerCase() === String(cls).trim().toLowerCase() && String(x.status || 'active').toLowerCase() !== 'left');
+        const sub = await S().from('subjects').select('name').limit(2000);
+        register = (sub.data || []).map(x => x.name).filter(Boolean);
+      } catch (e) { return say('<b>Could not render the sheet:</b>' + esc((e && e.message) || e)); }
+      if (typeof html !== 'string' || !html) return say('<b>The engine returned no sheet for ' + esc(cls) + '</b> — there are no marks to print yet.');
+      const A = global.SCSheetAudit;
+      const sheet = A.auditBroadsheet({ html, roster, register });
+      const cardFindings = [];
+      try {
+        const names = await ReportEngine.listClassStudents({ class: cls, term, session });
+        const first = names && names[0];
+        if (first) {
+          const cardHtml = await ReportEngine.renderStudent({ class: cls, term, session, student: first });
+          const one = A.auditCard({ html: typeof cardHtml === 'string' ? cardHtml : '', name: first });
+          cardFindings.push.apply(cardFindings, one.findings);
+        }
+      } catch (_) { }
+      const all = (sheet.findings || []).concat(cardFindings);
+      const sum = A.summarise(all);
+      const rows = all.map(f => '<tr><td>' + esc(f.doc) + '</td><td>' + esc(f.severity) + '</td><td>' + esc(f.text) + '</td><td>' + esc(f.who || '') + '</td></tr>').join('');
+      say('<h3 style="margin-top:0">🔎 Sheet audit — ' + esc(cls) + ' · ' + esc(term) + ' ' + esc(session) + '</h3>'
+        + '<div style="font-weight:700;margin:6px 0;color:' + (sum.ok ? '#166534' : '#991b1b') + '">' + esc(sum.verdict) + '</div>'
+        + '<p style="font-size:.84rem;color:#475569">' + sheet.stats.learners + ' row(s) · ' + sheet.stats.subjects + ' subject column(s) · ' + sheet.stats.blanks + ' blank cell(s) · class average ' + (sheet.stats.classAverage == null ? '—' : sheet.stats.classAverage + '%') + ' · ' + sum.blockers.length + ' blocker(s), ' + sum.warnings.length + ' warning(s)</p>'
+        + (all.length ? '<div class="table-wrap"><table><thead><tr><th>Document</th><th>Severity</th><th>Finding</th><th>Learner</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+          : '<div class="notice notice-success">Nothing found. The documents match the data.</div>')
+        + '<div style="margin-top:8px"><button class="btn btn-outline" onclick="RC.sweepInventedColumns&&RC.sweepInventedColumns()">🧹 Remove columns the system created</button> '
+        + '<button class="btn btn-outline" onclick="RC.fixEverythingSafe&&RC.fixEverythingSafe()">🛠 Fix all safe issues</button> '
+        + '<button class="btn btn-outline" onclick="ResultProcessing.pushSheetsCsv()">⬇ Export findings (CSV)</button></div>'
+        + '<p style="font-size:.78rem;color:#64748b;margin-top:8px">Read-only. The audit renders the sheet the school would print and checks it; no mark was changed.</p>');
+      global._lastSheetAudit = all;
+    },
+
+    pushSheetsCsv() {
+      const rows = global._lastSheetAudit || [];
+      if (!rows.length) return;
+      const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+      const csv = ['document,severity,finding,learner'].concat(rows.map(f => [f.doc, f.severity, f.text, f.who || ''].map(q).join(','))).join('\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      a.download = 'sheet-audit.csv';
+      a.click();
+    },
+
+    /* ------------------------------------------------------------------
+       round 70, item 4 — push attendance as a score, per class, into the
+       attendance column the admin already has on every subject.
+       Nothing is created; nothing is overwritten until the operator says so.
+       ------------------------------------------------------------------ */
+    async pushAttendanceScores() {
+      const g = document.getElementById('rp-class');
+      const cls = g && g.value;
+      const term = (document.getElementById('rp-term') || {}).value || '';
+      const session = (document.getElementById('rp-session') || {}).value || '';
+      const body = document.getElementById('rp-body');
+      const say = (h) => { if (body) body.innerHTML = '<div class="card">' + h + '</div>'; };
+      if (!S()) return say('<b>No database connection.</b>');
+      if (!cls) return say('<b>Choose a class first.</b>');
+      if (!term || !session) return say('<b>Choose the term and session first</b> — an unperioded attendance push would land in the wrong sheet.');
+      if (!global.SCAttendanceScore) return say('<b>attendance-score-push.js did not load.</b> Reload with Ctrl+Shift+R.');
+      const A = global.SCAttendanceScore;
+      say('Reading the register for ' + esc(cls) + ' …');
+      let stu = [], att = [], cols = [], sc = [];
+      try {
+        stu = ((await S().from('students').select('id,full_name,admission_no,class,status').limit(8000)).data || [])
+          .filter(s => String(s.class || '').trim().toLowerCase() === String(cls).trim().toLowerCase() && String(s.status || 'active').toLowerCase() !== 'left');
+        const ids = stu.map(s => s.id);
+        att = ((await S().from('attendance').select('*').limit(30000)).data || [])
+          .filter(r => ids.indexOf(r.student_id) >= 0);
+        cols = ((await S().from('assessment_columns').select('*').limit(3000)).data || [])
+          .filter(c => { const k = String(c.class == null ? '' : c.class).trim(); return !k || k === '*' || k.toLowerCase() === String(cls).trim().toLowerCase(); });
+        sc = ((await S().from('report_scores').select('column_id,student_id,score,subject').eq('term', term).eq('session', session).limit(30000)).data || []);
+      } catch (e) { return say('<b>Could not read the register:</b> ' + esc(e && e.message || e)); }
+      if (!att.length) return say('<div class="notice notice-error"><b>No attendance recorded for ' + esc(cls) + '.</b> Take the register first — a score cannot be invented from an empty register.</div>');
+      /* school_settings is ONE ROW with named columns, not a key/value store —
+         the old key/value read failed with 42703 and silently fell back to 45.
+         Whatever the school records is used; 45 is only the default. */
+      let openingDays = 45;
+      try {
+        const r = await S().from('school_settings').select('*').limit(1);
+        const row = ((r && r.data) || [])[0] || {};
+        const candidates = ['opening_days', 'term_opening_days', 'school_days', 'days_open'];
+        for (const key of candidates) { if (Number(row[key]) > 0) { openingDays = Number(row[key]); break; } }
+      } catch (_) { }
+      const subjects = Array.from(new Set(cols.filter(c => c.subject).map(c => String(c.subject))));
+      const existing = {};
+      sc.forEach(r => { if (r && r.column_id && r.student_id) existing[r.student_id + '|' + r.column_id] = r.score; });
+      const p = A.plan({ klass: cls, term, session, rows: att, columns: cols, subjects, existing, openingDays });
+      p.term = term; p.session = session;
+      const warn = p.counts.overwrite ? '\n\n⚠ ' + p.counts.overwrite + ' existing mark(s) WILL BE REPLACED by the attendance score.' : '';
+      const miss = p.missingColumns.length ? '\n\nSubjects with no attendance column (they will be listed, not created): ' + p.missingColumns.join(', ') : '';
+      if (!confirm('Push attendance scores for ' + cls + ' · ' + term + ' ' + session + '\n\n'
+        + 'Sessions scored: ' + p.total + ' (' + p.openingDays + ' opening days × 2)\n'
+        + 'New marks: ' + p.counts.insert + ' · already correct: ' + p.counts.unchanged + '\n'
+        + 'Report-card columns this push creates: 0' + warn + miss + '\n\nContinue?')) return say('<b>Attendance push cancelled.</b> Nothing changed.');
+      const res = await A.push(S(), p, { overwrite: true, onProgress: (n, t) => { const b = document.getElementById('rp-att-prog'); if (b) b.textContent = n + ' / ' + t; } });
+      say('<h3 style="margin-top:0">🗓 Attendance → score</h3><div id="rp-att-prog"></div><pre style="white-space:pre-wrap;font-size:.86rem">' + esc(A.reportText(res)) + '</pre>');
+      try { if (global.RC && RC.sweepInventedColumns) await RC.sweepInventedColumns(); } catch (_) { }
+    },
+
     async mount(hostId) {
       const host = document.getElementById(hostId);
       if (!host) return;
@@ -521,6 +640,11 @@
         + '<div class="form-group" style="margin:0"><label>Term</label><select class="form-select" id="rp-term">' + await this._periodOptions('term', cur.term) + '</select></div>'
         + '<div class="form-group" style="margin:0"><label>Session</label><select class="form-select" id="rp-session">' + await this._periodOptions('session', cur.session) + '</select></div>'
         + '<button class="btn btn-primary" onclick="ResultProcessing.auditNow()">🔍 Audit this class</button>'
+        + '<button class="btn btn-outline" onclick="RC.publishGate()" title="Ten checks per class; publishing is refused while a blocker remains">🔒 Publish gate — all classes</button>'
+        + '<button class="btn btn-outline" onclick="RC.fixEverythingSafe()" title="Runs every safe repair, with a report">🛠 Fix all safe issues</button>'
+        + '<button class="btn btn-outline" onclick="ResultProcessing.pushAttendanceScores()" title="45 opening days = 90 sessions; the score lands in the attendance column every subject already has">🗓 Push attendance scores → existing columns</button>'
+        + '<button class="btn btn-outline" onclick="ResultProcessing.auditSheets()" title="Audits the printed broadsheet and a report card: membership, subjects, arithmetic, positions, crest">🔎 Audit the sheets</button>'
+        + '<button class="btn btn-outline" onclick="SCSchoolReadiness&&SCSchoolReadiness.run()" title="Done, undone, errors and the adjustments generation will make — for every class, department and teacher">🏫 Whole-school readiness</button>'
         + '</div>'
         + (cur.complete ? '' : '<div class="notice notice-error" style="margin-top:8px"><b>No current period recorded.</b> Choose the term and session — the audit cannot guard a period-less push otherwise.</div>')
         + '</div><div id="rp-body"></div>';

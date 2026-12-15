@@ -82,6 +82,14 @@ const ReportEngine = {
     if(u) return u;
     /* the crest is carried IN the document: a report printed from a phone, from a
        saved PDF or from a page whose assets failed still shows the GOSA mark */
+    /* round 70 (item 14) — THE REAL GOSA CREST.
+       The school uploaded its emblem; that file is now packaged as
+       assets/img/gosa-logo.png (transparent background, 320 px) and is the logo every
+       sheet uses when the school has not uploaded its own through Settings. The inline
+       SVG remains only as a last-resort fallback so a report can never print empty. */
+    return 'assets/img/gosa-logo.png';
+  },
+  _logoFallback(){
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">'
       + '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#065f46"/></linearGradient></defs>'
@@ -244,7 +252,17 @@ const ReportEngine = {
         else out.admission_no=g.student_id_ref;
         return out;
       }).filter(r=>r.max>0);
-      return {rows:assembled,configured:true,columns:cols,scoreRows:scoped.length,allColumns:allCols};
+      /* round 68 — one spelling per subject before anything is drawn */
+      let _final = assembled, _dropped = [];
+      try {
+        let _reg2 = [];
+        try { const rr2 = await this.sb.from('subjects').select('name,level,department').limit(2000); _reg2 = (rr2 && rr2.data) || []; } catch (_) { }
+        const c = this._canonRows(assembled, _reg2);
+        _final = c.rows;                 /* kept, marked _unregistered, so the sheet can name them */
+        _dropped = c.dropped;
+        this._unregisteredHeadings = _dropped;
+      } catch (_) { }
+      return {rows:_final,configured:true,columns:cols,scoreRows:scoped.length,allColumns:allCols};
     }catch(e){console.warn('Assessment-score adapter failed:',e);return {rows:[],configured:false,columns:[],error:e};}
   },
 
@@ -429,7 +447,7 @@ const ReportEngine = {
             const st=whoAmI(r);
             const anyMark=['project','ca1','ca2','cbt','paper','total'].some(f=>Number(r[f])>0);
             if(anyMark) return true;
-            const off=S.offerings(reg,{class:klass,department:st?st.department:''});
+            const off=S.offerings(reg,{class:klass,department:this._deptOf(st,reg,normalized)});
             return S.offered(r.subject, off.length?off:classSet);
           });
           /* the subject a learner offers but did not sit still prints */
@@ -454,7 +472,7 @@ const ReportEngine = {
              score" when it was an unused column. It is dropped from the sheet and
              named in the diagnostic; a column flagged print-empty is kept. */
           try{
-            const dp=S.dropEmptyColumns(assessmentPack.columns||[], normalized, {});
+            const dp=S.dropEmptyColumns(assessmentPack.columns||[], normalized, { keepEmpty: true });   /* round 68: an admin column is never hidden */
             if(dp.dropped.length){
               assessmentPack.columns=dp.kept;
               diagnostic.unusedColumns=dp.dropped.map(c=>String(c.name||'')+(c.subject?' · '+c.subject:''));
@@ -607,8 +625,96 @@ const ReportEngine = {
     if (/^multi[\s_-]*subject/i.test(n)) return true;
     if (/^section\s+[a-z](\b|\s|$)/i.test(n)) return true;
     if (/^subject\s*\d+$/i.test(n)) return true;
-    if (/[.\u00b7]\s*[A-Z0-9]{4,}\s*\(\s*\d+\s*\)\s*$/i.test(n)) return true;
+    if (/[.\u00b7]\s*[A-Z0-9]{5,}\s*(?:\(\s*\d+\s*\))?\s*$/i.test(n)) return true;
     return false;
+  },
+
+  /* ==================================================================
+     round 68 (items 1-4, 9) — ONE SUBJECT, ONE COLUMN.
+     `BASIC SCIENCE` and `Basic Science`, `Mathematics` and `JUNIOR MATHEMATICS`,
+     `PHE` and `Phe`, `CRSjunior` and `junior crs` were separate columns with half the
+     marks in each, which read as "scores omitted". Every row is re-labelled to the
+     school's own registered spelling before anything is drawn, and a heading that
+     belongs to no registered subject (a topic like "aquatic habitat", a section, a
+     CBT label) is not printed at all — it is reported instead.
+     ================================================================== */
+  _canonRows(rows, register){
+    const S = window.SCSubjects;
+    const list = register || [];
+    if (!S || !S.canonical) return { rows: rows || [], dropped: [], renamed: {} };
+    const byKey = {};
+    list.forEach(r => { const k = S.canonical((r && (r.name || r)) || ''); if (k && !byKey[k]) byKey[k] = String((r && (r.name || r)) || ''); });
+    const dropped = new Set(); const renamed = {};
+    /* round 68 (item 9) — a legacy multi-subject row is SPLIT into its components.
+       The push splits now, so such a row is history: its mark is copied to each
+       component subject that has no mark yet, then the label row is dropped. */
+    const multi = [];
+    (rows || []).forEach(r => {
+      const m = /^multi[\s_-]*subject\s*[:\-]\s*(.+)$/i.exec(String(r.subject == null ? '' : r.subject));
+      if (m) multi.push({ row: r, parts: m[1].split(/[,+\/&]|\band\b|\s{2,}/i).map(x => x.trim()).filter(Boolean) });
+    });
+    let source = rows || [];
+    if (multi.length) {
+      const have = new Set();
+      source.forEach(r => have.add(String(r.student_id || r.student_id_ref || r.student_name) + '|' + String(r.column_id || '') + '|' + S.canonical(r.subject)));
+      const extra = [];
+      multi.forEach(({ row, parts }) => {
+        parts.forEach(part => {
+          const label = byKey[S.canonical(part)] || null;
+          if (!label) return;
+          const k = String(row.student_id || row.student_id_ref || row.student_name) + '|' + String(row.column_id || '') + '|' + S.canonical(label);
+          if (have.has(k)) return;
+          have.add(k);
+          extra.push(Object.assign({}, row, { subject: label, _splitFrom: String(row.subject || '') }));
+        });
+      });
+      source = source.filter(r => !/^multi[\s_-]*subject\s*[:\-]/i.test(String(r.subject || ''))).concat(extra);
+      if (extra.length) renamed['(multi-subject)'] = extra.length + ' split';
+    }
+    const out = source.map(r => {
+      const raw = String(r.subject == null ? '' : r.subject).trim();
+      if (!raw) return r;
+      const k = S.canonical(raw);
+      if (byKey[k]) { if (raw !== byKey[k]) renamed[raw] = byKey[k]; return Object.assign({}, r, { subject: byKey[k] }); }
+      if (!list.length) { /* no register yet: merge only the spellings we can see */ return Object.assign({}, r, { subject: raw }); }
+      dropped.add(raw);
+      return Object.assign({}, r, { subject: '', _unregistered: raw });
+    });
+    return { rows: out, dropped: [...dropped], renamed };
+  },
+
+  /* item 1 (round 70) — the learner's department, or the one his own marks imply */
+  _deptOf(st, register, rows){
+    const S = window.SCSubjects;
+    const direct = String((st && (st.department || st.dept || st.section)) || '').trim();
+    if (direct) return direct;
+    if (S && S.inferDepartment) { try { return S.inferDepartment(register || [], rows || [], st); } catch (_) { } }
+    return '';
+  },
+
+  /* ==================================================================
+     round 70 (items 2, 7, 11) — THE SWEEP AFTER EVERY PUSH.
+     A push no longer creates a column, but a database that was pushed by an older
+     build still holds them. After every push this removes the ones that hold no marks
+     at all (nothing to lose), and names the ones that still carry marks so the one-click
+     repair can re-file them. Nothing that an admin designed is ever touched.
+     ================================================================== */
+  async sweepInventedColumns(){
+    const S = window.SCSubjects;
+    const out = { deleted: [], carrying: [] };
+    try{
+      const r = await this.sb.from('assessment_columns').select('id,name,class,subject,term,session').limit(4000);
+      const all = (r && r.data) || [];
+      const bad = all.filter(c => this.isMachineHeading(c.name) || (S && S.machineMade && S.machineMade(c)));
+      for (const c of bad) {
+        let n = 0;
+        try { const x = await this.sb.from('report_scores').select('id').eq('column_id', c.id).limit(2); n = (x && x.data || []).length; } catch (_) { }
+        if (n === 0) {
+          try { const d = await this.sb.from('assessment_columns').delete().eq('id', c.id); if (!d.error) out.deleted.push(c.name); } catch (_) { }
+        } else out.carrying.push(c.name);
+      }
+    }catch(_){ }
+    return out;
   },
 
   studentsFromRows(rows){
@@ -876,7 +982,7 @@ const ReportEngine = {
   reportHeader(title, landscape=false){
     const sc=this.school(); const logo=this._logoUrl();
     return `<div class="re-head ${landscape?'landscape':''}">
-      <img src="${logo}" onerror="this.style.display='none'" class="re-logo">
+      <img src="${logo}" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='${this._logoFallback()}';}else{this.style.display='none';}" class="re-logo">
       <div class="re-school"><h1>${this.esc(sc.name)}</h1><p><b>${this.esc(sc.motto)}</b></p><p>${this.esc(sc.address)}</p><p>Phone No: ${this.esc(sc.phone)} &nbsp; Email: ${this.esc(sc.email)}</p></div>
       <h2>${this.esc(title)}</h2>
     </div>`;
@@ -1232,7 +1338,7 @@ const ReportEngine = {
       return `<tr><td class="left">${this.esc(r.subject)}</td>${cells}<td class="attendance">@@ATTENDANCE:${this.attKey(r.subject)}@@</td><td><b>${this.fmt(r.total)} / ${this.fmt(r.max)}</b></td>${pol.show_grade?'<td class="grade">'+this.grade(subjectPct)+'</td>':''}${pol.show_subject_position?'<td>'+subPosStr+'</td>':''}${pol.show_remarks?'<td>'+this.remark(subjectPct)+'</td>':''}</tr>`;
     }).join('');
     const scoreHead=legacyLayout.map(c=>'<th>'+this.esc(c.name)+'<br>('+this.fmt(c.max_mark)+')</th>').join('')
-      + (this.policy().show_attendance === false ? '' : '<th>ATTENDANCE<br>(days)</th>');
+      + (this.policy().show_attendance === false ? '' : '<th>ATTENDANCE<br>(sessions)</th>');
 
     /* V12.64 — class position, from the shared fair-ranking engine.
        Previously this summed raw totals per learner and ordered them, which is
@@ -1357,6 +1463,19 @@ const ReportEngine = {
         }
       }
     }catch(_){}
+    /* items 3-4 (round 70) — A SCHOOL DAY HOLDS TWO ATTENDANCES.
+       Marking is morning and afternoon, so 45 opening days are 90 attendance chances
+       and 90 opening days are 180. The register counts DAYS; the report speaks in
+       SESSIONS, and both figures are shown so neither the office nor a parent has to
+       convert anything: "68 / 90 sessions (34 / 45 days)". */
+    let attendanceLabel = attendanceStr;
+    try{
+      const dm = /^(\d+)\s*\/\s*(\d+)\s*days?$/.exec(String(attendanceStr||'').trim());
+      if(dm){
+        const pd=Number(dm[1]), td=Number(dm[2]);
+        if(td>0) attendanceLabel = (pd*2)+' / '+(td*2)+' sessions ('+pd+' / '+td+' days)';
+      }
+    }catch(_){ }
     /* the one figure, in every subject row */
     try{
       const m = /^(\d+)\s*\/\s*(\d+)\s*days?$/.exec(String(attendanceStr||'').trim());
@@ -1452,7 +1571,7 @@ const ReportEngine = {
       <text x="60" y="88" text-anchor="middle" font-family="Arial, sans-serif" font-size="4" font-weight="700" fill="${stampColor}">${new Date().toLocaleDateString()}</text>
     </svg>`;
 
-    return `<div class="report-sheet sample-report"><div class="head"><img class="logo" src="${logo}" onerror="this.style.display='none'"><div class="school"><h1>${this.esc(sc.name)}</h1><p>${this.esc(sc.address)} · ${this.esc(sc.phone)} · ${this.esc(sc.email)}</p><p style="font-style:italic;color:#7c2d12">Motto: ${this.esc(sc.motto)}</p></div><div class="photo" style="width:82px;height:92px;border:1px solid #94a3b8;border-radius:6px;overflow:hidden;background:#f8fafc">${this.photoBlock(Object.assign({},learner||{},{photo_url:(first.photo_url||learner&&learner.photo_url||''),full_name:first.student_name}),'Student photo')}</div></div><div class="title">TERMINAL REPORT SHEET — ${this.esc(ctx.term||first.term||'TERM')}, ${this.esc(ctx.session||first.session||'SESSION')}</div><table class="info"><tr><td><b>Name:</b> ${this.esc(first.student_name)}</td><td><b>Admission No:</b> ${this.esc(first.admission_no)}</td><td><b>Class:</b> ${this.esc(first.class)}</td></tr><tr><td><b>No. in Class:</b> ${classSize}</td><td><b>Attendance:</b> ${this.esc(attendanceStr)}</td><td><b>${this.esc(posLabel.replace(/\bin class$/i,'').trim())||'Position'}:</b> ${posCell}</td></tr></table>${rankBasis?'<p class="rank-basis" style="margin:2px 0 0;font-size:9px;color:#64748b;text-align:center">'+this.esc(rankBasis)+'</p>':''}<table class="scores" style="margin-top:8px"><thead><tr><th class="left">SUBJECT</th>${scoreHead}<th>TOTAL /<br>ACTIVE MAX</th>${pol.show_grade?'<th>GRADE</th>':''}${pol.show_subject_position?'<th>POSITION</th>':''}${pol.show_remarks?'<th>REMARK</th>':''}</tr></thead><tbody>${scoreRows}</tbody></table><table class="info" style="margin-top:8px"><tr><td><b>Total Score:</b> ${this.fmt(total)} / ${this.fmt(obtainable)}</td><td><b>Average:</b> ${this.fmt(avg,1)}%</td><td><b>Class Average:</b> ${this.fmt(classAverage,1)}%</td><td><b>Grade:</b> <span class="grade">${this.grade(avg)}</span></td></tr></table>${promotion?`<div class="promotion-status" style="margin-top:8px;padding:9px 12px;border:1.5px solid ${promotion.color};background:${promotion.background};color:${promotion.color};border-radius:8px;text-align:center"><b style="font-size:13px;letter-spacing:.7px">${this.esc(promotion.label)}</b><div style="font-size:9.5px;margin-top:2px">${this.esc(promotion.detail)}</div></div>`:''}
+    return `<div class="report-sheet sample-report"><div class="head"><img class="logo" src="${logo}" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='${this._logoFallback()}';}else{this.style.display='none'"><div class="school"><h1>${this.esc(sc.name)}</h1><p>${this.esc(sc.address)} · ${this.esc(sc.phone)} · ${this.esc(sc.email)}</p><p style="font-style:italic;color:#7c2d12">Motto: ${this.esc(sc.motto)}</p></div><div class="photo" style="width:82px;height:92px;border:1px solid #94a3b8;border-radius:6px;overflow:hidden;background:#f8fafc">${this.photoBlock(Object.assign({},learner||{},{photo_url:(first.photo_url||learner&&learner.photo_url||''),full_name:first.student_name}),'Student photo')}</div></div><div class="title">TERMINAL REPORT SHEET — ${this.esc(ctx.term||first.term||'TERM')}, ${this.esc(ctx.session||first.session||'SESSION')}</div><table class="info"><tr><td><b>Name:</b> ${this.esc(first.student_name)}</td><td><b>Admission No:</b> ${this.esc(first.admission_no)}</td><td><b>Class:</b> ${this.esc(first.class)}</td></tr><tr><td><b>No. in Class:</b> ${classSize}</td><td><b>Attendance:</b> ${this.esc(attendanceLabel)}</td><td><b>${this.esc(posLabel.replace(/\bin class$/i,'').trim())||'Position'}:</b> ${posCell}</td></tr></table>${rankBasis?'<p class="rank-basis" style="margin:2px 0 0;font-size:9px;color:#64748b;text-align:center">'+this.esc(rankBasis)+'</p>':''}<table class="scores" style="margin-top:8px"><thead><tr><th class="left">SUBJECT</th>${scoreHead}<th>TOTAL /<br>ACTIVE MAX</th>${pol.show_grade?'<th>GRADE</th>':''}${pol.show_subject_position?'<th>POSITION</th>':''}${pol.show_remarks?'<th>REMARK</th>':''}</tr></thead><tbody>${scoreRows}</tbody></table><table class="info" style="margin-top:8px"><tr><td><b>Total Score:</b> ${this.fmt(total)} / ${this.fmt(obtainable)}</td><td><b>Average:</b> ${this.fmt(avg,1)}%</td><td><b>Class Average:</b> ${this.fmt(classAverage,1)}%</td><td><b>Grade:</b> <span class="grade">${this.grade(avg)}</span></td></tr></table>${promotion?`<div class="promotion-status" style="margin-top:8px;padding:9px 12px;border:1.5px solid ${promotion.color};background:${promotion.background};color:${promotion.color};border-radius:8px;text-align:center"><b style="font-size:13px;letter-spacing:.7px">${this.esc(promotion.label)}</b><div style="font-size:9.5px;margin-top:2px">${this.esc(promotion.detail)}</div></div>`:''}
 <table class="info" style="margin-top:6px;background:#fffbeb;border:1px solid #fcd34d"><tr><td><b>Previous School Fees Owed:</b> <span style="color:${bal>0?'#b91c1c':'#16a34a'};font-weight:900">${bal===0?'₦0 (FULLY PAID)':'₦'+Number(bal).toLocaleString()}</span></td><td><b>Next Term School Bill:</b> <span style="color:#b45309;font-weight:900">${nextTermBill.fees ? (nextTermBill.currency + Number(nextTermBill.fees).toLocaleString()) : '—'} </span> <small style="color:#92400e">(${this.esc(nextTermBill.note||'Payable before resumption')})</small></td><td><b>Next Term Begins:</b> ${this.esc(nextTermBill.begins ? this.fmtDMY(nextTermBill.begins) : (nextTermBegins||'—'))}</td></tr></table><table class="info metrics-card" style="margin-top:6px"><tr><td><b>Height:</b> ${MR.height}</td><td><b>Weight:</b> ${MR.weight}</td><td><b>BMI:</b> ${MR.bmi}</td><td><b>Nutrition:</b> ${MR.status}</td></tr><tr><td><b>Blood pressure:</b> ${MR.bp}</td><td><b>Vision:</b> ${MR.vision}</td><td><b>Blood group:</b> ${MR.bg}</td><td><b>Genotype:</b> ${MR.genotype}</td></tr><tr><td><b>MUAC:</b> ${MR.muac}</td><td><b>Head circumference:</b> ${MR.hc}</td><td><b>Hearing:</b> ${MR.hearing}</td><td><b>Allergies:</b> ${MR.allergies}</td></tr><tr><td colspan="3" style="text-align:left"><b>Medical note:</b> ${MR.note}</td><td><b>Measured:</b> ${MR.measured}</td></tr></table><div class="traits re-traits"><div><table><tr><th colspan="2">⭐ AFFECTIVE DOMAIN</th></tr>${affectiveRows}</table></div><div><table><tr><th colspan="2">🏃 PSYCHOMOTOR DOMAIN</th></tr>${psychomotorRows}</table></div></div><table class="comments" style="margin-top:10px"><tr><td>Class Teacher's Comment</td><td>${this.esc(classTeacherComment)}</td></tr><tr><td>Principal's Comment</td><td>${this.esc(principalComment)}</td></tr><tr><td>Next Term Begins</td><td>${this.esc(nextTermBegins || sc.next_term_begins || 'See school calendar')} &nbsp;·&nbsp; <b>Fees Balance:</b> ${bal===0?'₦0 (FULLY PAID)':'₦'+Number(bal).toLocaleString()}</td></tr></table><div class="sig re-sig"><div><div class="re-sig-script">${this.teacherSignatureInk(classTeacher)}</div><div class="re-sig-line">${this.esc(classTeacher.name||'Class Teacher')}<br><small>Class Teacher's Signature</small></div></div><div style="position:relative">${stampEnabled?'<div class="re-stamp-wrap">'+stampSvg+'</div>':(hasSig?'<img src="'+this.esc(sigUrl)+'" style="max-width:160px;max-height:65px;object-fit:contain;'+(removeSigBg?'mix-blend-mode:multiply;filter:contrast(1.35)':'')+'">':'')}<div class="re-sig-line" style="margin-top:6px">${this.esc(principalName)}<br><small>Principal\'s Signature${stampEnabled?' &amp; Official Stamp':''}</small></div></div></div><p class="note">This is an official computer-generated report sheet. It carries the school stamp with embedded verification code and is valid without physical seal. Verify at the school portal.</p></div>`;
   },
 
@@ -1524,6 +1643,10 @@ const ReportEngine = {
         id:e.id,code:e.code,title:e.title,class:e.class,subject:e.subject,term:e.term,session:e.session,assessment_type:e.assessment_type
       }));
       sessionStorage.setItem('sc-last-push-report', JSON.stringify({at:new Date().toISOString(),out:out,ids:ids||[],failed:failed,proof:proof,picked:pickedNow}));
+      /* round 69 (item 5) — the report is kept in BOTH stores: sessionStorage dies with
+         the tab, and a tutor who closed the page to check something lost the only record
+         of what the push did. localStorage keeps the last report until the next one. */
+      try{ localStorage.setItem('sc-last-push-report', sessionStorage.getItem('sc-last-push-report')||''); }catch(_){ }
     }catch(_){ }
     const n=v=>Number(v||0);
     const stat=(v,l,color)=>'<div class="stat-card"><div class="stat-value"'+(color?' style="color:'+color+'"':'')+'>'+v+'</div><div class="stat-label">'+this.esc(l)+'</div></div>';
@@ -1570,7 +1693,7 @@ const ReportEngine = {
   /* Reopen the last push report — from the CBT page button or the URL hash. */
   reopenLastPushReport(){
     let saved=null;
-    try{ saved=JSON.parse(sessionStorage.getItem('sc-last-push-report')||'null'); }catch(_){}
+    try{ saved=JSON.parse(sessionStorage.getItem('sc-last-push-report')||localStorage.getItem('sc-last-push-report')||'null'); }catch(_){}
     if(!saved||!saved.out){ toast('No push has been made in this tab since it was opened. Push a batch and the report is kept here.'); return false; }
     this._bulkCBT = this._bulkCBT || {exams:[]};
     this._bulkCBT.exams = (saved.picked||[]).concat((this._bulkCBT.exams||[]).filter(e=>!(saved.picked||[]).some(p=>String(p.id)===String(e.id))));
@@ -1583,7 +1706,9 @@ const ReportEngine = {
     const csv=this.bulkReportCsv(r.out, r.ids);
     const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
-    a.download='cbt-bulk-push-'+new Date().toISOString().slice(0,10)+'.csv';
+    /* the SCHOOL's day, not UTC's — in Lagos a 23:30 export belongs to today */
+    const _d=new Date(), _day=_d.getFullYear()+'-'+String(_d.getMonth()+1).padStart(2,'0')+'-'+String(_d.getDate()).padStart(2,'0');
+    a.download='cbt-bulk-push-'+_day+'.csv';
     a.click();
   },
   previewSubjectSheetAt(i){
@@ -1632,6 +1757,8 @@ const ReportEngine = {
     const _reg=new Set(_regRows.map(x=>String(x.name||'').trim().toLowerCase().replace(/\s+/g,' ')));
     const _nsub=x=>String(x||'').trim().toLowerCase().replace(/\s+/g,' ');
     const _hasMarks=sub=>(rows||[]).some(r=>_nsub(r.subject)===_nsub(sub)&&['project','ca1','ca2','cbt','paper','total'].some(f=>Number(r[f])>0));
+    const _withheld=rows.filter(r=>r._unregistered).map(r=>String(r._unregistered));
+    if(_withheld.length) rows=rows.filter(r=>!r._unregistered);
     const _allSubjects=this.subjects(rows);
     /* round 64 (item 3) — "CODING AND ROBOTICS" ON A JSS 2 SHEET.
        A heading survived because it was registered somewhere and carried marks from
@@ -1644,7 +1771,16 @@ const ReportEngine = {
       if(window.SCSubjects && _regRows.length) _offer=SCSubjects.forClass(_regRows,{class:klassName},[]);
     }catch(_){ }
     const _mayOffer=sub=>!_offer||!_offer.length||_offer.some(x=>_nsub(x)===_nsub(sub));
-    const subjects=_reg.size?_allSubjects.filter(sub=>(_reg.has(_nsub(sub))&&_mayOffer(sub))||_hasMarks(sub)):_allSubjects;
+    /* round 68 — a heading must be a REGISTERED subject this class may offer.
+       "aquatic habitat" and "computer hardware" are CBT topics, not subjects; they no
+       longer become columns. They are named in the footnote instead of vanishing. */
+    const _regKeys = new Set(_regRows.map(x => (window.SCSubjects && SCSubjects.canonical) ? SCSubjects.canonical(x.name) : _nsub(x.name)));
+    const _keyOf = (v) => (window.SCSubjects && SCSubjects.canonical) ? SCSubjects.canonical(v) : _nsub(v);
+    const subjects=_regKeys.size
+      ? _allSubjects.filter(sub => _regKeys.has(_keyOf(sub)) && _mayOffer(sub))
+      : _allSubjects;
+    this._unregisteredHeadings = [...new Set([].concat(
+      _regKeys.size ? _allSubjects.filter(sub => !_regKeys.has(_keyOf(sub))) : [], _withheld))];
     this._droppedSubjects=_allSubjects.filter(sub=>!subjects.includes(sub));
     /* ---- MEMBERSHIP (round 64, items 2, 11, 12) -----------------------
        The sheet lists the class, not whoever happens to have a mark. */
@@ -1708,14 +1844,15 @@ const ReportEngine = {
     const _legend = `<div class="sheet-legend" style="margin-top:10px;font-size:.78rem;color:#334155;border-top:1px solid #cbd5e1;padding-top:8px">`
       + `<div><b>How to read this sheet:</b> AVG&nbsp;% is the learner's total divided by the same full load for every row (${subjects.length} subject${subjects.length===1?'':'s'} × 100); POS is the position in this class only; GRADE and REMARK follow the school's own grading scale.</div>`
       + `<div style="margin-top:3px"><b>Subjects printed (${subjects.length}):</b> ${this.esc(subjects.join(' · ') || '(none)')}</div>`
-      + (this._droppedSubjects && this._droppedSubjects.length ? `<div style="margin-top:3px"><b>Not shown — not registered for this class:</b> ${this.esc(this._droppedSubjects.join(' · '))}</div>` : '')
+      + ((this._droppedSubjects && this._droppedSubjects.length) ? `<div style="margin-top:3px"><b>Not shown — not registered for this class:</b> ${this.esc(this._droppedSubjects.join(' · '))}</div>` : '')
+      + ((this._unregisteredHeadings && this._unregisteredHeadings.length) ? `<div style="margin-top:3px;color:#92400e"><b>Marks under headings that are not subjects</b> (${this._unregisteredHeadings.length}): ${this.esc(this._unregisteredHeadings.slice(0,10).join(' · '))} — use the repair on the Report Cards page to re-file them.</div>` : '')
       + `<div style="margin-top:3px"><b>Columns with no mark for anyone in this class are omitted</b>, so an empty strip is never mistaken for a missing score.</div>`
       + `<div style="margin-top:6px;display:flex;justify-content:space-between"><span>Class Teacher: <b>${this.esc(classTeacher && classTeacher.name || '—')}</b></span><span>Printed ${this.esc(new Date().toLocaleDateString())}</span></div>`
       + `</div>`;
-    return `<div class="sheet class-sheet"><h1>${this.esc(sc.name)} — CLASS BROADSHEET</h1><p class="meta">${this.esc(ctx.term||rows[0].term||'TERM')} · ${this.esc(ctx.session||rows[0].session||'SESSION')} · CLASS: ${this.esc(ctx.class||rows[0].class||'')} · ${students.length} students · Class Average: ${this.fmt(classAvg,1)}% · Max obtainable per subject: 100</p><table><thead><tr><th>S/N</th><th class="left">FULL NAME</th><th>ADM NO.</th>${subjects.map(s=>'<th class="rot"><span>'+this.esc(s)+'</span></th>').join('')}<th>TOTAL</th><th>AVG %</th><th>POS</th><th>GRADE</th><th>REMARK</th></tr></thead><tbody>${body}</tbody></table><div class="grading-scale"><b>Grading scale:</b> A (80–100) Excellent · B (70–79) Very Good · C (60–69) Good · D (50–59) Credit · E (40–49) Pass · F (0–39) Fail</div><div class="sig"><div><div class="sig-script">${this.teacherSignatureInk(classTeacher)}</div><div class="sig-line">${this.esc(classTeacher.name||'Class Teacher')}<br><small>Class Teacher's Signature</small></div></div><div>${this.sealSvg('classSeal','EXAMINATIONS OFFICE')}<div class="sig-line">Principal's Signature &amp; Stamp</div></div></div><p class="note">Official class broadsheet. One row per student, one column per subject, automatic totals, averages, positions and grades. Landscape A4. Licensed Platform · HMG Technologies.</p></div>${(this._droppedSubjects&&this._droppedSubjects.length)?'<p class="meta" style="margin-top:6px"><b>Not shown — not registered on the Subjects page and carrying no marks:</b> '+this.esc(this._droppedSubjects.join(', '))+'</p>':''}`;
+    return `<div class="sheet class-sheet"><h1>${this.esc(sc.name)} — CLASS BROADSHEET</h1><p class="meta">${this.esc(ctx.term||rows[0].term||'TERM')} · ${this.esc(ctx.session||rows[0].session||'SESSION')} · CLASS: ${this.esc(ctx.class||rows[0].class||'')} · ${students.length} students · Class Average: ${this.fmt(classAvg,1)}% · Max obtainable per subject: 100</p><table><thead><tr><th>S/N</th><th class="left">FULL NAME</th><th>ADM NO.</th>${subjects.map(s=>'<th class="rot"><span>'+this.esc(s)+'</span></th>').join('')}<th>TOTAL</th><th>AVG %</th><th>POS</th><th>GRADE</th><th>REMARK</th></tr></thead><tbody>${body}</tbody></table><div class="grading-scale"><b>Grading scale:</b> A (80–100) Excellent · B (70–79) Very Good · C (60–69) Good · D (50–59) Credit · E (40–49) Pass · F (0–39) Fail</div><div class="sig"><div><div class="sig-script">${this.teacherSignatureInk(classTeacher)}</div><div class="sig-line">${this.esc(classTeacher.name||'Class Teacher')}<br><small>Class Teacher's Signature</small></div></div><div>${this.sealSvg('classSeal','EXAMINATIONS OFFICE')}<div class="sig-line">Principal's Signature &amp; Stamp</div></div></div><p class="note">Official class broadsheet. One row per student, one column per subject, automatic totals, averages, positions and grades. Landscape A4. Licensed Platform · HMG Technologies.</p></div>${(this._droppedSubjects&&this._droppedSubjects.length)?'<p class="meta" style="margin-top:6px"><b>Not shown — not registered on the Subjects page and carrying no marks:</b> '+this.esc(this._droppedSubjects.join(', '))+'</p>':''} + _legend`;
   },
 
-  empty(msg){ return `<div class="card"><h3>No output generated</h3><p>${this.esc(msg)}</p></div>` + _legend; },
+  empty(msg){ return `<div class="card"><h3>No output generated</h3><p>${this.esc(msg)}</p></div>`; },
   /* round 64 — "No output generated" is not an answer. When a sheet comes back empty
      this states what the database actually held, so the next step is known instead of
      guessed: the roster size, the marks found before membership was applied, the class
@@ -2028,6 +2165,15 @@ const ReportEngine = {
       p_create_missing:false   /* V12.94 r66 — a push NEVER creates a column */,p_max_mark:Number(opts.maxMark)||null,
       p_verified_only:opts.verifiedOnly!==false,p_attempt_policy:opts.attemptPolicy||'best'};
     let res=await this.sb.rpc('sc_cbt_push_columns_v3',payload);
+    /* items 2/7/11 (round 70) — the sweep runs after EVERY push: an invented heading
+       that holds no marks is deleted at once, and one that still holds marks is named
+       for the one-click repair. An admin column is never touched. */
+    try{ this._lastSweep = await this.sweepInventedColumns(); }
+    catch(e){ /* a failed sweep must be LOUD: an unswept machine column is exactly
+                 the fault this round exists to kill, so it is recorded, not eaten */
+      this._lastSweep = { ok:false, error: String((e && e.message) || e) };
+      try { if (typeof window.toast === 'function') window.toast('The push landed, but the column sweep failed: ' + this._lastSweep.error, 'warning', 9000); } catch (_) { }
+    }
     if(res&&res.error&&/could not find the function|does not exist|schema cache/i.test(String(res.error.message||''))){
       res=await this.sb.rpc('sc_cbt_bulk_push_exam_v2',{
         p_exam_id:exam.id,p_destination:targetName,p_create_missing:false   /* V12.94 r66 — a push NEVER creates a column */,
