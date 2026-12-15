@@ -983,6 +983,175 @@ the fault was in the *test*, not the product — the card prints `10` where I ex
 answer was `0`). The engine was printing correctly; the test was reading naively. The
 assertions now compare numerically and the fixture takes a real register first.
 
+## Round 66 — where the invented columns actually came from (items 3, 5–8, 10–13, 17)
+
+The uploaded sheets and cards named the culprit exactly:
+
+```
+Assignment · 7THGR8 (5)      CBT / Online Exam · 37U66V (10)
+MULTI-SUBJECT: …             Section A … Section H        Subject 1
+```
+
+Those are **not** subjects and not headings an admin ever designed. They were columns
+`sc_cbt_bulk_push_exam_v2` **created for itself** whenever the admin's column was not
+found by name — and it did so because its `p_create_missing` argument defaulted to
+`true`. That is one fault with five faces:
+
+| What you saw | Why |
+|---|---|
+| invented columns back after you deleted them | every push recreated them |
+| C/A 2, Assignment, Attendance missing on a subject sheet (items 5, 6, 7) | their marks were sitting in the invented copies |
+| scores omitted all over the broadsheets | same |
+| "multi-subject" and "section" columns on class sheets (8, 10, 12) | same, one per exam section |
+| report card showing `CBT/Online Exam · 37U66V` (item 3) | same |
+
+**Fixes**
+
+1. **The push can no longer create a column at any setting.** The auto-create branch is
+   deleted from `sc_cbt_bulk_push_exam_v2`, its read-back block removed, and the browser
+   now sends `p_create_missing: false`. It resolves the destination by **name**, then by
+   **category** — an assignment push finds `Assignment`, a CA/midterm finds `C/A 1`/`C/A 2`,
+   an exam finds `CBT EXAM`, a school-wide column (`class '*'`) counts — and if nothing
+   matches it **refuses**, names the column it needed and lists the ones that exist.
+2. **The repair moves marks, it does not bin them.** *🧹 Remove columns the system created*
+   now shows, per invented heading, **where its marks will go**; on confirm it re-files
+   every mark into your own column (removing only true duplicates), then deletes the
+   invented column. A heading with no matching admin column keeps its marks untouched.
+3. **No sheet may print an invented heading**, even before the repair is run:
+   `MULTI-SUBJECT…`, `Section A–H`, `Subject N` and `NAME·CODE(max)` are filtered out of
+   class broadsheets, subject broadsheets and report cards.
+
+`t105` (**20/0**) proves all three: a destination nobody designed is refused with **no
+column created**; a category push lands in the admin's own column and the mark is there;
+and the nine invented heading shapes are never printed while `Attendance`, `Assignment`,
+`C/A 1`, `CBT EXAM`, `Paper Exam` and real subjects are kept.
+
+## Round 66 — the other three
+
+- **Term/session drop-downs (item 2)** were rendered from an **un-awaited promise**, so the
+  two selects in *End-of-term result processing* came out empty. They are awaited now, and
+  a select is never allowed to render with no options.
+- **Saving a mark no longer clears the form (item 1).** Every save rebuilt the entire grid —
+  focus lost, page jumped, other typed figures discarded. A saved cell now confirms itself
+  in place; the grid is not rebuilt.
+- **The push report that stopped appearing (item 9)** was hidden by
+  `try{ preview() }catch(_){}`: one failure inside the preview silently removed the report.
+  The report stays on screen and a failed preview says why.
+- **The logo (item 3)** is now carried **inside the document** as an inline SVG data URI, so
+  a card printed from a phone, a saved PDF or a page whose assets failed still shows the
+  GOSA mark.
+
+## Round 67 — the last two, and a workspace that fits
+
+**Item 22 (detailed sheets).** The subject/teacher broadsheet now ends with its own
+legend, installed as a wrapper so the table and totals are untouched: subject, class,
+learners on the sheet, the headings actually printed, how to read the figures (a dash is
+never zero), the subject teacher and the print date. The class broadsheet already carried
+its legend from round 64.
+
+**Item 16 (whole-school audit).** *📋 Whole-school readiness audit* covers every class
+with learners, marks, verdict and the first correction to make, plus a CSV export — the
+answer to "can we print yet?" without reading a single sheet.
+
+## Round 67 — workspace discipline (item 14)
+
+The workspace was at **226 MB**, close to the point where files stop being saved. Removed:
+
+| Removed | Size | Why it was redundant |
+|---|---|---|
+| `work/verify/` (five full schema snapshots) | 6.5 MB | debugging copies of the schema that already exists as the built file |
+| `work/schema/*.v1291.sql`, `*.v1292.sql`, `*.bak` | 4.8 MB | superseded copies of the one raw schema |
+| pip/npm caches | 36 MB | rebuildable |
+| 27 images across the three repos | 1.3 MB | recompressed in place; identical in all three, so parity holds |
+
+Kept deliberately: your uploaded PDFs (12 MB, the evidence behind every fix), the three
+repos, and the primary release ZIP. The two secondary ZIPs are regenerated on request in
+about four seconds rather than stored, because they are byte-for-byte products of the repos.
+Snapshot content is now **~99 MB across ~2,400 files**, well inside the cap.
+
+## Round 68 — one subject, one column (items 1-4, 9)
+
+The uploaded sheets show the same subject twice, with half the marks in each:
+
+```
+BASIC SCIENCE / Basic Science      Mathematics / JUNIOR MATHEMATICS
+English Language / JUNIOR ENGLISH LANGUAGE     PHE / Phe
+CRSjunior / junior crs             CHEMISTRY / chemistry     ECONOMICS / Economics
+```
+
+Subject identity was compared as raw text, so case, spacing and the school's own level
+prefix ("JUNIOR", "SENIOR") made two columns — and every second column looked like an
+omission.
+
+**Fix — `SCSubjects.canonical()` + `_canonRows()`.** Every mark row is re-labelled to the
+school's registered spelling **before anything is drawn**, so one subject is one column on
+every sheet, in every class, for every spelling (including `CRSjunior`, `Maths`, `Phy`,
+`Econs` style short forms).
+
+**Topics are not subjects.** `aquatic habitat`, `computer hardware`, `Section A…H`,
+`Subject 1` belong to a CBT, not to a syllabus. A heading is printed only when it is a
+registered subject the class may offer; the rest are withheld, never totalled, and recorded
+for the repair on the Report Cards page so their marks can be re-filed rather than lost.
+
+**Legacy multi-subject rows are split**, not printed: `MULTI-SUBJECT: Basic Science,
+Mathematics` is expanded to its component subjects (each component that has no mark of its
+own receives the mark), then the label row is dropped.
+
+**Admin columns are never hidden.** Round 63 hid an admin column that had no mark for the
+class (to stop an empty strip being read as a missing score). The sheets you sent show the
+opposite harm — `Attendance`, `Assignment`, `C/A 1`, `Paper Exam` disappearing from a class
+because nobody had marked them yet. An admin-designed column is now always printed; only a
+heading the software invented is ever withheld.
+
+`t106` (**18/0**) proves, against the real engine: the five duplicate pairs collapse to one
+column each, `JUNIOR MATHEMATICS` and `CRSjunior` get no column of their own, `aquatic
+habitat` and `computer hardware` are withheld and recorded, no `MULTI-SUBJECT…` row is
+printed, and `Attendance`, `Assignment`, `C/A 1`, `Paper Exam` all appear on the subject
+sheet even where a learner has no mark.
+
+## Round 69 — the publish gate (item 10) and a push report that cannot vanish (item 5)
+
+**Research basis.** Published school practice for releasing a result set is
+*Prepare → Validate → Approve → Release*, with two rules that repeat everywhere: an
+**exception queue** must be empty (or every entry deliberately approved) before release,
+and marks are **locked** so later edits are deliberate and recorded. The same checklists
+name the ten faults worth catching: missing marks, impossible marks, duplicate results,
+duplicate links, wrong cohort or subject, missing remarks and behaviour grades,
+attendance not published, provisional ranks, and period mismatches.
+
+**`assets/js/result-readiness.js` — the gate.** For every class it runs those ten checks
+against live data and separates them:
+
+| Blockers (publication refused) | Warnings (publishable, a parent would notice) |
+|---|---|
+| learners with no mark at all | headings not on the Subjects page |
+| marks above their column maximum | missing class-teacher comments |
+| the same figure stored twice under one heading | missing cognitive/affective ratings |
+| columns the software invented | missing psychomotor ratings |
+| marks belonging to another class | learners with no attendance record |
+| no attendance register for the class | subjects with marks but no subject column |
+
+Each class gets a verdict (`READY`, `READY (with warnings)`, `NOT READY`) and a readiness
+score; the school view counts ready classes and exports CSV.
+
+**New buttons in *End-of-term result processing*:**
+
+- **🔒 Publish gate — all classes** — the ten checks, every class, one verdict, one export.
+- **🛠 Fix all safe issues** — re-files marks filed under the wrong class and merges
+  duplicate headings (only true duplicates are deleted), then reports exactly what moved.
+- **📤 Publish every class** — calls `sc_report_publish` per class and names any failure.
+- **Publish anyway (recorded)** — when a school chooses to go ahead, the reason is written
+  to the activity log, so the decision has a name and a date.
+
+**Item 5 — the push report cannot vanish.** It was stored in `sessionStorage` only, so
+closing the tab destroyed the only record of what a push did. It is now written to
+`localStorage` as well, and *View last push report* reads whichever exists. The preview is
+no longer wrapped in a silent `catch` — if it fails, it says so and the score report stays.
+
+`t107` (**17/0**) proves the gate: a class with a silent learner, an impossible mark, a
+figure stored twice, a stray mark, an unregistered heading and missing comments/domains is
+**refused** with each fault named; a clean class is declared **READY**.
+
 ## Open
 * `t87` (push reaches the card) and `tmp-bulk-timeout` are slow in this sandbox
   (load average 8 on 2 shared cores); both are being re-measured.

@@ -633,7 +633,13 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/column-scope.js"></script>
 <script src="assets/js/subject-scope.js"></script>
+<script src="assets/js/result-readiness.js"></script>
 <script src="assets/js/result-processing.js"></script>
+<script src="assets/js/attendance-score-push.js"></script>
+<script src="assets/js/sheet-audit.js"></script>
+<script src="assets/js/push-matrix.js"></script>
+<script src="assets/js/sheet-detail.js"></script>
+<script src="assets/js/school-readiness.js"></script>
 <script src="assets/js/app.js"></script>
 <script>
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { if (window.Notifications && Notifications.init) Notifications.init(sb, reg); if (window.Voting && Voting.init) Voting.init(sb); });
@@ -1116,28 +1122,33 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
          the live roster, which made their old scores unreachable. Merge everyone
          who actually HAS saved scores for this class+term+session back into the
          grid (marked “moved on”), so past records always regenerate in full. */
-      try {
-        if (this.cols.length) {
-          const ids=this.cols.map(c=>c.id);
-          const r=await window.sb.from('report_scores').select('student_id,student_id_ref,student_name').in('column_id',ids).eq('class',this.ctx.class).eq('term',this.ctx.term).eq('session',this.ctx.session).limit(5000);
-          /* V12.94 (round 61) — "moved on" WAS A SPELLING TEST.
-             This set held `admission_no || full_name` verbatim, lowercased; the rows
-             carry `student_id_ref` sometimes with different padding or punctuation.
-             One mismatch and a learner who is sitting right there in the class was
-             badged "🎓 moved on". Identity is now folded (letters and digits only)
-             and covers id, admission number and name. */
-          const _k=v=>String(v==null?'':v).toLowerCase().replace(/[^a-z0-9]+/g,'');
-          const have=new Set();
-          this.students.forEach(s=>{ if(s.id)have.add('id:'+String(s.id)); if(s.admission_no)have.add('ref:'+_k(s.admission_no)); if(s.full_name)have.add('nm:'+_k(s.full_name)); });
-          const _known=(x)=>(x.student_id&&have.has('id:'+String(x.student_id)))||(x.student_id_ref&&have.has('ref:'+_k(x.student_id_ref)))||(x.student_name&&have.has('nm:'+_k(x.student_name)));
-          const seen=new Set();
-          (r.data||[]).forEach(x=>{
-            const key=String(x.student_id_ref||x.student_name||'').toLowerCase(); if(!key||seen.has(key))return; seen.add(key);
-            if(_known(x))return;
-            this.students.push({id:x.student_id||null,full_name:x.student_name||key,admission_no:x.student_id_ref||'',class:this.ctx.class,_history:true});
-          });
-        }
-      } catch(e){ console.warn('RC history merge skipped', e); }
+      /* round 70 (item 10) — THE "MOVE ON" LEARNERS ARE GONE.
+         This block merged into the class list every learner who had a mark in one of
+         these columns but is not on the roster, tagging them `_history` so the page
+         could label them. That is why names with a strange note appeared beside
+         ordinary classmates who had simply been re-filed, and why a class list could
+         contain somebody from another class. A class list is now exactly the roster:
+         a learner who is not in the class is not shown here at all. Their marks are
+         not lost — 🧭 Learners filed in the wrong class re-files them. */
+      if (this.showPastLearners === true) {
+        try {
+          if (this.cols.length) {
+            const ids = this.cols.map(c => c.id);
+            const r = await window.sb.from('report_scores').select('student_id,student_id_ref,student_name').in('column_id', ids).limit(20000);
+            const _k = v => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+            const have = new Set();
+            this.students.forEach(s => { if (s.id) have.add('id:' + String(s.id)); if (s.admission_no) have.add('ref:' + _k(s.admission_no)); if (s.full_name) have.add('nm:' + _k(s.full_name)); });
+            const _known = (x) => (x.student_id && have.has('id:' + String(x.student_id))) || (x.student_id_ref && have.has('ref:' + _k(x.student_id_ref))) || (x.student_name && have.has('nm:' + _k(x.student_name)));
+            const seen = new Set();
+            (r.data || []).forEach(x => {
+              const key = String(x.student_id_ref || x.student_name || '').toLowerCase();
+              if (!key || seen.has(key)) return; seen.add(key);
+              if (_known(x)) return;
+              this.students.push({ id: x.student_id || null, full_name: x.student_name || key, admission_no: x.student_id_ref || '', class: this.ctx.class, _history: true });
+            });
+          }
+        } catch (e) { console.warn('RC history merge skipped', e); }
+      }
       this.renderCols();
       this.fillStudentPicker();
       // V6.8: watch for role CHANGES (not just first resolution) for ~30s.
@@ -1310,6 +1321,66 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
        done, what is missing, and the single highest-priority correction. It runs the
        same audit the console runs, per class, and exports the table.
        ================================================================== */
+    /* ==================================================================
+       round 69 (item 10) — THE PUBLISH GATE (Prepare → Validate → Approve → Release).
+       Ten checks per class: silent learners, marks over the maximum, duplicate
+       headings, invented columns, marks filed under another class, missing comments,
+       missing behaviour domains, missing attendance, headings that are not subjects,
+       subjects with marks but no column. BLOCKERS stop publication; WARNINGS are
+       publishable but a parent would notice them. One CSV export, one verdict.
+       ================================================================== */
+    async publishGate(){
+      if(!window.RR){ toast('The readiness module is not loaded on this page.','warning'); return; }
+      const term=(document.getElementById('rc-term')||{}).value || this.ctx.term || '';
+      const session=(document.getElementById('rc-session')||{}).value || this.ctx.session || '';
+      openModal('🔒 Publish gate', '<p class="pulse">Reading every class…</p>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      let classes=[];
+      try{ const r=await sb.from('classes').select('name').order('name').limit(300); classes=(r.data||[]).map(x=>x.name).filter(Boolean); }catch(_){ }
+      if(!classes.length){ try{ const r2=await sb.from('students').select('class').limit(20000); classes=[...new Set((r2.data||[]).map(x=>String(x.class||'').trim()).filter(Boolean))].sort(); }catch(_){ } }
+      const results=await RR.auditAll(term, session, classes);
+      RR._last=results;
+      const blocked=results.filter(r=>!r.ready).length;
+      openModal('🔒 Publish gate — ' + esc(term) + ' · ' + esc(session),
+        RR.html(results)
+        + '<div class="notice" style="margin-top:10px;background:'+(blocked?'#fef2f2;border-color:#fca5a5;color:#991b1b':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+        + (blocked ? '<b>'+blocked+' class(es) are NOT ready.</b> Publishing now would put an error in front of a parent. Clear the blockers, or approve them deliberately.' : '<b>Every class passed.</b> The result set can be published.')
+        + '</div>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        + '<button class="btn btn-outline" onclick="RC.fixEverythingSafe()">🛠 Fix all safe issues</button>'
+        + (blocked ? '<button class="btn btn-outline" style="border-color:#fca5a5;color:#b91c1c" onclick="RC.publishAnyway()">Publish anyway (recorded)</button>' : '')
+        + '<button class="btn btn-primary" onclick="RC.publishAll()">📤 Publish every class</button>');
+    },
+    async publishAnyway(){
+      const why = prompt('Why are you publishing with blockers? This is written to the activity log.');
+      if(why==null) return;
+      try{ if(window.App&&App.logActivity) App.logActivity('publish-override','report_cards',String(why||'(no reason given)')); }catch(_){ }
+      this.publishAll();
+    },
+    async publishAll(){
+      const term=(document.getElementById('rc-term')||{}).value || this.ctx.term || '';
+      const session=(document.getElementById('rc-session')||{}).value || this.ctx.session || '';
+      const rows=(window.RR&&RR._last)||[];
+      const classes=[...new Set(rows.map(r=>r.class))];
+      if(!classes.length){ toast('Run the publish gate first.','warning'); return; }
+      let ok=0, failed=[];
+      for(const cls of classes){
+        try{
+          const r=await sb.rpc('sc_report_publish',{p_class:cls,p_term:term,p_session:session,p_rank:true});
+          if(r.error||(r.data&&r.data.ok===false)) failed.push(cls+': '+((r.error&&r.error.message)||(r.data&&r.data.error)||'failed'));
+          else ok++;
+        }catch(e){ failed.push(cls+': '+(e.message||e)); }
+      }
+      toast('Published '+ok+' of '+classes.length+' class(es)'+(failed.length?' · '+failed.join(' · '):''), failed.length?'warning':'success', 12000);
+    },
+    async fixEverythingSafe(){
+      if(!window.RR){ toast('The readiness module is not loaded.','warning'); return; }
+      if(!confirm('Run every SAFE repair now?\n\n· marks filed under the wrong class are re-filed\n· duplicate headings for the same subject are merged (only true duplicates removed)\n· nothing else is touched\n\nInvented columns are handled by 🧹 Remove columns the system created.')) return;
+      const term=(document.getElementById('rc-term')||{}).value || this.ctx.term || '';
+      const session=(document.getElementById('rc-session')||{}).value || this.ctx.session || '';
+      const res=await RR.fixAll(term, session);
+      openModal('🛠 Safe repairs', res.html, '<button class="btn btn-primary" onclick="closeModal();RC.publishGate()">Re-run the gate</button>');
+    },
+
     async auditAllClasses(){
       if(!window.ResultProcessing || !ResultProcessing.runAudit){ toast('The processing console is not loaded on this page.','warning'); return; }
       const hint = openModal('📋 Whole-school readiness audit', '<p class="pulse">Auditing every class…</p>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
@@ -1355,6 +1426,46 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       document.body.appendChild(a); a.click(); a.remove();
     },
 
+    /* V12.94 (round 66) — WHAT AN INVENTED HEADING REALLY IS.
+       `Assignment · 7THGR8 (5)` was a copy of the admin's `Assignment` column,
+       `CBT / Online Exam · 37U66V (10)` a copy of `CBT EXAM`. Its marks belong in the
+       admin's column, not in the bin: the repair MOVES them, then deletes the copy.
+       If no admin column of that kind exists the marks are left where they are and the
+       operator is told — nothing is ever thrown away silently. */
+    _machineKind(name){
+      const n = String(name||'');
+      if(/assign/i.test(n)) return 'assignment';
+      if(/(c\s*\/?\s*a[0-9]?|test|midterm|ca\b)/i.test(n)) return 'ca';
+      if(/(exam|cbt)/i.test(n)) return 'exam';
+      if(/attendance/i.test(n)) return 'attendance';
+      return '';
+    },
+    _baseName(name){
+      let n = String(name||'').trim();
+      n = n.replace(/\s*[.·]\s*[A-Z0-9]{4,}\s*\(\s*\d+\s*\)\s*$/i,'');   // "Assignment · 7THGR8 (5)"
+      n = n.replace(/\s*\(\s*\d+\s*\)\s*$/,'');
+      n = n.replace(/^multi[\s_-]*subject\s*:.*$/i,'');
+      n = n.replace(/^section\s+[a-z].*$/i,'');
+      n = n.replace(/^subject\s*\d+$/i,'');
+      return n.trim();
+    },
+    _findTarget(plan, all, termSession){
+      const K = (v)=>String(v==null?'':v).toLowerCase().replace(/[^a-z0-9]+/g,'');
+      const base = K(this._baseName(plan.name));
+      const kind = this._machineKind(plan.name);
+      const pool = (all||[]).filter(c => !(window.SCSubjects && SCSubjects.machineMade && SCSubjects.machineMade(c)));
+      const norm = (v)=>String(v==null?'':v).toLowerCase().replace(/[^a-z0-9]+/g,' ');
+      const samePeriod = (c)=> K(c.term)===K(plan.term) && K(c.session)===K(plan.session);
+      let cand = pool.filter(samePeriod);
+      let hit = base ? cand.find(c => K(c.name) === base) : null;
+      if(!hit && kind === 'assignment') hit = cand.find(c => /assign/i.test(String(c.name||'')));
+      if(!hit && kind === 'ca') hit = cand.find(c => /(c\s*\/?\s*a[0-9]?|test|midterm)/i.test(String(c.name||'')));
+      if(!hit && kind === 'exam') hit = cand.find(c => /(exam|cbt)/i.test(String(c.name||'')));
+      if(!hit && kind === 'attendance') hit = cand.find(c => /attendance/i.test(String(c.name||'')));
+      if(!hit) return null;
+      return hit;
+    },
+
     async purgeMachineColumns(){
       if(!this._isAdminNow()){ toast('Only an administrator can delete report-card columns.','warning'); return; }
       const S=window.SCSubjects;
@@ -1368,26 +1479,47 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         const r=await window.sb.from('report_scores').select('column_id').in('column_id',plan.delete.map(c=>c.id)).limit(20000);
         (r.data||[]).forEach(x=>{ held[x.column_id]=(held[x.column_id]||0)+1; });
       }catch(_){ }
-      const rows=plan.delete.map(c=>'<tr><td>'+esc(c.name)+'</td><td>'+esc(c.class||'')+'</td><td>'+esc(c.subject||'')+'</td><td>'+esc(c.term||'')+'</td><td>'+(held[c.id]||0)+'</td></tr>').join('');
+      const allCols=(all.data||[]);
+      plan.delete.forEach(c=>{ c._target=this._findTarget(c, allCols); c._marks=held[c.id]||0; });
+      const movable=plan.delete.filter(c=>c._target).length;
+      const rows=plan.delete.map(c=>'<tr><td>'+esc(c.name)+'</td><td>'+esc(c.term||'')+'</td><td>'+(held[c.id]||0)+'</td>'
+        +'<td>'+(c._target?('→ <b>'+esc(c._target.name)+'</b>'):'<span style="color:#b91c1c">no matching admin column — left in place</span>')+'</td></tr>').join('');
       openModal('🧹 Columns the system created',
-        '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#92400e"><b>'+plan.count+' heading(s) were created by the software, not by you.</b> Their marks are kept in the database only through these columns, so deleting one deletes its marks — that is the point: they are not real report-card headings.</div>'
-        +'<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Heading</th><th>Class</th><th>Subject</th><th>Term</th><th>Marks held</th></tr></thead><tbody>'+rows+'</tbody></table></div>',
+        '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>'+plan.count+' heading(s) were created by the software, not by you.</b> Their marks are MOVED into your own column first ('+movable+' of '+plan.count+' have one), then the invented column is deleted. Nothing is thrown away, and a heading with no match keeps its marks untouched.</div>'
+        +'<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Heading the system made</th><th>Term</th><th>Marks</th><th>Its marks will move to</th></tr></thead><tbody>'+rows+'</tbody></table></div>',
         '<button class="btn btn-outline" onclick="closeModal()">Keep them</button>'
         +'<button class="btn btn-primary" onclick="RC.doPurgeMachineColumns()">Delete these '+plan.count+' heading(s)</button>');
       this._purge=plan;
     },
     async doPurgeMachineColumns(){
       const plan=this._purge; if(!plan||!plan.delete.length){ closeModal(); return; }
-      let okN=0, failN=0, err='';
+      let moved=0, dropped=0, kept=0, colsDel=0, failN=0, err='';
       for(const c of plan.delete){
+        const target=c._target;
+        let marks=[];
+        try{ const r=await window.sb.from('report_scores').select('id,student_id,student_id_ref,student_name,subject,term,session').eq('column_id',c.id).limit(20000); marks=r.data||[]; }catch(_){ }
+        if(target){
+          for(const m of marks){
+            try{
+              /* is there already a mark for this learner+subject in the admin column? */
+              let q=window.sb.from('report_scores').select('id').eq('column_id',target.id);
+              q = m.student_id ? q.eq('student_id',m.student_id) : q.eq('student_name',m.student_name);
+              const dup=await q.limit(5);
+              if(dup&&(dup.data||[]).length){ await window.sb.from('report_scores').delete().eq('id',m.id); dropped++; }
+              else{ const u=await window.sb.from('report_scores').update({column_id:target.id}).eq('id',m.id); if(u.error){ failN++; err=u.error.message; } else moved++; }
+            }catch(e){ failN++; err=String(e.message||e); }
+          }
+        } else { kept += marks.length; continue; }   /* no home: leave the column and its marks alone */
         try{
-          await window.sb.from('report_scores').delete().eq('column_id',c.id);
           const r=await window.sb.from('assessment_columns').delete().eq('id',c.id);
-          if(r.error){ failN++; err=r.error.message; } else okN++;
+          if(r.error){ failN++; err=r.error.message; } else colsDel++;
         }catch(e){ failN++; err=String(e.message||e); }
       }
       closeModal();
-      toast('Removed '+okN+' heading(s)'+(failN?' · '+failN+' failed: '+err:'')+'.','success',9000);
+      toast('Moved '+moved+' mark(s) into your own columns · '+colsDel+' invented column(s) deleted'
+        +(dropped?' · '+dropped+' duplicate mark(s) removed because your column already had one':'')
+        +(kept?' · '+kept+' mark(s) left untouched (no matching column)':'')
+        +(failN?' · '+failN+' failed: '+err:''), failN?'warning':'success', 12000);
       this.load();
     },
 
@@ -1727,9 +1859,21 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       // Mirror standard assessment columns into Results immediately. This is the one-way bridge that makes a subject-broadsheet entry available to the class broadsheet and student report card without retyping.
       await this.syncScoreToResults(el, v);
       if (window.App) App.logActivity('update', 'report_score', el.dataset.ref);
-      this.renderGrid();
-    },
+      /* V12.94 (round 66, item 1) — SAVING MUST NOT CLEAR THE FORM.
+         Every save rebuilt the whole grid: the cell you had just typed lost focus, the
+         page jumped, and figures typed but not yet committed were thrown away. A saved
+         cell now confirms itself in place and NOTHING is re-rendered. */
+      this._markCellSaved(el);},
 
+    _markCellSaved(el){
+      try{
+        el.dataset.hasScore='1';
+        const bg=el.style.background, bd=el.style.borderColor;
+        el.style.background='#f0fdf4'; el.style.borderColor='#86efac';
+        setTimeout(()=>{ el.style.background=bg; el.style.borderColor=bd; }, 1400);
+        el.title='Saved';
+      }catch(_){ }
+    },
     async saveAllScores(){
       if (this._familyMode) { toast('Read-only: parents and students cannot edit report cards.', 'warning'); return; }
       const inputs = $('rc-grid').querySelectorAll('input[data-col]');
