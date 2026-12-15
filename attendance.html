@@ -615,7 +615,11 @@ const AT={
   async pushAllClasses(){
     if(!window.sb){ toast('Database not configured.','warning'); return; }
     const cur = (window.SCTerm && SCTerm.resolve) ? await SCTerm.resolve(sb) : {};
-    const today = new Date().toISOString().slice(0,10);
+    /* V12.95 — the school's day. toISOString() is UTC: in Lagos the register
+       opened after 23:00 landed on tomorrow's date (and after 00:59 on the wrong
+       school day entirely). */
+    const localDay = (d) => { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+    const today = localDay();
     openModal('🚀 Attendance → EVERY class',
       '<div class="grid grid-2">'
       +'<div class="form-group"><label>Term</label><select class="form-input" id="apa-term">'+this._periodOptions('term',cur.term||'')+'</select></div>'
@@ -685,7 +689,7 @@ const AT={
     const cur=(window.SCTerm&&SCTerm.resolve)?await SCTerm.resolve(sb):{};
     const cls=(document.getElementById('at-class')||{}).value||(this._classes&&this._classes[0])||'';
     const to=new Date(), from=new Date(); from.setDate(to.getDate()-27);
-    const iso=d=>d.toISOString().slice(0,10);
+    const iso=d=>{d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
     openModal('📅 Attendance board — learners × days',
       '<div class="grid grid-3">'
       +'<div class="form-group"><label>Class</label><select class="form-input" id="ab-class">'
@@ -1097,7 +1101,7 @@ const AT={
         const d0 = new Date(start + 'T00:00:00'), d1 = new Date(end + 'T00:00:00');
         for (let d = new Date(d0); d <= d1; d.setDate(d.getDate() + 1)) {
           const dow = d.getDay();
-          const iso = d.toISOString().slice(0, 10);
+          const iso = (function(dd){return dd.getFullYear()+'-'+String(dd.getMonth()+1).padStart(2,'0')+'-'+String(dd.getDate()).padStart(2,'0');})(d);
           if (dow === 0 || dow === 6) continue;          /* weekend: school closed */
           if (closed.has(iso)) continue;                  /* declared closure */
           expected++;

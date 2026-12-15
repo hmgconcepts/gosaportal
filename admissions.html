@@ -495,7 +495,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         <div class="grid grid-2">
           <div class="form-group"><label>Label</label><input class="form-input" id="al-label" placeholder="2026 Intake"></div>
           <div class="form-group"><label>Applying for class</label><input class="form-input" id="al-class" placeholder="JSS1"></div>
-          <div class="form-group"><label>Session</label><input class="form-input" id="al-session" placeholder="2025/2026"></div>
+          <div class="form-group"><label>Session</label><select class="form-select" id="al-session" data-period-select="session"><option value="">— select session —</option></select></div>
         </div>
         <button class="btn btn-primary" onclick="ADM.makeLink()">+ Generate link</button> <button class="btn btn-outline" onclick="ADM.printForm('admission')">Print Blank Admission Form</button> <button class="btn btn-outline" onclick="ADM.printForm('entrance')">Print Common Entrance Form</button>
         <div id="al-list" style="margin-top:12px"></div>
