@@ -1,5 +1,14 @@
 create schema if not exists auth;
-create table if not exists auth.users(id uuid primary key default gen_random_uuid(), email text, raw_user_meta_data jsonb default '{}'::jsonb, raw_app_meta_data jsonb default '{}'::jsonb, created_at timestamptz default now(), email_confirmed_at timestamptz);
+-- V12.95 — mirror the real Supabase auth.users columns this project actually
+-- writes (demo-users.sql heals `updated_at`; without it every seed run died on
+-- "column \"updated_at\" of relation \"users\" does not exist").
+create table if not exists auth.users(
+  id uuid primary key default gen_random_uuid(), email text,
+  raw_user_meta_data jsonb default '{}'::jsonb, raw_app_meta_data jsonb default '{}'::jsonb,
+  created_at timestamptz default now(), updated_at timestamptz default now(),
+  email_confirmed_at timestamptz, last_sign_in_at timestamptz,
+  confirmation_token text, recovery_token text, email_change_token_new text, email_change text,
+  aud text default 'authenticated', role text default 'authenticated', is_sso_user boolean default false);
 create or replace function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
 create or replace function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;
 create or replace function auth.role() returns text language sql stable as $$ select 'anon'::text $$;
