@@ -28,7 +28,7 @@ WHAT IT DOES NOT CLAIM
 It cannot tell you a button does the wrong thing. It tells you nothing is
 visibly broken and nothing points at a page that is not there. That is the
 honest, provable half of "audit every page"; the behavioural half lives in the
-per-feature suites (tmp-midterm-policy, tmp-mark-integrity, tmp-cbt-remap, …).
+per-feature suites (tmp-midterm-policy, tmp-mark-integrity, …).
 """
 import re
 import subprocess
