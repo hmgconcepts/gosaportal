@@ -100,7 +100,9 @@ ok(/Class names in the database/i.test(emptyHtml) && /JSS 2/.test(emptyHtml), 'a
 ok(!/No output generated/.test(emptyHtml), 'not the bare "no output" message');
 
 console.log('\n4. The logo is the school’s own, never a hard-coded generic file');
-ok(/gosa-logo\.svg/.test(RE._logoUrl()), 'with no uploaded crest the report uses the GOSA mark', RE._logoUrl());
+const L = RE._logoUrl();
+ok(/gosa-logo\.png$/.test(L), 'with no uploaded crest the report uses the packaged GOSA crest', String(L).slice(0, 60));
+ok(/^data:image\/svg\+xml/.test(RE._logoFallback()), 'and an embedded mark remains as the last-resort fallback so a report can never print empty');
 
 console.log('\n' + (fail ? 'CLASS SHEET FAILED: ' : 'CLASS SHEET OK — ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
