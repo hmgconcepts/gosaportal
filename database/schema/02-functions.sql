@@ -639,24 +639,7 @@ exception when others then
 raise notice 'schema-doctor retro-markers skipped (%)', sqlerrm;
 end $doctor$;
 
-create or replace function public.handle_new_user()
-returns trigger language plpgsql security definer as $$
-begin
-insert into public.profiles (id, email, full_name, phone, role, admission_no, staff_no)
-values (
-new.id,
-new.email,
-coalesce(new.raw_user_meta_data->>'full_name',''),
-new.raw_user_meta_data->>'phone',
-coalesce(new.raw_user_meta_data->>'role','student'),
-nullif(new.raw_user_meta_data->>'admission_no',''),
-nullif(new.raw_user_meta_data->>'staff_no','')
-)
-on conflict (id) do update set
-admission_no = coalesce(excluded.admission_no, profiles.admission_no),
-staff_no = coalesce(excluded.staff_no, profiles.staff_no);
-return new;
-end; $$;
+/* V12.95 — handle_new_user: duplicate moved to its first definition site. */
 alter table public.profiles add column if not exists admission_no text;
 alter table public.profiles add column if not exists staff_no text;
 
@@ -1572,40 +1555,27 @@ create policy cbt_exams_public_select on public.cbt_exams for select using (true
 
 create or replace function public.sc_mirror_cbt_assignment()
 returns trigger language plpgsql security definer set search_path=public as $$
-declare v_aid uuid;
+declare v_link text; v_code text;
 begin
-if pg_trigger_depth() > 1 then return new; end if;
-if lower(coalesce(new.assessment_type,'')) <> 'assignment' then
-if lower(coalesce(old.assessment_type,'')) = 'assignment' then
-delete from public.assignments where cbt_exam_id = new.id;
-end if;
-return new;
-end if;
-insert into public.assignments (id, title, class, subject, due_date, posted_by, cbt_exam_id, is_cbt, source, description, created_at)
-values (
-coalesce((select id from public.assignments where cbt_exam_id = new.id limit 1), gen_random_uuid()),
-new.title,
-new.class,
-new.subject,
-coalesce(new.close_at::date, current_date + interval '7 days'),
-new.teacher_id,
-new.id,
-true,
-'cbt_assignment',
-'CBT Assignment auto-mirrored from cbt_exams code='||new.code||' — scores auto-fill from CBT results. Multiple per term accumulate cumulatively → push to Assignment column.',
-now()
-)
+if public.sc_is_prep_assessment(new.assessment_type) then return new; end if;
+v_code := coalesce(new.code,'');
+v_link := case when v_code <> '' then './cbt-exam.html?code=' || v_code else null end;
+insert into public.assignments (id, title, class, subject, due_date, posted_by, cbt_exam_id, is_cbt, source, description, drive_link, created_at)
+values (coalesce((select id from public.assignments where cbt_exam_id = new.id limit 1), gen_random_uuid()),
+new.title, new.class, new.subject, coalesce(new.close_at::date, current_date + interval '7 days'),
+new.teacher_id, new.id, true, 'cbt_assignment',
+'CBT Assignment auto-mirrored from cbt_exams code=' || coalesce(v_code,'') ||
+' — scores auto-fill from CBT results. Multiple per term accumulate cumulatively → push to Assignment column.',
+v_link, now())
 on conflict (id) do update set
-title = excluded.title,
-class = excluded.class,
-subject = excluded.subject,
-due_date = excluded.due_date,
-posted_by = excluded.posted_by,
-cbt_exam_id = excluded.cbt_exam_id,
-is_cbt = true,
-source = 'cbt_assignment';
+title = excluded.title, class = excluded.class, subject = excluded.subject,
+due_date = excluded.due_date, posted_by = excluded.posted_by,
+cbt_exam_id = excluded.cbt_exam_id, is_cbt = true,
+source = 'cbt_assignment',
+drive_link = coalesce(excluded.drive_link, public.assignments.drive_link);
 return new;
-end$$;
+end $$;
+
 create or replace function public.sc_cleanup_cbt_assignment()
 returns trigger language plpgsql security definer set search_path=public as $$
 begin
@@ -1657,7 +1627,9 @@ loop
 begin
 insert into public.assignment_scores (assignment_id, cbt_exam_id, student_id, student_id_ref, student_name, class, subject, term, session, score, max_score, recorded_by)
 values (v_aid, p_cbt_exam_id, r.sid, coalesce(r.admission_no, r.student_id_ref,''), coalesce(r.sname, r.student_name), coalesce(v_exam.class,''), coalesce(v_exam.subject,''), coalesce(v_exam.term,''), coalesce(v_exam.session,''), coalesce(r.score,0), coalesce(r.total, v_exam.max_score, 10), auth.uid())
-on conflict (cbt_exam_id, student_id) where cbt_exam_id is not null
+-- V12.95 — the unique key is (cbt_exam_id, student_id, subject); a multi-subject
+-- CBT has one row per subject (V12.94), so the subject belongs in the target.
+on conflict (cbt_exam_id, student_id, subject) where cbt_exam_id is not null
 do update set score = excluded.score, max_score = excluded.max_score, student_name = excluded.student_name, student_id_ref = excluded.student_id_ref, term = excluded.term, session = excluded.session;
 v_synced := v_synced + 1;
 exception when others then
@@ -1923,6 +1895,7 @@ if not is_allowed then return jsonb_build_object('ok',false,'error','Permission 
 select coalesce(jsonb_agg(jsonb_build_object('id',r.id,'exam_id',r.exam_id,'student_id',r.student_id,'student_name',r.student_name,'student_id_ref',r.student_id_ref,'student_class',r.student_class,'score',r.score,'total',r.total,'percent',r.percent,'correct_count',r.correct_count,'wrong_count',r.wrong_count,'skipped_count',r.skipped_count,'ungraded_count',r.ungraded_count,'grading_status',r.grading_status,'engine_version',r.engine_version,'cert_code',r.cert_code,'submitted_at',r.submitted_at,'created_at',r.created_at,'client_ref',r.client_ref) order by r.score desc, r.submitted_at), '[]'::jsonb), count(*) into rows, cnt from public.cbt_results r where r.exam_id=p_exam_id;
 return jsonb_build_object('ok',true,'count',cnt,'results',rows);
 end$$;
+
 revoke execute on function public.cbt_list_all_results(uuid) from public, anon;
 drop function if exists public.cbt_recover_pending(jsonb) cascade;
 create or replace function public.cbt_recover_pending(p_payloads jsonb)
@@ -1944,6 +1917,7 @@ insert into public.cbt_results_recovery_log (exam_id, student_id_ref, student_na
 end loop;
 return jsonb_build_object('ok',true,'saved',saved,'failed',failed,'errors',errors);
 end$$;
+
 revoke execute on function public.cbt_recover_pending(jsonb) from public, anon;
 create or replace view public.cbt_results_with_exam as
 select r.*, e.code as exam_code, e.title as exam_title, e.subject as exam_subject, e.class as exam_class, e.term as exam_term, e.session as exam_session
@@ -2014,15 +1988,7 @@ return jsonb_build_object('ok',true,'message','Added '||added||' questions','tot
 end$$;
 revoke execute on function public.cbt_append_questions_verified(uuid,jsonb) from public, anon;
 grant execute on function public.cbt_append_questions_verified(uuid,jsonb) to authenticated;
-create or replace function public.is_staff(uid uuid)
-returns boolean language sql security definer stable set search_path=public as $$
-select exists (
-select 1 from public.profiles
-where id = uid
-and coalesce(status,'') in ('approved','active')
-and coalesce(lower(trim(role)),'') not in ('student','parent','alumni','pending','')
-);
-$$;
+/* V12.95 — is_staff: this later duplicate was moved to its first definition site. */
 create or replace function public.is_authenticated(uid uuid)
 returns boolean language sql stable set search_path=public as $$ select auth.uid() is not null and auth.role()='authenticated' $$;
 grant execute on function public.is_authenticated(uuid) to anon, authenticated, public;
@@ -2099,6 +2065,7 @@ where r.exam_id=e.id and r.student_id_ref=ro.student_id_ref)),0)
 select count(*) into cnt from public.cbt_exams;
 return jsonb_build_object('ok',true,'total_exams',cnt,'exams',exams,'pending_queue_hint','Student pending queues are per-device localStorage cbt-pending-queue — ask students to open cbt-exam.html online or use Recover Missing per exam. Use cbt_recover_pending RPC to replay any pasted payloads for any CBT.','engine','v12.38');
 end$$;
+
 revoke execute on function public.cbt_audit_all_missing() from public, anon;
 drop function if exists public.cbt_recover_pending(jsonb) cascade;
 create or replace function public.cbt_recover_pending(p_payloads jsonb)
@@ -2338,14 +2305,9 @@ if jsonb_typeof(v)='string' then
 begin v:=(v #>> '{}')::jsonb; exception when others then return '[]'::jsonb; end;
 end if;
 if jsonb_typeof(v)='array' then return v; end if;
-if jsonb_typeof(v)='string' then
-begin
-v:=replace(v#>>'{}', '''', '"')::jsonb;
-if jsonb_typeof(v)='array' then return v; end if;
-exception when others then null; end;
-end if;
 return '[]'::jsonb;
 end$$;
+
 grant execute on function public.cbt_coerce_to_jsonb_array(jsonb) to anon, authenticated, public;
 alter table public.cbt_pending_submissions add column if not exists status text not null default 'pending';
 alter table public.cbt_pending_submissions add column if not exists error text default '';
@@ -2531,36 +2493,30 @@ drop policy if exists cbt_drafts_any_auth on public.cbt_exams_drafts;
 grant all on public.cbt_exams_drafts to authenticated, anon;
 create or replace function public.cbt_publish_draft(p_draft_id uuid)
 returns jsonb language plpgsql security definer set search_path=public as $$
-declare d record; e record; bank jsonb; old jsonb; new_ver int;
+declare d record; e record; bank jsonb; old jsonb; new_ver int; editor uuid:=auth.uid();
 begin
-select * into d from public.cbt_exams_drafts where id=p_draft_id;
+if editor is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
+select * into d from public.cbt_exams_drafts where id=p_draft_id for update;
 if not found then return jsonb_build_object('ok',false,'error','Draft not found'); end if;
+if not (public.is_admin(editor) or public.is_staff(editor) or d.editor_id=editor) then return jsonb_build_object('ok',false,'error','Not authorized to publish this draft'); end if;
 bank:=public.cbt_coerce_to_jsonb_array(d.draft);
 if jsonb_array_length(bank)=0 then return jsonb_build_object('ok',false,'error','Draft empty'); end if;
-select * into e from public.cbt_exams where id=d.exam_id;
+select * into e from public.cbt_exams where id=d.exam_id for update;
 if not found then return jsonb_build_object('ok',false,'error','Exam not found'); end if;
 old:=public.cbt_coerce_to_jsonb_array(coalesce(e.csv_data,'[]'::jsonb));
 new_ver:=coalesce(e.bank_version,1)+1;
-update public.cbt_exams set csv_data=bank, questions=bank, bank_version=new_ver, updated_at=now() where id=d.exam_id returning * into e;
+update public.cbt_exams set csv_data=bank, questions=bank, bank_version=new_ver, bank_hash=md5(bank::text), updated_at=now() where id=d.exam_id returning * into e;
 delete from public.cbt_exams_drafts where id=p_draft_id;
-begin insert into public.cbt_edit_log (exam_id, editor_id, old_count, new_count, old_hash, new_hash) values (d.exam_id, d.editor_id, jsonb_array_length(old), jsonb_array_length(bank), md5(old::text), md5(bank::text)); exception when others then null; end;
-perform pg_notify('cbt-bank-updated', e.code);
-return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'version',new_ver,'old_count',jsonb_array_length(old),'new_count',jsonb_array_length(bank));
+begin insert into public.cbt_edit_log(exam_id,editor_id,old_count,new_count,old_hash,new_hash) values(d.exam_id,editor,jsonb_array_length(old),jsonb_array_length(bank),md5(old::text),md5(bank::text)); exception when others then null; end;
+perform pg_notify('cbt-bank-updated',e.code);
+return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'version',new_ver,'hash',md5(bank::text),'old_count',jsonb_array_length(old),'new_count',jsonb_array_length(bank));
 end$$;
+
 grant execute on function public.cbt_publish_draft(uuid) to authenticated, anon;
 
 drop policy if exists cbt_drafts_any_auth on public.cbt_exams_drafts;
 create policy cbt_drafts_any_auth on public.cbt_exams_drafts for all using (auth.uid() is not null) with check (auth.uid() is not null);
-create or replace function public.cbt_coerce_to_jsonb_array(p_val jsonb)
-returns jsonb language plpgsql immutable as $$
-declare v jsonb:=coalesce(p_val,'[]'::jsonb);
-begin
-if jsonb_typeof(v)='string' then
-begin v:=(v #>> '{}')::jsonb; exception when others then return '[]'::jsonb; end;
-end if;
-if jsonb_typeof(v)='array' then return v; end if;
-return '[]'::jsonb;
-end$$;
+/* V12.95 — cbt_coerce_to_jsonb_array: duplicate moved to its first definition site. */
 create or replace function public.cbt_save_draft(p_exam_id uuid, p_draft jsonb)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare editor uuid:=coalesce(auth.uid(),'00000000-0000-0000-0000-000000000000'::uuid); draft_id uuid;
@@ -2625,45 +2581,41 @@ create index if not exists midterm_rc_lookup_idx on public.midterm_report_cards(
 create index if not exists midterm_rc_student_idx on public.midterm_report_cards(student_id_ref);
 create or replace function public.generate_midterm_reports(p_class text, p_term text, p_session text)
 returns jsonb language plpgsql security definer set search_path=public as $$
-declare
-col_ids uuid[]; r record; total_count int:=0;
+declare s record; n int:=0; cols int:=0; scored int:=0; unscored int:=0; rk jsonb;
 begin
-if not (public.is_admin(auth.uid()) or public.is_staff(auth.uid())) then
-return jsonb_build_object('ok',false,'error','Only staff can generate midterm reports');
-end if;
-if coalesce(trim(p_class),'')='' or coalesce(trim(p_term),'')='' or coalesce(trim(p_session),'')='' then
-return jsonb_build_object('ok',false,'error','class, term, session required');
-end if;
-select array_agg(id) into col_ids from public.assessment_columns
-where lower(trim(class))=lower(trim(p_class))
-and lower(trim(term))=lower(trim(p_term))
-and lower(trim(session))=lower(trim(p_session))
-and (lower(trim(name)) like 'midterm%' or lower(trim(cbt_assessment_type)) in ('test','midterm','mid_term','mid_term_test'));
-if col_ids is null or array_length(col_ids,1) is null then
-return jsonb_build_object('ok',false,'error','No Midterm column found for class/term/session. Create a Midterm Test CBT and push its scores to a column named Midterm first.');
-end if;
-for r in
-select
-rs.student_id_ref as sid_ref,
-max(rs.student_name) as sname,
-max(rs.student_id) as sid,
-jsonb_object_agg(rs.subject, rs.score order by rs.subject) as scores,
-sum(rs.score)::numeric as total,
-avg(rs.score)::numeric as avg_score
-from public.report_scores rs
-where rs.column_id = any(col_ids)
-group by rs.student_id_ref
-loop
-insert into public.midterm_report_cards(student_id, student_id_ref, student_name, class, term, session, scores, total, average, updated_at)
-values (r.sid, r.sid_ref, r.sname, p_class, p_term, p_session, coalesce(r.scores,'{}'::jsonb), coalesce(r.total,0), coalesce(r.avg_score,0), now())
-on conflict (student_id_ref, class, term, session) do update
-set scores=excluded.scores, total=excluded.total, average=excluded.average, student_name=excluded.student_name, student_id=excluded.student_id, updated_at=now();
-total_count:=total_count+1;
-end loop;
-with ranked as (select id, rank() over (order by average desc) as pos from public.midterm_report_cards where class=p_class and term=p_term and session=p_session)
-update public.midterm_report_cards m set position=r.pos from ranked r where m.id=r.id;
-return jsonb_build_object('ok',true,'generated',total_count,'class',p_class,'term',p_term,'session',p_session);
+  if auth.uid() is null or not (public.is_admin(auth.uid()) or public.is_staff(auth.uid())) then
+    return jsonb_build_object('ok',false,'error','Only staff can generate midterm reports');
+  end if;
+  if coalesce(trim(p_class),'')='' or coalesce(trim(p_term),'')='' or coalesce(trim(p_session),'')='' then
+    return jsonb_build_object('ok',false,'error','class, term, and session are required');
+  end if;
+  select coalesce((public.sc_expected_load(p_class,p_term,p_session,true)->>'assessment_count')::int,0) into cols;
+  for s in
+    select st.id, coalesce(nullif(trim(st.admission_no),''),st.id::text) sid_ref, st.full_name, st.class
+      from public.students st
+     where regexp_replace(lower(trim(coalesce(st.class,''))),'[^a-z0-9]','','g')
+           = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+       and coalesce(st.status,'active') in ('active','approved')
+  loop
+    perform public.sc_midterm_rebuild_one(s.id, s.sid_ref, s.full_name, s.class, p_term, p_session);
+    n := n + 1;
+  end loop;
+  rk := public.sc_midterm_rank(p_class, p_term, p_session);
+  select count(*) filter (where has_scores), count(*) filter (where not has_scores)
+    into scored, unscored
+    from public.midterm_report_cards
+   where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
+         = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+     and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
+     and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
+  return jsonb_build_object(
+    'ok',true,'generated',n,'with_scores',coalesce(scored,0),'without_scores',coalesce(unscored,0),
+    'eligible_columns',cols,'ranking',rk,
+    'expected_load',public.sc_expected_load(p_class,p_term,p_session,true),
+    'warning',case when cols=0 then 'No assessment structure exists for this class/term/session, so percentages cannot be measured against an expected load. Reports were created and left unranked.' else null end,
+    'class',p_class,'term',p_term,'session',p_session);
 end$$;
+
 grant execute on function public.generate_midterm_reports(text,text,text) to authenticated;
 create or replace function public.get_midterm_report(p_student_id_ref text, p_class text, p_term text, p_session text)
 returns jsonb language plpgsql security definer set search_path=public as $$
@@ -2705,26 +2657,7 @@ create policy midterm_rc_select on public.midterm_report_cards for select using 
 public.is_admin(auth.uid()) or public.is_staff(auth.uid())
 or (published=true and exists(select 1 from public.students s where s.id=midterm_report_cards.student_id and (s.user_id=auth.uid() or public.is_parent_of(auth.uid(),s.id))))
 );
-create or replace function public.cbt_publish_draft(p_draft_id uuid)
-returns jsonb language plpgsql security definer set search_path=public as $$
-declare d record; e record; bank jsonb; old jsonb; new_ver int; editor uuid:=auth.uid();
-begin
-if editor is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
-select * into d from public.cbt_exams_drafts where id=p_draft_id for update;
-if not found then return jsonb_build_object('ok',false,'error','Draft not found'); end if;
-if not (public.is_admin(editor) or public.is_staff(editor) or d.editor_id=editor) then return jsonb_build_object('ok',false,'error','Not authorized to publish this draft'); end if;
-bank:=public.cbt_coerce_to_jsonb_array(d.draft);
-if jsonb_array_length(bank)=0 then return jsonb_build_object('ok',false,'error','Draft empty'); end if;
-select * into e from public.cbt_exams where id=d.exam_id for update;
-if not found then return jsonb_build_object('ok',false,'error','Exam not found'); end if;
-old:=public.cbt_coerce_to_jsonb_array(coalesce(e.csv_data,'[]'::jsonb));
-new_ver:=coalesce(e.bank_version,1)+1;
-update public.cbt_exams set csv_data=bank, questions=bank, bank_version=new_ver, bank_hash=md5(bank::text), updated_at=now() where id=d.exam_id returning * into e;
-delete from public.cbt_exams_drafts where id=p_draft_id;
-begin insert into public.cbt_edit_log(exam_id,editor_id,old_count,new_count,old_hash,new_hash) values(d.exam_id,editor,jsonb_array_length(old),jsonb_array_length(bank),md5(old::text),md5(bank::text)); exception when others then null; end;
-perform pg_notify('cbt-bank-updated',e.code);
-return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'version',new_ver,'hash',md5(bank::text),'old_count',jsonb_array_length(old),'new_count',jsonb_array_length(bank));
-end$$;
+/* V12.95 — cbt_publish_draft: this later duplicate was moved to its first definition site. */
 revoke execute on function public.cbt_publish_draft(uuid) from public, anon;
 grant execute on function public.cbt_publish_draft(uuid) to authenticated;
 drop trigger if exists trg_midterm_report_flush on public.report_scores;
@@ -2741,12 +2674,12 @@ foreach v_line in array string_to_array(btrim(v_list), E'\n') loop
 if btrim(v_line)='' then continue; end if;
 v_parts := string_to_array(v_line, E'\t');
 continue when array_length(v_parts,1) < 4;
-continue when (v_parts[1]||'|'||v_parts[2]||'|'||v_parts[3]||'|'||v_parts[4]) = any(v_done);
-v_done := v_done || (v_parts[1]||'|'||v_parts[2]||'|'||v_parts[3]||'|'||v_parts[4]);
+/* V12.95 r70 — once per CLASS, not once per learner: 48 papers x 35 learners
+   meant 1,680 rebuilds inside one statement, which is what timed out. */
+continue when (v_parts[2]||'|'||v_parts[3]||'|'||v_parts[4]) = any(v_done);
+v_done := v_done || (v_parts[2]||'|'||v_parts[3]||'|'||v_parts[4]);
 begin
-perform public.sc_midterm_rebuild_one(
-(select st.id from public.students st where st.admission_no = v_parts[1] limit 1),
-v_parts[1], '', v_parts[2], v_parts[3], v_parts[4]);
+perform public.sc_midterm_rebuild_class(v_parts[2],v_parts[3],v_parts[4]);
 exception when others then null;
 end;
 end loop;
@@ -2780,7 +2713,7 @@ drop trigger if exists trg_midterm_report_sync on public.report_scores;
 
 create or replace function public.cbt_force_replace_bank_v3(p_exam_id uuid,p_bank jsonb,p_expected_version int default null)
 returns jsonb language plpgsql security definer set search_path=public as $$
-declare e record; bank jsonb; old_bank jsonb; old_hash text; new_hash text; ver int;
+declare e record; bank jsonb; old_bank jsonb; old_questions jsonb; old_hash text; old_qhash text; new_hash text; ver int;
 begin
 if auth.uid() is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
 bank:=public.cbt_coerce_to_jsonb_array(p_bank);
@@ -2792,17 +2725,24 @@ if p_expected_version is not null and p_expected_version<>ver then
 return jsonb_build_object('ok',false,'error','concurrent_edit','message','The question bank changed since the editor loaded it (version '||ver||'). Reload, re-apply your changes, then publish.','current_version',ver);
 end if;
 old_bank:=public.cbt_coerce_to_jsonb_array(coalesce(e.csv_data,'[]'::jsonb));
-old_hash:=md5(old_bank::text); new_hash:=md5(bank::text);
-if old_hash=new_hash then return jsonb_build_object('ok',true,'message','No changes (same canonical bank)','exam_id',p_exam_id,'version',ver,'hash',new_hash,'count',jsonb_array_length(bank)); end if;
+old_questions:=public.cbt_coerce_to_jsonb_array(coalesce(e.questions,'[]'::jsonb));
+if jsonb_array_length(old_bank)=0 and jsonb_array_length(old_questions)>0 then old_bank:=old_questions; end if;
+old_hash:=md5(old_bank::text);old_qhash:=md5(old_questions::text);new_hash:=md5(bank::text);
+if old_hash=new_hash and old_qhash=new_hash then
+return jsonb_build_object('ok',true,'message','No changes; both database banks already match','exam_id',p_exam_id,'version',ver,'hash',new_hash,'count',jsonb_array_length(bank),'aliases_repaired',false);
+end if;
 update public.cbt_exams set csv_data=bank,questions=bank,bank_version=ver+1,bank_hash=new_hash,updated_at=now() where id=p_exam_id returning * into e;
-begin insert into public.cbt_edit_log(exam_id,editor_id,old_count,new_count,old_hash,new_hash) values(p_exam_id,coalesce(auth.uid(),'00000000-0000-0000-0000-000000000000'::uuid),jsonb_array_length(old_bank),jsonb_array_length(bank),old_hash,new_hash); exception when others then null; end;
+begin insert into public.cbt_edit_log(exam_id,editor_id,old_count,new_count,old_hash,new_hash)
+values(p_exam_id,coalesce(auth.uid(),'00000000-0000-0000-0000-000000000000'::uuid),jsonb_array_length(old_bank),jsonb_array_length(bank),old_hash,new_hash);
+exception when others then null; end;
 perform pg_notify('cbt-bank-updated',e.code);
-return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'version',e.bank_version,'hash',new_hash,'count',jsonb_array_length(bank));
+return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'version',e.bank_version,'hash',new_hash,'count',jsonb_array_length(bank),'aliases_repaired',old_qhash<>old_hash);
 end$$;
+
 revoke execute on function public.cbt_force_replace_bank_v3(uuid,jsonb,int) from public;
 create or replace function public.cbt_force_append_bank_v2(p_exam_id uuid,p_new_questions jsonb)
 returns jsonb language plpgsql security definer set search_path=public as $$
-declare e record; old_bank jsonb; add_bank jsonb; new_bank jsonb; ver int; h text;
+declare e record; old_bank jsonb; old_questions jsonb; add_bank jsonb; new_bank jsonb; ver int; h text;
 begin
 if auth.uid() is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
 add_bank:=public.cbt_coerce_to_jsonb_array(p_new_questions);
@@ -2810,12 +2750,17 @@ if jsonb_array_length(add_bank)=0 then return jsonb_build_object('ok',false,'err
 select * into e from public.cbt_exams where id=p_exam_id for update;
 if not found then return jsonb_build_object('ok',false,'error','Exam not found'); end if;
 old_bank:=public.cbt_coerce_to_jsonb_array(coalesce(e.csv_data,'[]'::jsonb));
-new_bank:=old_bank||add_bank; ver:=coalesce(e.bank_version,1)+1; h:=md5(new_bank::text);
+old_questions:=public.cbt_coerce_to_jsonb_array(coalesce(e.questions,'[]'::jsonb));
+if jsonb_array_length(old_bank)=0 and jsonb_array_length(old_questions)>0 then old_bank:=old_questions; end if;
+new_bank:=old_bank||add_bank;ver:=coalesce(e.bank_version,1)+1;h:=md5(new_bank::text);
 update public.cbt_exams set csv_data=new_bank,questions=new_bank,bank_version=ver,bank_hash=h,updated_at=now() where id=p_exam_id returning * into e;
-begin insert into public.cbt_edit_log(exam_id,editor_id,old_count,new_count,old_hash,new_hash) values(p_exam_id,coalesce(auth.uid(),'00000000-0000-0000-0000-000000000000'::uuid),jsonb_array_length(old_bank),jsonb_array_length(new_bank),md5(old_bank::text),h); exception when others then null; end;
+begin insert into public.cbt_edit_log(exam_id,editor_id,old_count,new_count,old_hash,new_hash)
+values(p_exam_id,coalesce(auth.uid(),'00000000-0000-0000-0000-000000000000'::uuid),jsonb_array_length(old_bank),jsonb_array_length(new_bank),md5(old_bank::text),h);
+exception when others then null; end;
 perform pg_notify('cbt-bank-updated',e.code);
 return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'version',ver,'hash',h,'added',jsonb_array_length(add_bank),'total',jsonb_array_length(new_bank));
 end$$;
+
 revoke execute on function public.cbt_force_append_bank_v2(uuid,jsonb) from public,anon;
 revoke execute on function public.cbt_verify_exam_bank(uuid,text) from public,anon;
 
@@ -2867,20 +2812,80 @@ create trigger trg_cbt_proctor_required_before_result before insert on public.cb
 
 
 alter table public.midterm_report_cards add column if not exists has_scores boolean not null default true;
-create or replace function public.sc_midterm_rebuild_one(p_sid uuid,p_sid_ref text,p_name text,p_class text,p_term text,p_session text)
-returns void language plpgsql security definer set search_path=public as $$
-declare v_scores jsonb; v_total numeric; v_avg numeric; v_cols uuid[];
+create or replace function public.sc_midterm_rebuild_one(
+p_sid uuid, p_sid_ref text, p_name text, p_class text, p_term text, p_session text
+) returns void language plpgsql security definer set search_path=public as $$
+declare
+v_scores jsonb; v_details jsonb; v_total numeric; v_max numeric;
+v_pct numeric; v_exp_txt numeric; v_sub_exp int; v_sub_sat int;
+v_as_exp int; v_as_sat int; v_complete boolean; v_rankable boolean;
 begin
-select array_agg(id) into v_cols from public.assessment_columns ac
-where regexp_replace(lower(trim(coalesce(ac.class,''))),'[^a-z0-9]','','g')=regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
+with per_col as (
+select coalesce(nullif(trim(rs.subject),''),'Unspecified subject') as subject,
+coalesce(nullif(trim(ac.name),''),'Midterm')                as assessment,
+ac.id                                                        as column_id,
+sum(coalesce(rs.score,0))::numeric                           as raw_score,
+coalesce(nullif(ac.max_mark,0),100)::numeric                 as max_mark
+from public.report_scores rs
+join public.assessment_columns ac on ac.id = rs.column_id
+where ((nullif(trim(coalesce(p_sid_ref,'')),'') is not null and rs.student_id_ref = p_sid_ref)
+or (p_sid is not null and rs.student_id = p_sid))
+and regexp_replace(lower(trim(coalesce(ac.class,''))),'[^a-z0-9]','','g')
+= regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
 and lower(trim(coalesce(ac.term,'')))=lower(trim(coalesce(p_term,'')))
 and lower(trim(coalesce(ac.session,'')))=lower(trim(coalesce(p_session,'')))
-and (lower(trim(coalesce(ac.name,''))) like 'midterm%' or lower(trim(coalesce(ac.cbt_assessment_type,''))) in('test','midterm','mid_term','mid_term_test'));
-select coalesce(jsonb_object_agg(rs.subject,rs.score order by rs.subject),'{}'::jsonb),coalesce(sum(rs.score),0),coalesce(avg(rs.score),0)
-into v_scores,v_total,v_avg from public.report_scores rs where rs.student_id_ref=p_sid_ref and v_cols is not null and rs.column_id=any(v_cols);
-insert into public.midterm_report_cards(student_id,student_id_ref,student_name,class,term,session,scores,total,average,has_scores,published,updated_at)
-values(p_sid,p_sid_ref,coalesce(p_name,''),coalesce(p_class,''),coalesce(p_term,''),coalesce(p_session,''),coalesce(v_scores,'{}'::jsonb),coalesce(v_total,0),coalesce(v_avg,0),coalesce(v_scores,'{}'::jsonb)<>'{}'::jsonb,false,now())
-on conflict(student_id_ref,class,term,session) do update set student_id=excluded.student_id,student_name=excluded.student_name,scores=excluded.scores,total=excluded.total,average=excluded.average,has_scores=excluded.has_scores,updated_at=now();
+and public.sc_is_midterm_column(ac.name, ac.cbt_assessment_type)
+group by 1,2,3, ac.max_mark
+), capped as (
+select subject, assessment,
+least(raw_score, max_mark) as score,
+max_mark,
+(raw_score > max_mark + 0.001) as overflow
+from per_col
+), detail as (
+select subject, assessment,
+sum(score) as score, sum(max_mark) as max_mark, bool_or(overflow) as overflow
+from capped group by 1,2
+)
+select coalesce(jsonb_object_agg(subject||' — '||assessment, score order by subject, assessment),'{}'::jsonb),
+coalesce(jsonb_agg(jsonb_build_object('subject',subject,'assessment',assessment,
+'score',score,'max_mark',max_mark,'overflow',coalesce(overflow,false))
+order by subject, assessment),'[]'::jsonb),
+coalesce(sum(score),0), coalesce(sum(max_mark),0),
+count(distinct subject), count(*)
+into v_scores, v_details, v_total, v_max, v_sub_sat, v_as_sat
+from detail;
+select coalesce((public.sc_expected_load(p_class,p_term,p_session,true)->>'max_total')::numeric,0),
+coalesce((public.sc_expected_load(p_class,p_term,p_session,true)->>'subject_count')::int,0),
+coalesce((public.sc_expected_load(p_class,p_term,p_session,true)->>'assessment_count')::int,0)
+into v_exp_txt, v_sub_exp, v_as_exp;
+if v_exp_txt <= 0 then v_exp_txt := v_max; v_sub_exp := v_sub_sat; v_as_exp := v_as_sat; end if;
+v_pct := case when v_exp_txt > 0 then round((v_total / v_exp_txt) * 100.0, 2) else 0 end;
+v_complete := (v_exp_txt > 0 and v_total > 0 and v_sub_exp > 0 and v_sub_sat >= v_sub_exp);
+v_rankable := (v_exp_txt > 0 and v_as_exp > 0
+and (v_as_sat::numeric / v_as_exp::numeric) >= public.sc_report_min_participation());
+insert into public.midterm_report_cards(
+student_id, student_id_ref, student_name, class, term, session,
+scores, score_details, total, max_total, average, expected_total,
+subjects_expected, subjects_sat, assessments_expected, assessments_sat,
+percentage, complete, rankable, grade, has_scores, published, updated_at)
+values(p_sid, p_sid_ref, coalesce(p_name,''), coalesce(p_class,''), coalesce(p_term,''), coalesce(p_session,''),
+coalesce(v_scores,'{}'::jsonb), coalesce(v_details,'[]'::jsonb),
+coalesce(v_total,0), coalesce(v_max,0), v_pct, coalesce(v_exp_txt,0),
+coalesce(v_sub_exp,0), coalesce(v_sub_sat,0), coalesce(v_as_exp,0), coalesce(v_as_sat,0),
+v_pct, v_complete, v_rankable,
+case when coalesce(v_as_sat,0) = 0 then '' else public.sc_report_grade(v_pct) end,
+coalesce(v_scores,'{}'::jsonb) <> '{}'::jsonb, false, now())
+on conflict(student_id_ref, class, term, session) do update set
+student_id = coalesce(excluded.student_id, midterm_report_cards.student_id),
+student_name = excluded.student_name,
+scores = excluded.scores, score_details = excluded.score_details,
+total = excluded.total, max_total = excluded.max_total, average = excluded.average,
+expected_total = excluded.expected_total,
+subjects_expected = excluded.subjects_expected, subjects_sat = excluded.subjects_sat,
+assessments_expected = excluded.assessments_expected, assessments_sat = excluded.assessments_sat,
+percentage = excluded.percentage, complete = excluded.complete, rankable = excluded.rankable,
+grade = excluded.grade, has_scores = excluded.has_scores, updated_at = now();
 end$$;
 revoke execute on function public.sc_midterm_rebuild_one(uuid,text,text,text,text,text) from public,anon;
 drop trigger if exists trg_midterm_report_sync on public.report_scores;
@@ -2934,6 +2939,7 @@ or regexp_replace(lower(trim(coalesce(p_name,''))),'[^a-z0-9]','','g') like 'mid
 or regexp_replace(lower(trim(coalesce(p_name,''))),'[^a-z0-9]','','g') like 'ca1%'
 or regexp_replace(lower(trim(coalesce(p_name,''))),'[^a-z0-9]','','g') like 'ca2%';
 $$;
+
 revoke all on function public.sc_is_midterm_column(text,text) from public, anon, authenticated;
 update public.cbt_exams
 set assessment_type='midterm',updated_at=now()
@@ -3252,55 +3258,10 @@ end$$;
 revoke execute on function public.sc_cbt_bulk_push_batch_v1(uuid[],text,boolean,numeric,boolean,text,text,boolean) from public,anon;
 grant execute on function public.sc_cbt_bulk_push_batch_v1(uuid[],text,boolean,numeric,boolean,text,text,boolean) to authenticated;
 insert into public.sc_install_state(key,details) values ('v12.57-report-details-and-atomic-cbt-bulk-push.sql',jsonb_build_object('self',true)) on conflict(key) do nothing;
-create or replace function public.cbt_force_replace_bank_v3(p_exam_id uuid,p_bank jsonb,p_expected_version int default null)
-returns jsonb language plpgsql security definer set search_path=public as $$
-declare e record; bank jsonb; old_bank jsonb; old_questions jsonb; old_hash text; old_qhash text; new_hash text; ver int;
-begin
-if auth.uid() is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
-bank:=public.cbt_coerce_to_jsonb_array(p_bank);
-if jsonb_array_length(bank)=0 then return jsonb_build_object('ok',false,'error','Bank empty','message','Cannot publish an empty question bank.'); end if;
-select * into e from public.cbt_exams where id=p_exam_id for update;
-if not found then return jsonb_build_object('ok',false,'error','Exam not found'); end if;
-ver:=coalesce(e.bank_version,1);
-if p_expected_version is not null and p_expected_version<>ver then
-return jsonb_build_object('ok',false,'error','concurrent_edit','message','The question bank changed since the editor loaded it (version '||ver||'). Reload, re-apply your changes, then publish.','current_version',ver);
-end if;
-old_bank:=public.cbt_coerce_to_jsonb_array(coalesce(e.csv_data,'[]'::jsonb));
-old_questions:=public.cbt_coerce_to_jsonb_array(coalesce(e.questions,'[]'::jsonb));
-if jsonb_array_length(old_bank)=0 and jsonb_array_length(old_questions)>0 then old_bank:=old_questions; end if;
-old_hash:=md5(old_bank::text);old_qhash:=md5(old_questions::text);new_hash:=md5(bank::text);
-if old_hash=new_hash and old_qhash=new_hash then
-return jsonb_build_object('ok',true,'message','No changes; both database banks already match','exam_id',p_exam_id,'version',ver,'hash',new_hash,'count',jsonb_array_length(bank),'aliases_repaired',false);
-end if;
-update public.cbt_exams set csv_data=bank,questions=bank,bank_version=ver+1,bank_hash=new_hash,updated_at=now() where id=p_exam_id returning * into e;
-begin insert into public.cbt_edit_log(exam_id,editor_id,old_count,new_count,old_hash,new_hash)
-values(p_exam_id,coalesce(auth.uid(),'00000000-0000-0000-0000-000000000000'::uuid),jsonb_array_length(old_bank),jsonb_array_length(bank),old_hash,new_hash);
-exception when others then null; end;
-perform pg_notify('cbt-bank-updated',e.code);
-return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'version',e.bank_version,'hash',new_hash,'count',jsonb_array_length(bank),'aliases_repaired',old_qhash<>old_hash);
-end$$;
+/* V12.95 — cbt_force_replace_bank_v3: this later duplicate was moved to its first definition site. */
 revoke execute on function public.cbt_force_replace_bank_v3(uuid,jsonb,int) from public;
 grant execute on function public.cbt_force_replace_bank_v3(uuid,jsonb,int) to authenticated;
-create or replace function public.cbt_force_append_bank_v2(p_exam_id uuid,p_new_questions jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
-declare e record; old_bank jsonb; old_questions jsonb; add_bank jsonb; new_bank jsonb; ver int; h text;
-begin
-if auth.uid() is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
-add_bank:=public.cbt_coerce_to_jsonb_array(p_new_questions);
-if jsonb_array_length(add_bank)=0 then return jsonb_build_object('ok',false,'error','No new questions'); end if;
-select * into e from public.cbt_exams where id=p_exam_id for update;
-if not found then return jsonb_build_object('ok',false,'error','Exam not found'); end if;
-old_bank:=public.cbt_coerce_to_jsonb_array(coalesce(e.csv_data,'[]'::jsonb));
-old_questions:=public.cbt_coerce_to_jsonb_array(coalesce(e.questions,'[]'::jsonb));
-if jsonb_array_length(old_bank)=0 and jsonb_array_length(old_questions)>0 then old_bank:=old_questions; end if;
-new_bank:=old_bank||add_bank;ver:=coalesce(e.bank_version,1)+1;h:=md5(new_bank::text);
-update public.cbt_exams set csv_data=new_bank,questions=new_bank,bank_version=ver,bank_hash=h,updated_at=now() where id=p_exam_id returning * into e;
-begin insert into public.cbt_edit_log(exam_id,editor_id,old_count,new_count,old_hash,new_hash)
-values(p_exam_id,coalesce(auth.uid(),'00000000-0000-0000-0000-000000000000'::uuid),jsonb_array_length(old_bank),jsonb_array_length(new_bank),md5(old_bank::text),h);
-exception when others then null; end;
-perform pg_notify('cbt-bank-updated',e.code);
-return jsonb_build_object('ok',true,'exam_id',e.id,'code',e.code,'version',ver,'hash',h,'added',jsonb_array_length(add_bank),'total',jsonb_array_length(new_bank));
-end$$;
+/* V12.95 — cbt_force_append_bank_v2: duplicate moved to its first definition site. */
 revoke execute on function public.cbt_force_append_bank_v2(uuid,jsonb) from public,anon;
 grant execute on function public.cbt_force_append_bank_v2(uuid,jsonb) to authenticated;
 create or replace function public.cbt_verify_exam_bank(p_exam_id uuid,p_expected_hash text default null)
@@ -3709,101 +3670,69 @@ drop trigger if exists trg_report_score_max on public.report_scores;
 create trigger trg_report_score_max before insert or update of score, column_id on public.report_scores
   for each row execute function public.sc_trg_report_score_max();
 create or replace function public.sc_fee_ledger_for(p_student uuid,
-p_term text default null,
-p_session text default null)
+                                                    p_term text default null,
+                                                    p_session text default null)
 returns jsonb language plpgsql stable security definer set search_path=public as $$
-declare
-st record; cur record; b jsonb;
-t_term text; t_session text;
-bill numeric := 0; aid numeric := 0; paid numeric := 0;
-arrears numeric := 0; arr_rows jsonb := '[]'::jsonb;
-opening numeric := 0; t record; tbill numeric; tpaid numeric; tbill_row jsonb;
-owing numeric; total_due numeric; status_txt text; grand numeric;
-n_receipts int := 0; last_pay date; paid_pct numeric;
+declare a jsonb; chk jsonb;
 begin
-select * into st from public.students where id = p_student;
-if st is null then return jsonb_build_object('ok',false,'error','Student not found.'); end if;
-select term, session into cur from public.academic_periods where is_current = true limit 1;
-t_term    := coalesce(nullif(btrim(p_term),''),    cur.term);
-t_session := coalesce(nullif(btrim(p_session),''), cur.session);
-b := public.sc_fee_bill_for(p_student, t_term, t_session);
-bill := coalesce(nullif(b->>'bill','')::numeric, 0);
-aid  := coalesce(nullif(b->>'aid','')::numeric, 0);
-select coalesce(sum(amount_paid),0), count(*), max(coalesce(payment_date, created_at::date))
-into paid, n_receipts, last_pay
-from public.fee_payments
-where student_id = p_student
-and (coalesce(t_term,'')    = '' or coalesce(term,'')    = t_term)
-and (coalesce(t_session,'') = '' or coalesce(session,'') = t_session);
-for t in
-select coalesce(term,'') as term, coalesce(session,'') as session
-from public.fee_payments
-where student_id = p_student
-and not (coalesce(term,'') = coalesce(t_term,'') and coalesce(session,'') = coalesce(t_session,''))
-group by 1,2
-loop
-select coalesce(sum(amount_paid),0) into tpaid from public.fee_payments
-where student_id = p_student
-and coalesce(term,'') = t.term and coalesce(session,'') = t.session;
-tbill_row := public.sc_fee_bill_for(p_student, t.term, t.session);
-tbill := coalesce(nullif(tbill_row->>'bill','')::numeric, 0);
-/* Only if no structure exists for that term may the student's own receipt
-       snapshot stand in — and never once per receipt (the old multiplication). */
-    if tbill <= 0 then
-      select coalesce(max(nullif(fee_total,0)),0) into tbill from public.fee_payments
-       where student_id = p_student
-         and coalesce(term,'') = t.term and coalesce(session,'') = t.session;
-    end if;
-    if tbill > tpaid then
-      arrears := arrears + (tbill - tpaid);
-      arr_rows := arr_rows || jsonb_build_array(jsonb_build_object(
-        'term',t.term,'session',t.session,'bill',tbill,'paid',tpaid,'owing',tbill - tpaid));
-    end if;
-  end loop;
-  begin
-    opening := coalesce(st.opening_arrears,0);
-    if opening > 0 then
-      arrears := arrears + opening;
-      arr_rows := arr_rows || jsonb_build_array(jsonb_build_object(
-        'term','Before School Connect',
-        'session',coalesce(nullif(st.opening_arrears_note,''),'Opening balance'),
-        'bill',opening,'paid',0,'owing',opening,'opening',true));
-    end if;
-  exception when undefined_column then opening := 0;
-  end;
-  owing     := greatest(bill - paid, 0);
-  total_due := owing + arrears;
-  grand     := greatest(bill,0) + arrears;
-  paid_pct  := case when grand > 0 then round((grand - total_due) / grand * 100, 1) else 100 end;
-  status_txt := case
-                  when total_due <= 0.005 then 'paid'
-                  when paid <= 0.005      then 'debtor'
-                  else 'partial'
-                end;
-  if bill <= 0 and paid <= 0 and arrears <= 0 then status_txt := 'no-bill'; end if;
-  return jsonb_build_object(
-    'ok', true,
-    'student_id', st.id, 'student_name', st.full_name, 'admission_no', st.admission_no,
-    'class', st.class, 'arm', st.arm, 'department', st.department,
-    'term', coalesce(t_term,''), 'session', coalesce(t_session,''),
-    'bill', bill, 'aid', aid, 'paid', paid,
-    'balance', owing, 'arrears', arrears, 'arrears_rows', arr_rows,
-    'opening_arrears', opening,
-    'total_due', total_due, 'grand_total', grand, 'paid_percent', paid_pct,
-    'status', status_txt,
-    'fully_paid', total_due <= 0.005, 'debtor', total_due > 0.005,
-    'breakdown', coalesce(b->'breakdown','[]'::jsonb),
-    'aid_rows', coalesce(b->'aid_rows','[]'::jsonb),
-    'currency', coalesce(b->>'currency','₦'),
-    'due_date', b->>'due_date',
-    'override', coalesce((b->>'override')::boolean,false),
-    'matched', coalesce((b->>'matched')::boolean,false),
-    'receipts', n_receipts, 'last_payment', last_pay,
-    'portal_locked', coalesce(st.portal_locked,false),
-    'report_locked', coalesce(st.report_locked,false),
-    'payments', n_receipts
-  );
+a := public.sc_fee_account_for(p_student, p_term, p_session);
+if coalesce((a->>'ok')::boolean,false) = false then return a; end if;
+chk := '[]'::jsonb;
+if coalesce((a->>'has_opening')::boolean,false) then
+chk := chk || jsonb_build_array(jsonb_build_object('check','opening_balance',
+'detail','An opening balance of '||to_char((a->>'opening_balance')::numeric,'FM999,999,990.00')
+||' is included once, from '||coalesce(a->>'opening_source','record')||'.'));
+end if;
+if coalesce((a->>'bill_known')::boolean,true) = false then
+chk := chk || jsonb_build_array(jsonb_build_object('check','no_bill',
+'detail','No bill could be matched for this term, so nothing was charged in its name.'));
+end if;
+if coalesce((a->>'credit')::numeric,0) > 0.005 then
+chk := chk || jsonb_build_array(jsonb_build_object('check','credit',
+'detail','This account has paid '||to_char((a->>'credit')::numeric,'FM999,999,990.00')
+||' more than it owes. The balance shows zero; the credit is not lost.'));
+end if;
+return jsonb_build_object(
+'ok', true,
+'student_id', a->>'student_id', 'student', a->>'student',
+'admission_no', a->>'admission_no', 'class', a->>'class', 'arm', '',
+'term', a->>'term', 'session', a->>'session',
+'term_resolved_by', a->>'term_resolved_by',
+'currency', a->>'currency',
+'bill', a->'charges',            -- "Total fees this term"
+'gross_bill', (a->>'charges')::numeric + coalesce((a->>'aid')::numeric,0),
+'aid', a->'aid',
+'paid', a->'paid',               -- every receipt on the account
+'paid_this_term', a->'paid_this_term',
+'balance', greatest((a->>'charges')::numeric - (a->>'paid_this_term')::numeric, 0), -- this term alone
+'arrears', a->'arrears',         -- earlier TERMS only
+'has_arrears', a->'has_arrears',
+'opening_arrears', a->'opening_balance',
+'has_opening', a->'has_opening',
+'opening_source', a->>'opening_source',
+'total_due', a->'closing',       -- OUTSTANDING NOW — the account's closing balance
+'closing', a->'closing',
+'credit', a->'credit',
+'total_billed', a->'total_billed',
+'bill_known', a->'bill_known',
+'invoiced', (coalesce(a->>'opening_source','') = 'invoice'),
+'invoice_id', null,
+'match_note', coalesce(a->>'opening_working',''),
+'bill_breakdown', jsonb_build_array(
+jsonb_build_object('item','Fees for '||coalesce(a->>'term','the term'),'amount',(a->>'charges')::numeric)),
+'arrears_rows', a->'arrears_rows',
+'receipts', a->'receipts',
+'last_payment', a->'last_payment',
+'paid_pct', case when coalesce((a->>'total_billed')::numeric,0) > 0
+then greatest(0, least(100, round(coalesce((a->>'paid')::numeric,0) * 100.0
+/ (a->>'total_billed')::numeric, 2))) else 100 end,
+'owed_pct', 0,
+'status', a->>'status',
+'checks', chk,
+'account', a,
+'explain', a->'explain');
 end $$;
+
 create or replace function public.sc_fee_repair_all(p_dry_run boolean default false,
                                                     p_class text default null,
                                                     p_student uuid default null)
@@ -4072,42 +4001,7 @@ begin
 end$$;
 revoke execute on function public.sc_midterm_rank(text,text,text) from public,anon;
 grant execute on function public.sc_midterm_rank(text,text,text) to authenticated;
-create or replace function public.generate_midterm_reports(p_class text, p_term text, p_session text)
-returns jsonb language plpgsql security definer set search_path=public as $$
-declare s record; n int:=0; cols int:=0; scored int:=0; unscored int:=0; rk jsonb;
-begin
-  if auth.uid() is null or not (public.is_admin(auth.uid()) or public.is_staff(auth.uid())) then
-    return jsonb_build_object('ok',false,'error','Only staff can generate midterm reports');
-  end if;
-  if coalesce(trim(p_class),'')='' or coalesce(trim(p_term),'')='' or coalesce(trim(p_session),'')='' then
-    return jsonb_build_object('ok',false,'error','class, term, and session are required');
-  end if;
-  select coalesce((public.sc_expected_load(p_class,p_term,p_session,true)->>'assessment_count')::int,0) into cols;
-  for s in
-    select st.id, coalesce(nullif(trim(st.admission_no),''),st.id::text) sid_ref, st.full_name, st.class
-      from public.students st
-     where regexp_replace(lower(trim(coalesce(st.class,''))),'[^a-z0-9]','','g')
-           = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-       and coalesce(st.status,'active') in ('active','approved')
-  loop
-    perform public.sc_midterm_rebuild_one(s.id, s.sid_ref, s.full_name, s.class, p_term, p_session);
-    n := n + 1;
-  end loop;
-  rk := public.sc_midterm_rank(p_class, p_term, p_session);
-  select count(*) filter (where has_scores), count(*) filter (where not has_scores)
-    into scored, unscored
-    from public.midterm_report_cards
-   where regexp_replace(lower(trim(coalesce(class,''))),'[^a-z0-9]','','g')
-         = regexp_replace(lower(trim(coalesce(p_class,''))),'[^a-z0-9]','','g')
-     and lower(trim(coalesce(term,'')))=lower(trim(coalesce(p_term,'')))
-     and lower(trim(coalesce(session,'')))=lower(trim(coalesce(p_session,'')));
-  return jsonb_build_object(
-    'ok',true,'generated',n,'with_scores',coalesce(scored,0),'without_scores',coalesce(unscored,0),
-    'eligible_columns',cols,'ranking',rk,
-    'expected_load',public.sc_expected_load(p_class,p_term,p_session,true),
-    'warning',case when cols=0 then 'No assessment structure exists for this class/term/session, so percentages cannot be measured against an expected load. Reports were created and left unranked.' else null end,
-    'class',p_class,'term',p_term,'session',p_session);
-end$$;
+/* V12.95 — generate_midterm_reports: duplicate moved to its first definition site. */
 create or replace function public.sc_terminal_rebuild_one(
   p_sid uuid, p_sid_ref text, p_name text, p_class text, p_term text, p_session text
 ) returns void language plpgsql security definer set search_path=public as $$
@@ -4867,8 +4761,12 @@ select rs.id, rs.column_id, rs.student_id_ref, rs.student_name, rs.class, rs.sub
 rs.term, rs.session, rs.score, rs.source, ac.name cur_col
 from public.report_scores rs
 join public.assessment_columns ac on ac.id = rs.column_id
-where (
-(nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid in
+/* V12.95 r70 — the push stamps 'cbt:<EXAM>', this loop only looked for
+   'cbt:<RESULT>': nothing ever moved and the next push duplicated the mark. */
+where rs.source like 'cbt:%'
+and (
+rs.source = 'cbt:'||p_exam_id::text
+or (nullif(regexp_replace(rs.source,'^cbt:',''),'')::uuid in
 (select cr.id from public.cbt_results cr where cr.exam_id = p_exam_id))
 or (rs.source = 'cbt:'||coalesce(p_result_id::text,'\x00'))
 )

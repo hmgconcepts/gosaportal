@@ -1086,6 +1086,10 @@ alter table public.staff add column if not exists user_id uuid references public
 alter table public.subjects add column if not exists teacher text;
 alter table public.subjects add column if not exists teacher_id uuid references public.profiles(id) on delete set null;
 alter table public.attendance add column if not exists student_name text;
+-- V12.95 r70 — a day is marked twice (am/pm) and a register belongs to a term.
+alter table public.attendance add column if not exists term text default '';
+alter table public.attendance add column if not exists session text default '';
+alter table public.attendance add column if not exists slot text default 'am';
 alter table public.results add column if not exists student_name text;
 alter table public.results add column if not exists assessment_source text default 'manual';
 alter table public.results add column if not exists assessment_ref text;
@@ -1287,7 +1291,14 @@ delete from public.staff a using public.staff b
 where a.ctid < b.ctid and coalesce(a.staff_no,'') <> '' and a.staff_no=b.staff_no;
 alter table public.attendance drop constraint if exists attendance_student_date_unique;
 drop index if exists attendance_student_date_unique;
-alter table public.attendance add constraint attendance_student_date_unique unique (student_id, date);
+/* V12.95 r70 — the afternoon mark must be storable: plain (student_id,date,slot)
+   key so the register's ON CONFLICT clause resolves; existing rows become 'am'. */
+update public.attendance set slot = 'am' where slot is null or btrim(slot) = '';
+alter table public.attendance alter column slot set default 'am';
+alter table public.attendance alter column slot set not null;
+drop index if exists public.attendance_student_date_slot_unique;
+create unique index if not exists attendance_student_date_slot_unique
+  on public.attendance (student_id, date, slot);
 drop index if exists public.report_scores_unique_composite;
 drop index if exists public.report_scores_column_student_subject_uq;
 drop index if exists public.report_scores_column_student_subject_uq_v7;
@@ -1326,6 +1337,7 @@ create index if not exists school_settings_school_idx on public.school_settings(
 create index if not exists students_user_id_idx_v7 on public.students(user_id);
 create index if not exists staff_user_id_idx_v7 on public.staff(user_id);
 create index if not exists report_scores_lookup_idx_v7 on public.report_scores(class, subject, term, session);
+create index if not exists report_scores_source_idx on public.report_scores(source);
 create index if not exists report_scores_push_join_idx_v12_70
 on public.report_scores (column_id, term, session, student_id_ref, class, subject);
 create index if not exists cbt_results_student_idx_v7 on public.cbt_results(student_id_ref);
@@ -1346,14 +1358,15 @@ and status in ('approved','active')
 $$;
 DROP FUNCTION IF EXISTS public.is_staff() CASCADE;
 create or replace function public.is_staff(uid uuid)
-returns boolean language sql security definer stable as $$
+returns boolean language sql security definer stable set search_path=public as $$
 select exists (
 select 1 from public.profiles
 where id = uid
-and role in ('super_admin','admin','principal','proprietor','head_teacher','staff','teacher','bursar')
-and status in ('approved','active')
+and coalesce(status,'') in ('approved','active')
+and coalesce(lower(trim(role)),'') not in ('student','parent','alumni','pending','')
 );
 $$;
+
 alter table public.school_holidays enable row level security;
 drop policy if exists school_holidays_read on public.school_holidays;
 create policy school_holidays_read on public.school_holidays for select to authenticated using (true);
@@ -1386,10 +1399,47 @@ where parent_id = uid and student_id = child
 );
 $$;
 create or replace function public.sc_cbt_subject_allowed(p_uid uuid, p_subject text default '', p_class text default '') returns boolean language sql stable set search_path=public as $$ select true $$;
-create or replace function public.sc_report_hidden_for(p_uid uuid, p_student uuid) returns boolean language sql stable set search_path=public as $$ select false $$;
+/* V12.95 — superseded copy of sc_report_hidden_for removed (the later definition wins). */
+
 create or replace function public.compute_fee_payment_balance()
-returns trigger language plpgsql set search_path=public as $$
-begin if coalesce(new.fee_total,0)>0 then new.balance:=greatest(coalesce(new.fee_total,0)-coalesce(new.amount_paid,0),0);else new.balance:=greatest(coalesce(new.balance,0),0);end if;return new;end$$;
+returns trigger language plpgsql security definer set search_path=public as $$
+declare billed numeric := 0; recd numeric := 0; a jsonb;
+begin
+/* No student, no account to speak of — fall back to the row's own figures. */
+if new.student_id is null then
+new.balance := greatest(coalesce(new.fee_total,0) - coalesce(new.amount_paid,0), 0);
+return new;
+end if;
+begin
+a := public.sc_fee_account_for(new.student_id, nullif(new.term,''), nullif(new.session,''));
+if coalesce((a->>'ok')::boolean,false) then
+billed := coalesce((a->>'total_billed')::numeric,0);
+/* every receipt up to and including this one. On INSERT the new row is
+old version of the same row and re-add the new amount. */
+select coalesce(sum(amount_paid),0) into recd
+from public.fee_payments fp
+where fp.student_id = new.student_id
+and (tg_op = 'INSERT' or fp.id <> new.id)
+and coalesce(fp.payment_date, fp.created_at::date)
+<= coalesce(new.payment_date, current_date);
+recd := recd + coalesce(new.amount_paid,0);
+new.balance := greatest(billed - recd, 0);
+/* fee_total on a receipt is the TERM BILL, never a running total — BUT a
+became ₦0, and with it the bill on every screen). */
+if not coalesce(new.total_overridden, false) then
+new.fee_total := coalesce((a->>'charges')::numeric, new.fee_total);
+end if;
+return new;
+end if;
+exception when others then
+/* an account that cannot be computed must not block a receipt being
+recorded — keep the row's own arithmetic as the fallback */
+null;
+end;
+new.balance := greatest(coalesce(new.fee_total,0) - coalesce(new.amount_paid,0), 0);
+return new;
+end $$;
+
 DROP FUNCTION IF EXISTS public.compute_payroll_net() CASCADE;
 create or replace function public.compute_payroll_net()
 returns trigger language plpgsql as $$
@@ -1535,10 +1585,24 @@ before insert or update of fee_total, amount_paid, balance on public.fee_payment
 for each row execute function public.compute_fee_payment_balance();
 drop trigger if exists trg_compute_payroll_net on public.payroll;
 create or replace function public.handle_new_user()
-returns trigger language plpgsql security definer set search_path=public as $$
+returns trigger language plpgsql security definer as $$
 begin
+insert into public.profiles (id, email, full_name, phone, role, admission_no, staff_no)
+values (
+new.id,
+new.email,
+coalesce(new.raw_user_meta_data->>'full_name',''),
+new.raw_user_meta_data->>'phone',
+coalesce(new.raw_user_meta_data->>'role','student'),
+nullif(new.raw_user_meta_data->>'admission_no',''),
+nullif(new.raw_user_meta_data->>'staff_no','')
+)
+on conflict (id) do update set
+admission_no = coalesce(excluded.admission_no, profiles.admission_no),
+staff_no = coalesce(excluded.staff_no, profiles.staff_no);
 return new;
 end; $$;
+
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
 after insert on auth.users
@@ -2152,6 +2216,9 @@ group by sc.student_id
 ) t
 join public.students s on s.id = t.student_id
 where (p_class = '' or s.class = p_class)
+-- V12.95 — punctuality_awards has no `slot` column (one award row per learner
+-- per day, unique(student_id, date)); naming `slot` here made the whole award
+-- run fail with 42703/42P10 on a real database.
 on conflict (student_id, date) do update
 set checkin_at = excluded.checkin_at, checkout_at = excluded.checkout_at,
 points = excluded.points, rule = excluded.rule,
@@ -4205,7 +4272,7 @@ end if;
 if sid is null then return new; end if;
 insert into public.attendance (student_id, student_name, class, date, status)
 values (sid, coalesce(sname,''), coalesce(scls,''), coalesce(new.date, current_date), 'present')
-on conflict (student_id, date) do nothing;   -- a teacher's explicit mark always wins
+on conflict (student_id, date, slot) do nothing;   -- a teacher's explicit mark always wins
 return new;
 exception when others then return new;         -- attendance sync must never break a check-in
 end $$;
@@ -4863,51 +4930,48 @@ create trigger trg_community_audience before insert or update on public.module_r
 for each row execute function public.sc_community_audience();
 create or replace function public.sc_recompute_fee_rows(p_student uuid, p_term text default '', p_session text default '')
 returns jsonb language plpgsql security definer set search_path=public as $$
-declare grand numeric := null; r record; paid_before numeric := 0; n int := 0; cand numeric;
+declare a jsonb; n int := 0; r record; t_term text; t_session text; tr jsonb;
+running_paid numeric := 0; closing numeric; opening_pos numeric := 0;
 begin
 if p_student is null then return jsonb_build_object('ok',false,'error','No student.'); end if;
-for r in
-select id, coalesce(amount_paid,0) as amt, coalesce(fee_total,0) as ft, coalesce(total_overridden,false) as ovr
-from public.fee_payments
-where student_id = p_student
-and coalesce(term,'')    = coalesce(p_term,'')
-and coalesce(session,'') = coalesce(p_session,'')
-order by created_at asc nulls last, id asc
-loop
-if r.ovr and r.ft > 0 then
-grand := r.ft + paid_before;         -- override defined the total AT THAT POINT
-elsif grand is null or not exists (
-select 1 from public.fee_payments fp
-where fp.student_id = p_student
-and coalesce(fp.term,'') = coalesce(p_term,'')
-and coalesce(fp.session,'') = coalesce(p_session,'')
-and coalesce(fp.total_overridden,false) and coalesce(fp.fee_total,0) > 0) then
-cand := r.ft + paid_before;
-if grand is null or cand > grand then grand := cand; end if;
+if coalesce(current_setting('sc.recomputing', true), '') = '1' then
+return jsonb_build_object('ok',true,'skipped','already recomputing');
 end if;
-paid_before := paid_before + r.amt;
-end loop;
-if grand is null then return jsonb_build_object('ok',true,'rows',0); end if;
-paid_before := 0;
-for r in
-select id, coalesce(amount_paid,0) as amt
+perform set_config('sc.recomputing','1',true);
+tr := public.sc_term_resolve(nullif(p_term,''), nullif(p_session,''));
+t_term := coalesce(tr->>'term',''); t_session := coalesce(tr->>'session','');
+a := public.sc_fee_account_for(p_student, t_term, t_session);
+if coalesce((a->>'ok')::boolean,false) = false then return a; end if;
+/* The account's opening position, before a single receipt: everything billed
+(opening balance + this term + earlier terms). */
+opening_pos := coalesce((a->>'total_billed')::numeric,0);
+/* Walk this term's receipts in the order the family sees them. After each
+one the account stands at `opening_pos − (every receipt up to and
+including this one)`. That makes the LAST row equal the card exactly, and
+every earlier row the true position on that date. */
+for r in select id, coalesce(amount_paid,0) amt
 from public.fee_payments
 where student_id = p_student
-and coalesce(term,'')    = coalesce(p_term,'')
-and coalesce(session,'') = coalesce(p_session,'')
-order by created_at asc nulls last, id asc
+and lower(coalesce(term,''))    = lower(coalesce(t_term,''))
+and lower(coalesce(session,'')) = lower(coalesce(t_session,''))
+order by coalesce(payment_date, created_at::date), created_at, id
 loop
+running_paid := running_paid + r.amt;
+closing := greatest(opening_pos - running_paid, 0);
 update public.fee_payments
-set fee_total = greatest(grand - paid_before, 0),
-balance   = greatest(grand - paid_before - r.amt, 0)
+set fee_total = coalesce((a->>'charges')::numeric,0),
+balance   = closing
 where id = r.id
-and (coalesce(fee_total,-1) <> greatest(grand - paid_before, 0)
-or coalesce(balance,-1)   <> greatest(grand - paid_before - r.amt, 0));
-paid_before := paid_before + r.amt;
+and (coalesce(fee_total,-1) <> coalesce((a->>'charges')::numeric,0)
+or coalesce(balance,-1)   <> closing);
 n := n + 1;
 end loop;
-return jsonb_build_object('ok',true,'rows',n,'grand_total',grand,'paid',paid_before,'outstanding',greatest(grand-paid_before,0));
+perform set_config('sc.recomputing','',true);
+return jsonb_build_object('ok',true,'rows',n,
+'bill', coalesce((a->>'charges')::numeric,0),
+'outstanding', coalesce((a->>'closing')::numeric,0));
 end $$;
+
 revoke execute on function public.sc_recompute_fee_rows(uuid,text,text) from public, anon;
 create or replace function public.sc_fee_rows_autoheal()
 returns trigger language plpgsql security definer set search_path=public as $$

@@ -242,7 +242,9 @@ begin
               jsonb_build_object('item','Examination','amount',x[5]::numeric),
               jsonb_build_object('item','Development levy','amount',x[6]::numeric),
               jsonb_build_object('item','ICT & e-learning','amount',x[7]::numeric)), true)
-    on conflict (class, arm, department, term) do nothing;
+    -- V12.95 — the shipped unique key is (class, arm, department, term, session,
+-- student_type); the 4-column target made demo seeding die with 42P10.
+    on conflict (class, arm, department, term, session, student_type) do nothing;
   end loop;
 end $$;
 
@@ -285,10 +287,11 @@ begin
                 when (idx + extract(day from d)::int) % 9  = 0 then 'late'
                 when (idx + extract(day from d)::int) % 23 = 0 then 'excused'
                 else 'present' end;
-      insert into public.attendance (student_id, class, date, status, time_in)
+      insert into public.attendance (student_id, class, date, status, time_in, slot)
       values (s.id, s.class||' '||s.arm, d, stat,
-              case when stat in ('present','late') then (d + time '07:3'|| (idx%9)::text)::timestamptz end)
-      on conflict (student_id, date) do nothing;
+              case when stat in ('present','late') then (d + time '07:3'|| (idx%9)::text)::timestamptz end,
+              'am')
+      on conflict (student_id, date, slot) do nothing;
       if stat in ('present','late') and not exists (select 1 from public.student_clock where student_id=s.id and date=d) then
         insert into public.student_clock (student_id, clock_in, date)
         values (s.id, (d + time '07:2' || (idx%10)::text)::timestamptz, d);
