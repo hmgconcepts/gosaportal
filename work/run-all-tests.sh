@@ -176,6 +176,12 @@ node tools/verification/t102-postgrest-cap.mjs || fail=$((fail+1))
 node tools/verification/t103-class-sheet-membership.mjs || fail=$((fail+1))
 node tools/verification/t104-push-then-print.mjs || fail=$((fail+1))
 node tools/verification/t105-no-invented-columns.mjs || fail=$((fail+1))
+node tools/verification/t106-subject-identity.mjs || fail=$((fail+1))
+node tools/verification/t107-publish-gate.mjs || fail=$((fail+1))
+node tools/verification/t108-attendance-score.mjs || fail=$((fail+1))
+node tools/verification/t109-school-readiness.mjs || fail=$((fail+1))
+node tools/verification/t110-sheet-audit.mjs || fail=$((fail+1))
+node tools/verification/t111-push-matrix.mjs || fail=$((fail+1))
 node tools/audit-handlers.mjs . || fail=$((fail+1))
 run "V12.94: assignment, CBT and attendance all reach the card"  node tools/verification/t91-end-to-end-push.mjs
 run "V12.94: morning and afternoon attendance"  node tools/verification/t92-attendance-slots.mjs
@@ -191,6 +197,7 @@ run "diary / calendar"                node tools/verification/tmp-diary.mjs
 run "inline JavaScript syntax"        python3 tools/test-inline-scripts.py
 run "global scope hygiene"            python3 tools/audit-global-scope.py
 run "phantom columns (42703)"          python3 tools/audit-42703.py
+run "scoring surfaces (10 defect patterns)" python3 tools/audit-scoring-surfaces.py
 run "V5..V12 platform audit (513)"     python3 tools/audit-v5.py
 run "page wiring: every control reaches code" python3 tools/audit-wiring.py
 run "every page, every link, 3 deployments" python3 tools/audit-every-page.py
