@@ -633,7 +633,13 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/column-scope.js"></script>
 <script src="assets/js/subject-scope.js"></script>
+<script src="assets/js/result-readiness.js"></script>
 <script src="assets/js/result-processing.js"></script>
+<script src="assets/js/attendance-score-push.js"></script>
+<script src="assets/js/sheet-audit.js"></script>
+<script src="assets/js/push-matrix.js"></script>
+<script src="assets/js/sheet-detail.js"></script>
+<script src="assets/js/school-readiness.js"></script>
 <script src="assets/js/app.js"></script>
 <script>
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { if (window.Notifications && Notifications.init) Notifications.init(sb, reg); if (window.Voting && Voting.init) Voting.init(sb); });
@@ -1116,28 +1122,33 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
          the live roster, which made their old scores unreachable. Merge everyone
          who actually HAS saved scores for this class+term+session back into the
          grid (marked “moved on”), so past records always regenerate in full. */
-      try {
-        if (this.cols.length) {
-          const ids=this.cols.map(c=>c.id);
-          const r=await window.sb.from('report_scores').select('student_id,student_id_ref,student_name').in('column_id',ids).eq('class',this.ctx.class).eq('term',this.ctx.term).eq('session',this.ctx.session).limit(5000);
-          /* V12.94 (round 61) — "moved on" WAS A SPELLING TEST.
-             This set held `admission_no || full_name` verbatim, lowercased; the rows
-             carry `student_id_ref` sometimes with different padding or punctuation.
-             One mismatch and a learner who is sitting right there in the class was
-             badged "🎓 moved on". Identity is now folded (letters and digits only)
-             and covers id, admission number and name. */
-          const _k=v=>String(v==null?'':v).toLowerCase().replace(/[^a-z0-9]+/g,'');
-          const have=new Set();
-          this.students.forEach(s=>{ if(s.id)have.add('id:'+String(s.id)); if(s.admission_no)have.add('ref:'+_k(s.admission_no)); if(s.full_name)have.add('nm:'+_k(s.full_name)); });
-          const _known=(x)=>(x.student_id&&have.has('id:'+String(x.student_id)))||(x.student_id_ref&&have.has('ref:'+_k(x.student_id_ref)))||(x.student_name&&have.has('nm:'+_k(x.student_name)));
-          const seen=new Set();
-          (r.data||[]).forEach(x=>{
-            const key=String(x.student_id_ref||x.student_name||'').toLowerCase(); if(!key||seen.has(key))return; seen.add(key);
-            if(_known(x))return;
-            this.students.push({id:x.student_id||null,full_name:x.student_name||key,admission_no:x.student_id_ref||'',class:this.ctx.class,_history:true});
-          });
-        }
-      } catch(e){ console.warn('RC history merge skipped', e); }
+      /* round 70 (item 10) — THE "MOVE ON" LEARNERS ARE GONE.
+         This block merged into the class list every learner who had a mark in one of
+         these columns but is not on the roster, tagging them `_history` so the page
+         could label them. That is why names with a strange note appeared beside
+         ordinary classmates who had simply been re-filed, and why a class list could
+         contain somebody from another class. A class list is now exactly the roster:
+         a learner who is not in the class is not shown here at all. Their marks are
+         not lost — 🧭 Learners filed in the wrong class re-files them. */
+      if (this.showPastLearners === true) {
+        try {
+          if (this.cols.length) {
+            const ids = this.cols.map(c => c.id);
+            const r = await window.sb.from('report_scores').select('student_id,student_id_ref,student_name').in('column_id', ids).limit(20000);
+            const _k = v => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+            const have = new Set();
+            this.students.forEach(s => { if (s.id) have.add('id:' + String(s.id)); if (s.admission_no) have.add('ref:' + _k(s.admission_no)); if (s.full_name) have.add('nm:' + _k(s.full_name)); });
+            const _known = (x) => (x.student_id && have.has('id:' + String(x.student_id))) || (x.student_id_ref && have.has('ref:' + _k(x.student_id_ref))) || (x.student_name && have.has('nm:' + _k(x.student_name)));
+            const seen = new Set();
+            (r.data || []).forEach(x => {
+              const key = String(x.student_id_ref || x.student_name || '').toLowerCase();
+              if (!key || seen.has(key)) return; seen.add(key);
+              if (_known(x)) return;
+              this.students.push({ id: x.student_id || null, full_name: x.student_name || key, admission_no: x.student_id_ref || '', class: this.ctx.class, _history: true });
+            });
+          }
+        } catch (e) { console.warn('RC history merge skipped', e); }
+      }
       this.renderCols();
       this.fillStudentPicker();
       // V6.8: watch for role CHANGES (not just first resolution) for ~30s.
@@ -1310,6 +1321,66 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
        done, what is missing, and the single highest-priority correction. It runs the
        same audit the console runs, per class, and exports the table.
        ================================================================== */
+    /* ==================================================================
+       round 69 (item 10) — THE PUBLISH GATE (Prepare → Validate → Approve → Release).
+       Ten checks per class: silent learners, marks over the maximum, duplicate
+       headings, invented columns, marks filed under another class, missing comments,
+       missing behaviour domains, missing attendance, headings that are not subjects,
+       subjects with marks but no column. BLOCKERS stop publication; WARNINGS are
+       publishable but a parent would notice them. One CSV export, one verdict.
+       ================================================================== */
+    async publishGate(){
+      if(!window.RR){ toast('The readiness module is not loaded on this page.','warning'); return; }
+      const term=(document.getElementById('rc-term')||{}).value || this.ctx.term || '';
+      const session=(document.getElementById('rc-session')||{}).value || this.ctx.session || '';
+      openModal('🔒 Publish gate', '<p class="pulse">Reading every class…</p>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      let classes=[];
+      try{ const r=await sb.from('classes').select('name').order('name').limit(300); classes=(r.data||[]).map(x=>x.name).filter(Boolean); }catch(_){ }
+      if(!classes.length){ try{ const r2=await sb.from('students').select('class').limit(20000); classes=[...new Set((r2.data||[]).map(x=>String(x.class||'').trim()).filter(Boolean))].sort(); }catch(_){ } }
+      const results=await RR.auditAll(term, session, classes);
+      RR._last=results;
+      const blocked=results.filter(r=>!r.ready).length;
+      openModal('🔒 Publish gate — ' + esc(term) + ' · ' + esc(session),
+        RR.html(results)
+        + '<div class="notice" style="margin-top:10px;background:'+(blocked?'#fef2f2;border-color:#fca5a5;color:#991b1b':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+        + (blocked ? '<b>'+blocked+' class(es) are NOT ready.</b> Publishing now would put an error in front of a parent. Clear the blockers, or approve them deliberately.' : '<b>Every class passed.</b> The result set can be published.')
+        + '</div>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        + '<button class="btn btn-outline" onclick="RC.fixEverythingSafe()">🛠 Fix all safe issues</button>'
+        + (blocked ? '<button class="btn btn-outline" style="border-color:#fca5a5;color:#b91c1c" onclick="RC.publishAnyway()">Publish anyway (recorded)</button>' : '')
+        + '<button class="btn btn-primary" onclick="RC.publishAll()">📤 Publish every class</button>');
+    },
+    async publishAnyway(){
+      const why = prompt('Why are you publishing with blockers? This is written to the activity log.');
+      if(why==null) return;
+      try{ if(window.App&&App.logActivity) App.logActivity('publish-override','report_cards',String(why||'(no reason given)')); }catch(_){ }
+      this.publishAll();
+    },
+    async publishAll(){
+      const term=(document.getElementById('rc-term')||{}).value || this.ctx.term || '';
+      const session=(document.getElementById('rc-session')||{}).value || this.ctx.session || '';
+      const rows=(window.RR&&RR._last)||[];
+      const classes=[...new Set(rows.map(r=>r.class))];
+      if(!classes.length){ toast('Run the publish gate first.','warning'); return; }
+      let ok=0, failed=[];
+      for(const cls of classes){
+        try{
+          const r=await sb.rpc('sc_report_publish',{p_class:cls,p_term:term,p_session:session,p_rank:true});
+          if(r.error||(r.data&&r.data.ok===false)) failed.push(cls+': '+((r.error&&r.error.message)||(r.data&&r.data.error)||'failed'));
+          else ok++;
+        }catch(e){ failed.push(cls+': '+(e.message||e)); }
+      }
+      toast('Published '+ok+' of '+classes.length+' class(es)'+(failed.length?' · '+failed.join(' · '):''), failed.length?'warning':'success', 12000);
+    },
+    async fixEverythingSafe(){
+      if(!window.RR){ toast('The readiness module is not loaded.','warning'); return; }
+      if(!confirm('Run every SAFE repair now?\n\n· marks filed under the wrong class are re-filed\n· duplicate headings for the same subject are merged (only true duplicates removed)\n· nothing else is touched\n\nInvented columns are handled by 🧹 Remove columns the system created.')) return;
+      const term=(document.getElementById('rc-term')||{}).value || this.ctx.term || '';
+      const session=(document.getElementById('rc-session')||{}).value || this.ctx.session || '';
+      const res=await RR.fixAll(term, session);
+      openModal('🛠 Safe repairs', res.html, '<button class="btn btn-primary" onclick="closeModal();RC.publishGate()">Re-run the gate</button>');
+    },
+
     async auditAllClasses(){
       if(!window.ResultProcessing || !ResultProcessing.runAudit){ toast('The processing console is not loaded on this page.','warning'); return; }
       const hint = openModal('📋 Whole-school readiness audit', '<p class="pulse">Auditing every class…</p>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');

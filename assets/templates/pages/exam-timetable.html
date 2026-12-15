@@ -529,7 +529,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       <div class="card" style="margin-bottom:16px"><div id="ex-actions" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
         <div class="form-group"><label>Class</label><select class="form-select" id="ex-class" onchange="EXT.load();try{EXT.loadPrepTutors()}catch(_){}"><option value="">All classes</option></select></div>
         <div class="form-group"><label>Term</label><select class="form-select" id="ex-term"><option>First Term</option><option>Second Term</option><option>Third Term</option></select></div>
-        <div class="form-group"><label>Session</label><input class="form-input" id="ex-session" placeholder="e.g. 2026/2027" style="width:130px"></div>
+        <div class="form-group"><label>Session</label><select class="form-select" id="ex-session" data-period-select="session" style="width:150px"><option value="">— select session —</option></select></div>
         <button class="btn btn-outline" onclick="EXT.load()">Refresh</button>
         <button class="btn btn-primary" data-staff-only onclick="EXT.addModal()">+ Add paper</button>
         <button class="btn btn-outline" data-staff-only onclick="EXT.autoModal()">⚡ Auto-spread subjects</button>

@@ -620,6 +620,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           <span style="font-weight:800;color:var(--primary);margin-left:10px">4️⃣</span>
           <button class="btn btn-primary" onclick="AP.pushModal()" data-staff-only>🚀 Push totals → Report card</button>
           <button class="btn btn-outline" onclick="SCBulkAssign.open()" data-staff-only title="One pass: every class, every subject, one report">🚀🚀 Bulk push ALL classes &amp; subjects</button>
+<button type="button" class="btn btn-outline" onclick="SCBulkAssign.pushToChosen()" title="Pick the admin column the assignment totals go into">🎯 Push assignments → choose column</button>
           <button class="btn btn-primary" onclick="AP.collateAllSubjects()" data-staff-only style="background:#0f766e;border-color:#0f766e" title="Collate every subject of this class in one pass: each subject's own Assignment column, with a preview and an overwrite warning before anything is written">🧮 Collate ALL subjects → their own columns</button>
           <span style="font-weight:800;color:var(--primary);margin-left:10px">5️⃣</span>
           <button class="btn btn-outline" onclick="ICSExport.exportAssignments()" title="Export assignments as .ics calendar (TutorBird-style)">📅 Assignments .ics</button>
