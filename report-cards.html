@@ -630,6 +630,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/crud.js"></script>
 <script src="assets/js/term-context.js"></script>
 <script src="assets/js/push-ledger.js"></script>
+<script src="assets/js/report-canon.js"></script>
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/column-scope.js"></script>
 <script src="assets/js/subject-scope.js"></script>
@@ -1347,6 +1348,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         + '</div>',
         '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
         + '<button class="btn btn-outline" onclick="RC.fixEverythingSafe()">🛠 Fix all safe issues</button>'
+        + '<button class="btn btn-outline" onclick="closeModal();RC.purgeMachineColumns()">🧹 Remove invented columns</button>'
         + (blocked ? '<button class="btn btn-outline" style="border-color:#fca5a5;color:#b91c1c" onclick="RC.publishAnyway()">Publish anyway (recorded)</button>' : '')
         + '<button class="btn btn-primary" onclick="RC.publishAll()">📤 Publish every class</button>');
     },
@@ -1374,11 +1376,92 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
     },
     async fixEverythingSafe(){
       if(!window.RR){ toast('The readiness module is not loaded.','warning'); return; }
-      if(!confirm('Run every SAFE repair now?\n\n· marks filed under the wrong class are re-filed\n· duplicate headings for the same subject are merged (only true duplicates removed)\n· nothing else is touched\n\nInvented columns are handled by 🧹 Remove columns the system created.')) return;
-      const term=(document.getElementById('rc-term')||{}).value || this.ctx.term || '';
-      const session=(document.getElementById('rc-session')||{}).value || this.ctx.session || '';
-      const res=await RR.fixAll(term, session);
-      openModal('🛠 Safe repairs', res.html, '<button class="btn btn-primary" onclick="closeModal();RC.publishGate()">Re-run the gate</button>');
+      /* V12.97 (item 14) — THE REPAIR SAYS WHAT IT WILL TOUCH, BEFORE IT TOUCHES IT.
+         It used to open a confirm box that described the repairs in general terms, so
+         nobody could tell whether pressing it would change three marks or three
+         thousand. The plan below is read-only: it counts each repair's work and names
+         the headings involved, and every number is a thing that WILL change. */
+      const term0=(document.getElementById('rc-term')||{}).value || this.ctx.term || '';
+      const session0=(document.getElementById('rc-session')||{}).value || this.ctx.session || '';
+      if(window.RR.planFixes){
+        openModal('🛠 What a safe repair would touch', '<p class="pulse">Reading the term… nothing is being changed.</p>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        let plan=null, planErr='';
+        try{ plan=await RR.planFixes(term0, session0); }catch(e){ planErr=String(e.message||e); }
+        if(planErr||!plan){
+          openModal('⚠ The plan could not be read','<div class="notice notice-error"><b>'+esc(planErr||'Unknown error')+'</b><p>Nothing was changed.</p></div>',
+            '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+          return;
+        }
+        const inv=(plan.invented&&plan.invented.headings)||[];
+        const row=(n,label,detail,color)=>'<tr><td><b>'+n+'</b></td><td>'+esc(label)+'</td><td style="color:'+(color||'#334155')+'">'+detail+'</td></tr>';
+        const html='<div class="notice" style="background:'+(plan.total?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+';margin-bottom:10px">'
+          + (plan.total ? '<b>'+plan.total+' item(s) can be repaired.</b> Each line below is a thing that will change. Nothing outside this list is touched. Marks, comments, ratings and registers are never deleted — only re-filed or merged.'
+                        : '<b>Nothing to repair.</b> Every mark is filed under the right class, no heading is duplicated, and no heading was created by the software.')+'</div>'
+          +'<div class="table-wrap"><table><thead><tr><th>Count</th><th>Repair</th><th>What it will do</th></tr></thead><tbody>'
+          + row(plan.refile, 'Re-file marks filed under the wrong class',
+                plan.refile ? esc((plan.refileExamples||[]).slice(0,4).join(' · ')) + (plan.refile>4?' · …':'') : 'nothing to re-file', plan.refile?'#b45309':'#166534')
+          + row(plan.duplicateGroups, 'Merge duplicate headings for the same subject',
+                plan.duplicateGroups ? esc((plan.duplicateColumns||[]).slice(0,4).join(' · ')) + (plan.duplicateGroups>4?' · …':'') : 'no duplicates', plan.duplicateGroups?'#b45309':'#166534')
+          + row(inv.length, 'Move invented columns\' marks into your own headings, then delete them',
+                plan.inventedError ? '<b>needs the latest schema:</b> '+esc(plan.inventedError)
+                  : (inv.length ? esc(inv.map(h=>h.heading).slice(0,5).join(' · ')) + (inv.length>5?' · …':'') : 'no heading was created by the software'), inv.length?'#b45309':'#166534')
+          +'</tbody></table></div>'
+          +'<p style="font-size:.82rem;color:#475569;margin-top:8px">After the repair the published sheets are rebuilt for <b>'+esc(term0||'this term')+'</b>, and you can re-run the gate to see the new verdict.</p>';
+        openModal('🛠 What a safe repair would touch — '+esc(term0)+' · '+esc(session0), html,
+          '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'
+          + (plan.total ? '<button class="btn btn-primary" onclick="_scRunSafeRepairs()">🛠 Repair these '+plan.total+' item(s)</button>'
+                        : '<button class="btn btn-primary" onclick="closeModal()">Nothing to do</button>'));
+        window._scRunSafeRepairs=()=>{ closeModal(); this.runSafeRepairs(term0, session0); };
+        return;
+      }
+      if(!confirm('Run every SAFE repair now?\n\n· marks filed under the wrong class are re-filed\n· duplicate headings for the same subject are merged (only true duplicates removed)\n· invented columns are cleared (their marks move into your own headings first)\n\nNothing else is touched.')) return;
+      return this.runSafeRepairs(term0, session0);
+    },
+    async runSafeRepairs(term, session){
+      const RR=window.RR;
+      /* V12.96 (items 14/2/10) — ONE PASS FIXES THE WHOLE TERM.
+         The repairs used to stop at re-filing and de-duplicating; the invented
+         columns the gate had just reported were left in place, so the next gate
+         run reported the same thing and the operator learned to ignore it. The
+         pass now also clears invented columns (marks moved into the admin's
+         heading for the same role first) and rebuilds the published sheets, then
+         reports all three steps with their own numbers. */
+      let res=null;
+      try{ res=await RR.fixAll(term, session); }
+      catch(e){ openModal('⚠ Repairs could not run','<div class="notice notice-error"><b>'+esc(e.message||e)+'</b><p>Nothing was changed.</p></div>','<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return; }
+      /* V12.97 — RR.fixAll now performs the purge itself (item 20), so the page only
+         calls it when the readiness module could not (an older copy, or a caller not
+         signed in as an administrator). One purge, reported once. */
+      let purge=null, purgeErr='';
+      const didPurge=(res&&res.results||[]).find(x=>/invented columns/i.test(String(x.label||'')));
+      if(didPurge && didPurge.ok){
+        purge={deleted_columns:didPurge.deleted_columns||0, moved_marks:didPurge.moved_marks||0, kept_headings:didPurge.kept||0};
+      }else if(this._isAdminNow()){
+        try{ const r=await sb.rpc('sc_purge_machine_columns',{p_dry_run:false}); if(r.error) throw r.error; purge=r.data||null; }
+        catch(e){ purgeErr=String(e.message||e); }
+      }
+      let rebuilt=0, rebuildErr='';
+      const rebuildClasses=[...new Set(((window.RR&&RR._last)||[]).map(r=>r.class).filter(Boolean))];
+      if(!rebuildClasses.length && this.ctx&&this.ctx.class) rebuildClasses.push(this.ctx.class);
+      for(const rc of rebuildClasses){
+        try{
+          const r2=await sb.rpc('sc_report_publish',{p_class:rc,p_term:term,p_session:session,p_rank:true});
+          if(r2.error||(r2.data&&r2.data.ok===false)) rebuildErr=(rc+': '+((r2.error&&r2.error.message)||(r2.data&&r2.data.error)||'failed'));
+          else rebuilt++;
+        }catch(e){ rebuildErr=(rc+': '+(e.message||e)); }
+      }
+      const extra =
+        '<div class="notice" style="background:'+(purgeErr?'#fef2f2;border-color:#fca5a5;color:#991b1b':'#f0fdf4;border-color:#86efac;color:#166534')+';margin-top:10px">'
+        + (purgeErr ? '<b>Invented columns were NOT cleared:</b> '+esc(purgeErr)+'. Run the latest schema, then use 🧹 again.'
+          : purge ? '<b>Invented columns cleared:</b> '+Number(purge.deleted_columns||0)+' heading(s) deleted, '
+                    +Number(purge.moved_marks||0)+' mark(s) moved into your own columns'
+                    +(purge.kept_headings?' · '+Number(purge.kept_headings)+' kept (no admin counterpart)':'')+'.'
+          : '<b>Invented columns:</b> only an administrator can clear them — nothing was deleted.')
+        + '</div>'
+        + '<div class="notice" style="background:'+(rebuildErr?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+';margin-top:8px">'
+        + (rebuildErr ? '<b>Some published sheets were not rebuilt:</b> '+esc(rebuildErr)+'.' : '<b>'+rebuilt+' published sheet(s) rebuilt</b> for '+esc(term)+' · '+esc(session)+'.')
+        + '</div>';
+      openModal('🛠 Safe repairs', (res&&res.html?res.html:'')+extra, '<button class="btn btn-primary" onclick="closeModal();RC.publishGate()">Re-run the gate</button>');
     },
 
     async auditAllClasses(){
@@ -1467,60 +1550,84 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
     },
 
     async purgeMachineColumns(){
-      if(!this._isAdminNow()){ toast('Only an administrator can delete report-card columns.','warning'); return; }
-      const S=window.SCSubjects;
-      if(!S){ toast('The column checker is not loaded on this page.','warning'); return; }
-      const all=await window.sb.from('assessment_columns').select('*').limit(4000);
-      if(all.error){ toast(all.error.message,'danger'); return; }
-      const plan=S.purgePlan(all.data||[]);
-      if(!plan.count){ toast('Nothing to remove — every heading here was designed by an admin.','success',7000); return; }
-      let held={};
+      /* V12.96 — THIS BUTTON DID NOTHING.
+         Two reasons, both fatal and both invisible: (1) it only recognised the
+         old `NAME.CODE(10)` shape, so the heading the school actually sees —
+         `CBT / Online Exam` — was not "machine made" and the plan came back
+         empty; (2) an empty plan only produced a toast, which reads as a dead
+         button. It now asks the SERVER to move every invented heading's marks
+         into the admin's heading for the same role and delete it, and it always
+         shows what happened — even when the answer is "nothing to remove". */
+      if(!this._isAdminNow()){ toast('Only an administrator can delete report-card columns.','warning',7000); return; }
+      const c=(this.ctx&&this.ctx.class)?this.ctx:this.ctxVals();
+      const term=c.term||'', session=c.session||'';
+      if(!window.sb){ toast('Database not configured.','warning'); return; }
+      let plan=null;
       try{
-        const r=await window.sb.from('report_scores').select('column_id').in('column_id',plan.delete.map(c=>c.id)).limit(20000);
-        (r.data||[]).forEach(x=>{ held[x.column_id]=(held[x.column_id]||0)+1; });
-      }catch(_){ }
-      const allCols=(all.data||[]);
-      plan.delete.forEach(c=>{ c._target=this._findTarget(c, allCols); c._marks=held[c.id]||0; });
-      const movable=plan.delete.filter(c=>c._target).length;
-      const rows=plan.delete.map(c=>'<tr><td>'+esc(c.name)+'</td><td>'+esc(c.term||'')+'</td><td>'+(held[c.id]||0)+'</td>'
-        +'<td>'+(c._target?('→ <b>'+esc(c._target.name)+'</b>'):'<span style="color:#b91c1c">no matching admin column — left in place</span>')+'</td></tr>').join('');
+        const r=await window.sb.rpc('sc_purge_machine_columns',{p_dry_run:true});
+        if(r.error) throw r.error;
+        plan=r.data||null;
+      }catch(e){
+        plan={ok:false,error:String(e.message||e)};
+      }
+      const heads=(plan&&plan.headings)||[];
+      if(!plan||plan.ok===false){
+        openModal('🧹 Columns the system created',
+          '<div class="notice notice-error"><b>The check could not run.</b><br>'+esc((plan&&plan.error)||'Unknown error')
+          +'<p style="margin-top:8px">Run the latest <code>complete-schema.sql</code> in Supabase (it adds <code>sc_purge_machine_columns</code>), then try again.</p></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return;
+      }
+      if(!heads.length){
+        openModal('🧹 Columns the system created',
+          '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Nothing to remove.</b> '
+          +'Every heading on this school\'s report cards was designed by an administrator — there is no '
+          +'<code>CBT / Online Exam</code>, <code>NAME.CODE(10)</code> or <code>TOTAL / ACTIVE MAX</code> anywhere.</div>'
+          +'<p style="font-size:.85rem;color:#475569">This check looks at every term and every class, not only '
+          +esc(term||'the current term')+'.</p>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return;
+      }
+      const movable=heads.filter(h=>h.action==='moved').length;
+      const rows=heads.map(h=>'<tr><td>'+esc(h.heading)+'</td><td>'+Number(h.marks||0)+'</td>'
+        +'<td>'+(h.action==='moved'?('→ <b>'+esc(h.moved_to||'')+'</b>'):'<span style="color:#b91c1c">kept — '+esc(h.reason||'no matching admin heading')+'</span>')+'</td></tr>').join('');
       openModal('🧹 Columns the system created',
-        '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>'+plan.count+' heading(s) were created by the software, not by you.</b> Their marks are MOVED into your own column first ('+movable+' of '+plan.count+' have one), then the invented column is deleted. Nothing is thrown away, and a heading with no match keeps its marks untouched.</div>'
-        +'<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Heading the system made</th><th>Term</th><th>Marks</th><th>Its marks will move to</th></tr></thead><tbody>'+rows+'</tbody></table></div>',
+        '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>'+heads.length
+        +' heading(s) were created by the software, not by you.</b> '+movable+' can be cleared: their marks move into '
+        +'your own column for the same role first, then the invented heading is deleted. Nothing is thrown away, and a '
+        +'heading with no counterpart keeps its marks untouched.</div>'
+        +'<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Heading the system made</th><th>Marks</th><th>Its marks will move to</th></tr></thead><tbody>'+rows+'</tbody></table></div>',
         '<button class="btn btn-outline" onclick="closeModal()">Keep them</button>'
-        +'<button class="btn btn-primary" onclick="RC.doPurgeMachineColumns()">Delete these '+plan.count+' heading(s)</button>');
-      this._purge=plan;
+        +(movable?'<button class="btn btn-primary" onclick="RC.doPurgeMachineColumns()">Move the marks and delete '+movable+' heading(s)</button>'
+                :'<button class="btn btn-primary" disabled>No heading has an admin counterpart</button>'));
     },
     async doPurgeMachineColumns(){
-      const plan=this._purge; if(!plan||!plan.delete.length){ closeModal(); return; }
-      let moved=0, dropped=0, kept=0, colsDel=0, failN=0, err='';
-      for(const c of plan.delete){
-        const target=c._target;
-        let marks=[];
-        try{ const r=await window.sb.from('report_scores').select('id,student_id,student_id_ref,student_name,subject,term,session').eq('column_id',c.id).limit(20000); marks=r.data||[]; }catch(_){ }
-        if(target){
-          for(const m of marks){
-            try{
-              /* is there already a mark for this learner+subject in the admin column? */
-              let q=window.sb.from('report_scores').select('id').eq('column_id',target.id);
-              q = m.student_id ? q.eq('student_id',m.student_id) : q.eq('student_name',m.student_name);
-              const dup=await q.limit(5);
-              if(dup&&(dup.data||[]).length){ await window.sb.from('report_scores').delete().eq('id',m.id); dropped++; }
-              else{ const u=await window.sb.from('report_scores').update({column_id:target.id}).eq('id',m.id); if(u.error){ failN++; err=u.error.message; } else moved++; }
-            }catch(e){ failN++; err=String(e.message||e); }
-          }
-        } else { kept += marks.length; continue; }   /* no home: leave the column and its marks alone */
-        try{
-          const r=await window.sb.from('assessment_columns').delete().eq('id',c.id);
-          if(r.error){ failN++; err=r.error.message; } else colsDel++;
-        }catch(e){ failN++; err=String(e.message||e); }
+      if(!window.sb){ toast('Database not configured.','warning'); return; }
+      const btn=document.querySelector('#modal-backdrop .btn-primary');
+      if(btn){ btn.disabled=true; btn.textContent='⏳ Moving marks…'; }
+      let out=null, err='';
+      try{ const r=await window.sb.rpc('sc_purge_machine_columns',{p_dry_run:false}); if(r.error) throw r.error; out=r.data||{}; }
+      catch(e){ err=String(e.message||e); }
+      if(err||!out||out.ok===false){
+        openModal('⚠ Nothing was deleted',
+          '<div class="notice notice-error"><b>'+(esc(err)||esc((out&&out.error)||'The server refused the request.'))+'</b>'
+          +'<p>No heading and no mark was changed.</p></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return;
       }
-      closeModal();
-      toast('Moved '+moved+' mark(s) into your own columns · '+colsDel+' invented column(s) deleted'
-        +(dropped?' · '+dropped+' duplicate mark(s) removed because your column already had one':'')
-        +(kept?' · '+kept+' mark(s) left untouched (no matching column)':'')
-        +(failN?' · '+failN+' failed: '+err:''), failN?'warning':'success', 12000);
-      this.load();
+      const heads=(out.headings||[]);
+      openModal('✅ Columns the system created — cleared',
+        '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>'
+        +Number(out.deleted_columns||0)+' invented heading(s) deleted · '+Number(out.moved_marks||0)
+        +' mark(s) moved into your own columns'
+        +(out.duplicate_marks_removed?' · '+Number(out.duplicate_marks_removed)+' duplicate mark(s) removed':'')
+        +(out.kept_headings?' · '+Number(out.kept_headings)+' heading(s) kept (no admin counterpart)':'')+'.</b></div>'
+        +'<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Heading</th><th>Marks it held</th><th>Outcome</th></tr></thead><tbody>'
+        +heads.map(h=>'<tr><td>'+esc(h.heading)+'</td><td>'+Number(h.marks||0)+'</td><td>'
+          +(h.action==='moved'?('moved → <b>'+esc(h.moved_to||'')+'</b> then deleted'):('kept — '+esc(h.reason||'')))+'</td></tr>').join('')
+        +'</tbody></table></div><p style="font-size:.85rem;color:#475569">Rebuild the sheets to see the result.</p>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button><button class="btn btn-primary" onclick="closeModal();RC.load()">↻ Reload the page</button>');
+      try{ this.load(); }catch(_){ }
     },
 
     async delCol(id){
@@ -2312,7 +2419,39 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       };
     },
     async saveMetrics(){
-      const c=this._metricContext,students=this.students||[],payload=[],problems=[];
+      /* V12.96 — "SAVE AND READ BACK" DID NOTHING.
+         Any throw before the first toast (no context because the sheet was opened
+         from another tab, no roster, an RPC that is missing from an older schema)
+         left the button looking dead: the handler rejected silently and no modal
+         ever appeared. It now answers in every case — success, refusal, or the
+         exact reason it could not even start. */
+      const _btn=document.querySelector('#modal-backdrop .btn-primary');
+      const _label=_btn?_btn.textContent:'';
+      if(_btn){ _btn.disabled=true; _btn.textContent='⏳ Saving…'; }
+      const _restore=()=>{ if(_btn){ _btn.disabled=false; _btn.textContent=_label||'💾 Save and read back'; } };
+      try{
+        const c=this._metricContext;
+        if(!c||!c.class){ _restore(); openModal('⚠ Nothing to save yet',
+          '<div class="notice notice-error"><b>This sheet was opened before a class, term and session were chosen.</b>'
+          +'<p>Choose the class, term and session on the page, open <b>Height / weight / health metrics</b> again, then save.</p></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return; }
+        const students=this.students||[];
+        if(!students.length){ _restore(); openModal('⚠ No learners loaded',
+          '<div class="notice notice-error"><b>The class roster is empty.</b><p>No metrics were written.</p></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return; }
+        await this._saveMetricsRun(c,students);
+      }catch(e){
+        _restore();
+        openModal('⚠ Metrics were NOT saved',
+          '<div class="notice notice-error"><b>'+esc(e&&(e.message||e)||'The save could not run.')+'</b>'
+          +'<p>Nothing was changed. If this says a function is missing, run the latest <code>complete-schema.sql</code>.</p></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return;
+      }
+      _restore();
+    },
+    async _saveMetricsRun(c,students){
+      const payload=[],problems=[];
       for(const tr of document.querySelectorAll('[data-metric-student]')){
         const id=tr.dataset.metricStudent,st=students.find(x=>String(x.id)===String(id));if(!st)continue;
         const row=this._metricRowPayload(tr,st,c);
