@@ -520,6 +520,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/term-context.js"></script>
 <script src="assets/js/push-ledger.js"></script>
 <script src="assets/js/attendance-fill.js"></script>
+<script src="assets/js/column-scope.js"></script>
+<script src="assets/js/report-canon.js"></script>
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/analytics.js"></script>
 <script src="assets/js/app.js"></script>
@@ -605,6 +607,76 @@ const AT={
     try{ toast('Register opened for '+day+' — '+((slot==='am')?'morning':'afternoon')+'. Mark and save.','info',6000); }catch(_){}
   },
   /* ==================================================================
+     V12.97 (item 5) — THE ADMIN HEADING IS NAMED AND SCORED.
+     The page pushed through sc_push_attendance_to_reports and
+     sc_push_attendance_per_subject only. Neither told the school which
+     admin-designed Attendance heading received the figure, and neither wrote a
+     mark on that heading's own maximum: a percentage and a mark are different
+     things, and a sheet out of 5 printed "100". sc_attendance_push() is the
+     canonical writer — it resolves the heading by ROLE (never by name), refuses
+     by name when the school designed none, scales the percentage onto the
+     heading's own maximum, and creates no column. This is the one call.
+     ================================================================== */
+  _schoolDaysBetween(from,to){
+    try{
+      if(!from||!to) return null;
+      const a=new Date(from+'T00:00:00'), b=new Date(to+'T00:00:00');
+      if(isNaN(a)||isNaN(b)||b<a) return null;
+      let n=0;
+      for(let d=new Date(a); d<=b; d.setDate(d.getDate()+1)){
+        const w=d.getDay(); if(w!==0&&w!==6) n++;
+      }
+      return n||null;
+    }catch(_){ return null; }
+  },
+  async _scAttendancePush(cls,term,session,opts){
+    opts=opts||{};
+    const out={ok:false,column:'',maxMark:0,written:0,chances:0,days:0,learners:[],error:''};
+    if(!window.sb){ out.error='Database not configured'; return out; }
+    try{
+      const r=await sb.rpc('sc_attendance_push',{p_class:cls,p_term:term,p_session:session,
+        p_opening_days:(opts.openingDays!=null?opts.openingDays:null),
+        p_overwrite:opts.overwrite!==false, p_dry_run:opts.dryRun===true});
+      if(r&&r.error){
+        out.error=(/could not find|does not exist|schema cache/i.test(r.error.message||''))
+          ? 'Run database/complete-schema.sql once, then push again.'
+          : (r.error.message||String(r.error));
+        return out;
+      }
+      const d=(r&&r.data)||{};
+      out.column=String(d.column||'').trim();
+      out.maxMark=Number(d.max_mark||0)||0;
+      out.written=Number(d.written||0)||0;
+      out.learners=Array.isArray(d.learners)?d.learners:[];
+      out.ok=d.ok===true;
+      const sample=out.learners.find(x=>x&&x.chances);
+      if(sample){ out.chances=Number(sample.chances||0)||0; out.days=Number(sample.days||0)||0; }
+      if(!out.ok) out.error=d.error||d.message||'refused';
+      return out;
+    }catch(e){ out.error=String(e.message||e); return out; }
+  },
+  _attHeadingHtml(card, dry){
+    if(card&&card.ok&&card.column){
+      const sample=(card.learners||[]).filter(x=>x&&x.chances).slice(0,5)
+        .map(x=>esc(x.student||'')+' '+(x.score!=null?Number(x.score):'')+'/'+Number(x.max||card.maxMark||0)).join(' · ');
+      return '<div class="notice" style="background:#f0f9ff;border-color:#bae6fd;color:#075985;margin-top:8px">'
+        +'<b>The score lands in the admin heading “'+esc(card.column)+'” (max '+Number(card.maxMark||0)+').</b> '
+        +'Each learner\u2019s attendance is scaled onto that maximum \u2014 a percentage is not a mark. '
+        +(card.chances?'<b>'+card.chances+'</b> attendance chances ('+card.days+' day(s) × 2 sessions). ':'')
+        +(dry?'Nothing is written until you confirm.':'<b>'+card.written+'</b> learner score(s) written. ')
+        +'No column was created: if that heading is not on the Report card page, press it there first.'
+        +(sample?'<br><span style="font-size:.82rem">'+sample+'</span>':'')
+        +'</div>';
+    }
+    if(card&&card.error){
+      return '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f;margin-top:8px">'
+        +'<b>No admin Attendance heading could be scored:</b> '+esc(card.error)
+        +' <br>Open <b>Report Cards</b> and design the <b>Attendance</b> heading for this class and term \u2014 the figures below are still saved, but the sheet has no column to carry the score.'
+        +'</div>';
+    }
+    return '';
+  },
+  /* ==================================================================
      V12.94 (round 62, item 5) — ONE PUSH FOR EVERY CLASS.
      Attendance was pushed one class at a time, so a school of fourteen classes
      pressed fourteen buttons and could not tell which ones had worked. This pushes
@@ -664,6 +736,14 @@ const AT={
           if(!row.ok) row.error=d.error||d.message||'refused';
         }
       }catch(e){ row.error=String(e.message||e); }
+      /* V12.97 — the admin heading, named in the per-class line. */
+      try{
+        const card=await this._scAttendancePush(cls,term,session,{openingDays:this._schoolDaysBetween(start,end),overwrite:true,dryRun:false});
+        row.column=card.column||'';
+        row.scoreRows=Number(card.written||0);
+        if(card.ok){ row.marks=Number(row.marks||0)+card.scoreRows; row.ok=true; }
+        else if(!row.column) row.missing=(row.missing||[]).concat(card.error?[card.error]:[]);
+      }catch(_){ }
       results.push(row);
       out.innerHTML=this._pushAllHtml(results, classes.length);
     }
@@ -673,11 +753,12 @@ const AT={
   _pushAllHtml(results, total){
     const okN=results.filter(r=>r.ok&&r.marks>0).length;
     const rows=results.map(r=>'<tr><td><b>'+esc(r.cls)+'</b></td><td>'+(r.ok?'✅':'⚠️')+'</td><td>'+r.days+'</td><td>'+r.chances+'</td><td>'+r.marks+'</td>'
+      +'<td style="font-size:.8rem">'+(r.column?'<b>'+esc(r.column)+'</b>'+(r.scoreRows!=null?' <small>('+r.scoreRows+' scored)</small>':''):'<span style="color:#b91c1c">no admin heading</span>')+'</td>'
       +'<td style="font-size:.8rem">'+(r.missing&&r.missing.length?'<span style="color:#92400e">'+esc(r.missing.join(', '))+'</span>':'—')+'</td>'
       +'<td style="font-size:.8rem;color:#b91c1c">'+esc(r.error||'')+'</td></tr>').join('');
     return '<div class="notice" style="background:'+(okN===results.length?'#f0fdf4;border-color:#86efac;color:#166534':'#fffbeb;border-color:#fcd34d;color:#78350f')+'" id="apa-summary">'
       +'<b>'+okN+' of '+results.length+' class(es) written</b>'+(results.length<total?' · still working…':'')+'</div>'
-      +'<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Class</th><th></th><th>School days</th><th>Chances</th><th>Marks written</th><th>No heading found</th><th>Reason</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+      +'<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Class</th><th></th><th>School days</th><th>Chances</th><th>Marks written</th><th>Admin heading used</th><th>No heading found</th><th>Reason</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
   },
 
   /* V12.94 (round 60) — THE PER-DAY BOARD. Learners down, school days across,
@@ -971,18 +1052,32 @@ const AT={
     try{await this.load();}catch(_){}
   },
   /* V12.94 (item 3) — every column the class actually has, by name. */
+  /* V12.96 — THE DROP-DOWN IS THE ADMIN'S DESIGN.
+     Only headings the school created are offered, the attendance heading first
+     and every other heading labelled with its role, so an attendance figure can
+     never be aimed at C/A 1 by mistake. Headings the SOFTWARE made
+     (`CBT / Online Exam`, `NAME.CODE(10)`) are not offered at all. */
   _columnOptions(){
     try{
-      const cols=(this._cols||[]);
-      if(!cols.length) return '';
-      return cols.map(c=>'<option value="'+esc(c.name)+'">'+esc(c.name)+' · max '+esc(String(c.max_mark))+'</option>').join('');
+      const CC=window.SCCanon;
+      const cols=(this._cols||[]).filter(c=>!CC||!CC.machineMade(c));
+      const rank=c=>{const r=CC?CC.roleOf(c.name):''; return r==='attendance'?0:(r?2:1);};
+      return cols.slice().sort((a,b)=>rank(a)-rank(b)||Number(a.position||0)-Number(b.position||0))
+        .map(c=>{const r=CC?CC.roleOf(c.name):'';
+          return '<option value="'+esc(c.name)+'">'+esc(c.name)+' · max '+esc(String(c.max_mark))
+            +(r?' — '+esc(CC.roleLabel(r)):'')+'</option>';}).join('');
     }catch(_){ return ''; }
   },
   async loadColumnsFor(cls,term,session){
     try{
-      const r=await sb.from('assessment_columns').select('name,max_mark,subject,position')
-        .eq('class',cls).order('position');
-      this._cols=(r&&r.data)||[];
+      const r=await sb.from('assessment_columns').select('name,max_mark,subject,position,class,term,session,source').limit(4000);
+      const t=window.SCCols;
+      this._cols=((r&&r.data)||[]).filter(c=>{
+        if(!t) return true;
+        if(!t.periodOk(c,{term:term||'',session:session||''})) return false;
+        const rank=t.classRank(c,{class:cls});
+        return rank!==2;                     /* this class, or school-wide */
+      });
     }catch(_){ this._cols=[]; }
   },
   /* V12.94 (item 7) — the option list for the term/session drop-downs.
@@ -1155,6 +1250,10 @@ const AT={
     }catch(e){ subj.warning=String(e.message||e); }
     const subjRows=(subj.preview||[]).slice(0,60).map(x=>'<tr><td>'+esc(x.student||'')+'</td><td>'+esc(x.subject||'')+'</td><td>'+esc(String(x.percent!=null?x.percent:''))+'%</td><td><b>'+esc(String(x.score!=null?x.score:''))+'</b> / '+esc(String(x.max_mark!=null?x.max_mark:''))+'</td><td>'+esc(x.column||'')+'</td></tr>').join('');
 
+    /* V12.97 — the card-level dry run: WHICH admin heading, and on what maximum. */
+    let cardDry={ok:false,column:'',maxMark:0,learners:[],error:''};
+    try{ cardDry=await this._scAttendancePush(cls,term,session,{openingDays:schoolDays,dryRun:true}); }catch(_){ }
+
     /* V12.94 (item 3) — THE SCHOOL CHOOSES THE COLUMN.
        sc_push_attendance_per_subject has taken a p_column since this release but
        the page never passed it, so the school could not say WHICH column the
@@ -1170,6 +1269,7 @@ const AT={
       +'<p style="font-size:.85rem;color:#475569"><b>'+schoolDays+'</b> school day(s) in this range (<b>'+daysRecorded+'</b> marked'+(daysMissing?', '+daysMissing+' with no register — they still count against attendance':'')+') × 2 sessions · period <b>'+esc(term)+' · '+esc(session)+'</b>. '
       +'Present + late days count as attendance; the column lands on every subject row of the sheet.</p>'
       +'<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Learner</th><th>Admission</th><th>On the sheet now</th><th>Will become</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+      +this._attHeadingHtml(cardDry,true)
       +(subj.warning?'<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f">Per-subject attendance could not be previewed: '+esc(subj.warning)+'</div>':'')
       +((subj.preview||[]).length
         ? '<h4 style="margin:14px 0 4px">Attendance in each subject\'s own column</h4>'
@@ -1193,6 +1293,9 @@ const AT={
     const d=r.data||{};
     if(d.ok===false){toast(d.error||'Push failed.','danger',8000);return;}
     if(window.SCTerm) SCTerm.remember(term,session);
+
+    /* V12.97 (item 5) — the figure is a SCORE in the admin heading too. */
+    const card=await this._scAttendancePush(cls,term,session,{openingDays:this._schoolDaysBetween(start,end),overwrite:true,dryRun:false});
 
     /* the per-SUBJECT pass: same register, each subject's own Attendance column */
     let subjRes={ok:false};
@@ -1259,6 +1362,7 @@ const AT={
                 + Number(subjRes.scored_columns||0) +' Attendance column(s).</div>'
               : '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f">The card-level figure is saved, but the per-subject pass did not run: '
                 + esc(subjRes.error||'no subject columns for this class') + '. Each subject row will show the card figure.</div>')
+          +this._attHeadingHtml(card,false)
           +'<div class="notice" style="background:'+(attProof.rows?"#f0fdf4;border-color:#86efac;color:#166534":"#fffbeb;border-color:#fcd34d;color:#78350f")+'">'
           + (attProof.rows
               ? '<b>On the report sheets now:</b> '+attProof.rows+' attendance mark(s) across '+attProof.columns+' Attendance column(s), covering '+attProof.learners+' learner(s). '
@@ -1276,7 +1380,9 @@ const AT={
   },
   students:[], 
   async init(){
-    document.getElementById('at-date').value=scDay(new Date());
+    /* V12.96 — a page whose container has been replaced by the auth guard used to
+       throw here and never finish starting. Set the date if the field is there. */
+    const _d=document.getElementById('at-date'); if(_d) _d.value=scDay(new Date());
     const role = (window.SC_PROFILE && SC_PROFILE.role) || (window.SCHOOL_USER && SCHOOL_USER.role) || '';
     const isParentOrStudent = role === 'parent' || role === 'student';
     
