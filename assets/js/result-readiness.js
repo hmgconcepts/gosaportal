@@ -253,6 +253,49 @@
     },
 
     /* one button that runs every SAFE repair, in the right order, with a report */
+    /* ==================================================================
+       V12.97 (item 14) — A REPAIR MAY NOT ASK FOR TRUST.
+       "Fix all safe issues" ran first and explained itself afterwards, so the person
+       pressing it had no idea whether it would touch three marks or three thousand.
+       planFixes() is the same three repairs, read-only: it counts exactly what each
+       one would change and names the headings involved. Nothing is written here.
+       ================================================================== */
+    async planFixes(term, session) {
+      const db = S();
+      const K2 = (v) => key(v);
+      const out = { refile: 0, refileExamples: [], duplicateGroups: 0, duplicateColumns: [], invented: null, inventedError: '', total: 0 };
+      try {
+        const st = (await db.from('students').select('id,full_name,admission_no,class').limit(20000)).data || [];
+        const byId = new Map(), byRef = new Map(), byName = new Map();
+        st.forEach(x => { if (x.id) byId.set(String(x.id), x); if (x.admission_no) byRef.set(K2(x.admission_no), x); if (x.full_name) byName.set(K2(x.full_name), x); });
+        const rs = (await db.from('report_scores').select('id,student_id,student_id_ref,student_name,class,subject').limit(50000)).data || [];
+        rs.forEach(r => {
+          const s = byId.get(String(r.student_id || '')) || byRef.get(K2(r.student_id_ref)) || byName.get(K2(r.student_name));
+          if (!s || !String(s.class || '').trim() || K2(s.class) === K2(r.class)) return;
+          out.refile++;
+          if (out.refileExamples.length < 5) out.refileExamples.push(String(r.student_name || r.student_id_ref || '') + ': ' + String(r.class || '?') + ' → ' + String(s.class));
+        });
+      } catch (e) { out.refileError = String(e.message || e); }
+      try {
+        const cols = (await db.from('assessment_columns').select('*').limit(4000)).data || [];
+        const groups = new Map();
+        cols.filter(c => !isMachine(c.name)).forEach(c => {
+          const k = canon(c.subject) + '|' + canon(c.name) + '|' + key(c.term) + '|' + key(c.session) + '|' + key(c.class);
+          groups.set(k, (groups.get(k) || []).concat([c]));
+        });
+        groups.forEach(list => {
+          if (list.length > 1) { out.duplicateGroups++; out.duplicateColumns.push(list.map(c => c.name).join(' / ') + ' (' + (list[0].class || 'all classes') + ')'); }
+        });
+      } catch (e) { out.duplicateError = String(e.message || e); }
+      try {
+        const r = await db.rpc('sc_purge_machine_columns', { p_dry_run: true });
+        if (r.error) throw new Error(r.error.message || String(r.error));
+        out.invented = r.data;
+      } catch (e) { out.inventedError = String(e.message || e); }
+      out.total = out.refile + out.duplicateGroups + ((out.invented && (out.invented.headings || []).length) || 0);
+      return out;
+    },
+
     async fixAll(term, session) {
       const out = [];
       const K2 = (v) => key(v);
@@ -305,7 +348,20 @@
         return { merged, deleted };
       });
 
-      await step('Re-file and remove invented columns', async () => {
+      /* V12.97 (items 2/10/20) — this step used to be a SIGNPOST ("run 🧹 on the
+         other page"), which is why the gate reported invented columns run after run:
+         nobody went. It now performs the purge through the server, which moves each
+         invented heading's marks into the admin heading for the same role before it
+         deletes anything and keeps (by name) whatever it cannot re-home. */
+      await step('Move invented columns\' marks into your own headings, then delete them', async () => {
+        const db = S();
+        if (db && db.rpc) {
+          const r = await db.rpc('sc_purge_machine_columns', { p_dry_run: false });
+          if (r.error) throw new Error(r.error.message || String(r.error));
+          return { deleted_columns: (r.data && r.data.deleted_columns) || 0,
+                   moved_marks: (r.data && r.data.moved_marks) || 0,
+                   kept: (r.data && r.data.kept_headings) || 0 };
+        }
         if (!global.RC || !global.RC.purgeMachineColumns) return { skipped: 'not on this page' };
         return { note: 'run 🧹 Remove columns the system created on the Report Cards page' };
       });

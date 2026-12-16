@@ -203,25 +203,50 @@
       }
     }
   };
-  /* the list an operator can pick from — only real admin columns, never an invented one */
+  /* V12.96 — A DROP-DOWN, NOT A PROMPT, AND ONLY THE ADMIN'S OWN HEADINGS.
+     "Push assignments into which column?" was a numbered prompt over every row of
+     assessment_columns — including headings the software had invented. A bursar
+     typing "3" could not see the maximum he was aiming at, and a machine heading
+     was a legal answer. The choice is now a select built from the school's own
+     design, each option showing its role and maximum, with the Assignment column
+     preselected. A heading the software created is never offered. */
   API.columnChoices = async function columnChoices () {
     var d = root; if (!d.sb) return [];
     var r = await d.sb.from('assessment_columns').select('*').limit(4000);
     var all = (r && r.data) || [];
-    var bad = function (c) { return (root.SCSubjects && SCSubjects.machineMade && SCSubjects.machineMade(c)); };
+    var CC = root.SCCanon || null;
+    var roleOf = function (c) { return CC ? CC.roleOf(c.name) : ''; };
+    var bad = function (c) {
+      if (CC) return CC.machineMade(c);
+      return (root.SCSubjects && SCSubjects.machineMade && SCSubjects.machineMade(c));
+    };
+    var rank = function (c) { var r2 = roleOf(c); return r2 === 'assignment' ? 0 : (r2 ? 2 : 1); };
     return all.filter(function (c) { return !bad(c); })
-      .filter(function (c) { return /assign|ca|test|exam|cbt|project|practical|midterm/i.test(String(c.name || '')); })
-      .map(function (c) { return { id: c.id, label: String(c.name || '') + ' · ' + String(c.class || 'all classes') + ' · ' + String(c.subject || 'all subjects') + ' · ' + String(c.term || '') }; });
+      .sort(function (a, b) { return rank(a) - rank(b) || String(a.name || '').localeCompare(String(b.name || '')); })
+      .map(function (c) {
+        var role = roleOf(c);
+        return { id: c.id,
+                 label: String(c.name || '') + ' · max ' + String(c.max_mark == null ? '?' : c.max_mark)
+                        + (role ? ' · ' + (CC ? CC.roleLabel(role) : role) : '')
+                        + ' · ' + String(c.class || 'all classes') + ' · ' + String(c.term || 'all terms') };
+      });
   };
   API.pushToChosen = async function pushToChosen () {
     var list = await API.columnChoices();
-    if (!list.length) { alert('No report column exists yet. Create it on the Report Cards page first — a push never creates one.'); return; }
-    var lines = list.map(function (c, i) { return (i + 1) + '. ' + c.label; }).join('\n');
-    var pick = prompt('Push assignments into which column?\n\n' + lines + '\n\nType the number.', '1');
-    if (pick == null) return;
-    var idx = parseInt(pick, 10) - 1;
-    if (isNaN(idx) || !list[idx]) { alert('Not a valid choice.'); return; }
-    return API.run({ columnId: list[idx].id });
+    if (!list.length) {
+      alert('No report-card heading exists yet. Create it on the Report Cards page first — a push never creates one.');
+      return;
+    }
+    var opts = list.map(function (c) { return '<option value="' + c.id + '">' + esc(c.label) + '</option>'; }).join('');
+    var self = this;
+    root.openModal('🚀 Push assignments → choose the report-card column',
+      '<div class="notice" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a8a;margin-bottom:10px">'
+      + '<b>Only the headings your school designed are listed.</b> The assignment score is scaled to the maximum of the column you pick. '
+      + 'Nothing is created, and a mark already in that column for the term is replaced — the report tells you exactly which learners changed.</div>'
+      + '<div class="form-group"><label>Report-card column</label><select class="form-select" id="sc-assign-col">' + opts + '</select></div>'
+      + '<p style="font-size:.82rem;color:#475569">The Assignment heading for the term is first in the list and is the usual answer.</p>',
+      '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'
+      + '<button class="btn btn-primary" onclick="(async()=>{const v=document.getElementById(\'sc-assign-col\').value;closeModal();await SCBulkAssign.run({columnId:v});})()">Push into that column</button>');
   };
 
   root.SCBulkAssign = API;

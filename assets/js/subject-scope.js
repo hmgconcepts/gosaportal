@@ -33,11 +33,22 @@
     if (/(^|\s)(sss|ss|senior|high)(\s|$)/.test(c)) return 'SSS';
     return '';
   }
-  function levelOfSubject(level) {
+  /* V12.96 — WHEN THE LEVEL IS BLANK, THE NAME STILL KNOWS.
+     The uploaded JSS sheet carried SENIOR CRS / SENIOR ENGLISH LANGUAGE while a
+     SSS sheet carried JUNIOR MATHEMATICS / JUNIOR CIVIC EDUCATION / JUNIOR YORUBA.
+     The Subjects page held those subjects with an empty `level`, and a blank
+     level meant "everyone", so the wrong ones crossed over. The school spells the
+     level into the name; read it there. A subject that neither field marks stays
+     GENERAL and is offered everywhere — that is what a general subject is. */
+  function levelOfSubject(level, name) {
     var l = norm(level);
-    if (!l) return '';
-    if (/(jss|junior|basic)/.test(l)) return 'JSS';
-    if (/(sss|senior|high)/.test(l)) return 'SSS';
+    if (l) {
+      if (/(jss|junior|basic)/.test(l)) return 'JSS';
+      if (/(sss|senior|high)/.test(l)) return 'SSS';
+    }
+    var n = norm(name);
+    if (/(^|\s)(junior|jss)(\s|$)/.test(n) || /^junior\b/.test(n) || /^basic\b/.test(n)) return 'JSS';
+    if (/(^|\s)(senior|sss)(\s|$)/.test(n) || /^senior\b/.test(n)) return 'SSS';
     return '';
   }
   var GENERAL = ['', 'general', 'all', 'common', 'core', 'none'];
@@ -51,7 +62,7 @@
     (subjects || []).forEach(function (s) {
       var name = String((s && s.name) || '').trim();
       if (!name) return;
-      var sl = levelOfSubject(s && s.level);
+      var sl = levelOfSubject(s && s.level, name);
       if (lvl && sl && sl !== lvl) return;                       /* wrong level */
       var sd = norm(s && s.department);
       var general = GENERAL.indexOf(sd) !== -1;

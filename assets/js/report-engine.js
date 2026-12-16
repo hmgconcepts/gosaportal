@@ -21,6 +21,9 @@ const ReportEngine = {
      finite is not a mark; treat it exactly like a missing one. */
   n(v){ v=Number(v); return Number.isFinite(v)?v:0; },
   fmt(v, d=2){ v=this.n(v); if(!Number.isFinite(v)) v=0; return Number.isInteger(v)?String(v):v.toFixed(d).replace(/\.00$/,''); },
+  /* V12.97 — a percentage on a sheet always carries its sign and one decimal, so
+     "38.1" can never be read as a mark and "100" can never be read as "100 marks". */
+  fmtPercent(v){ v=this.n(v); if(!Number.isFinite(v)) v=0; return (Math.round(v*10)/10).toFixed(1)+'%'; },
   scoreCell(row,field){ return row&&row._assessmentPresent&&!row._assessmentPresent[field]?'—':this.fmt(row?row[field]:null); },
   ordinal(n){ n=Number(n)||0; const s=['th','st','nd','rd'], v=n%100; return n+(s[(v-20)%10]||s[v]||s[0]); },
   fmtDMY(v){ if(!v)return ''; const d=new Date(String(v).length===10?String(v)+'T00:00:00':v); return isNaN(d)?String(v):String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear(); },
@@ -327,6 +330,7 @@ const ReportEngine = {
     return !!name && String(row.student_name||row.full_name||'').toLowerCase().includes(name);
   },
   async loadContext(ctx={}){
+    this._canon=null;
     const db = this.sb || (typeof sb !== 'undefined' ? sb : null);
     if (!db) throw new Error('Database not configured. Add Supabase keys in assets/js/config.js.');
     const klass = (ctx.class || ctx.className || '').trim();
@@ -467,6 +471,14 @@ const ReportEngine = {
             });
           });
           normalized=normalized.concat(filled);
+          /* V12.96 — one design for the whole card: totals and maxima are the
+             canonical layout's, not "whatever marks this subject happened to
+             have". A subject with no C/A 2 still divides by the same maximum as
+             the subject beside it. */
+          try{
+            const CL=this.canonLayout({allAssessmentColumns:assessmentPack.allColumns||assessmentPack.columns||[]},{class:klass,term:term,session:session});
+            if(CL.columns.length){ this._canon=CL; this.applyCanonTotals(normalized, CL.columns); }
+          }catch(_){ }
           /* (round 63) THE BLANK STRIPS. A heading nobody in this class has a mark
              for printed as an empty column down every learner — read as "a missing
              score" when it was an unused column. It is dropped from the sheet and
@@ -488,7 +500,7 @@ const ReportEngine = {
     const studentRows = studentText ? cohortRows.filter(matchStudent) : cohortRows;
     return {ctx:{class:klass,subject,term,session,student:studentText},rows:cohortRows,studentRows,
             students:students||[],school:this.school(),sourceMode:assessmentPack.configured?'report_scores':'legacy_results',
-            diagnostic:diagnostic,periodMismatch:!!assessmentPack.periodMismatch,
+            canon:this._canon||null, diagnostic:diagnostic,periodMismatch:!!assessmentPack.periodMismatch,
             assessmentColumns:assessmentPack.columns||[],allAssessmentColumns:assessmentPack.allColumns||[],
             feeBalances:await this.loadFeeBalances(students||[],term,session)};
   },
@@ -1200,8 +1212,66 @@ const ReportEngine = {
   },
   teacherSignatureInk(identity){const x=identity||{},url=x.signature_url?((window.Super&&Super.idcard&&Super.idcard.driveDirect)?Super.idcard.driveDirect(x.signature_url):x.signature_url):'';return url?'<img src="'+this.esc(url)+'" referrerpolicy="no-referrer" style="max-width:170px;max-height:54px;object-fit:contain;mix-blend-mode:multiply;filter:contrast(1.35) brightness(1.06)" onerror="this.style.display=\'none\'">':'<span style="color:#64748b;font-size:.75rem">Signature not uploaded</span>';},
 
+  /* ==================================================================
+     V12.96 — THE CANONICAL CARD (report-canon.js).
+     One layout for the whole card: the headings the ADMIN created, one per
+     role (attendance · assignment · CA1 · CA2 · CBT · exam), in that order,
+     then any other heading the admin designed. Machine headings are dropped.
+     Every subject row carries the same headings and the same maxima; a mark
+     that is absent prints a dash. No push may invent a heading.
+     ================================================================== */
+  canonLayout(data, ctx){
+    const CC = (typeof window!=='undefined'?window.SCCanon:null) || null;
+    if(!CC) return {columns:[],dropped:[]};
+    const C = (typeof window!=='undefined'?window.SCCols:null) || null;
+    const all = ((data&&(data.allAssessmentColumns||data.assessmentColumns))||[]);
+    const mine = all.filter(x=>{
+      if(!C) return true;
+      if(!C.periodOk(x, ctx||{})) return false;
+      return C.classRank(x, ctx||{}) !== 2;         /* this class or school-wide */
+    });
+    return CC.layout(mine, ctx||{});
+  },
+  /* the mark a subject row holds for one canonical heading */
+  cellForColumn(row, col){
+    const cells = (row && row._assessmentCells) || [];
+    if(!cells.length) return null;
+    const CC = (typeof window!=='undefined'?window.SCCanon:null) || null;
+    let hit = null;
+    if(CC && col.role) hit = cells.find(x=>CC.roleOf(x.name)===col.role) || null;
+    if(!hit){
+      const k = this.labelToken(col.name);
+      hit = cells.find(x=>this.labelToken(x.name)===k) || null;
+    }
+    return hit;
+  },
+  /* recompute every row's total and maximum on the canonical design, so the
+     card, the broadsheets and the ranking all divide by the same denominator */
+  applyCanonTotals(rows, layoutCols){
+    const CC = (typeof window!=='undefined'?window.SCCanon:null) || null;
+    if(!CC || !layoutCols || !layoutCols.length) return rows;
+    const max = CC.layoutMax(layoutCols);
+    (rows||[]).forEach(r=>{
+      let total = 0;
+      layoutCols.forEach(col=>{
+        const cell = this.cellForColumn(r, col);
+        if(cell && cell.present) total += Number(cell.value)||0;
+      });
+      r.total = Math.round(total*100)/100;
+      r.max = max;
+      r._canonMax = max;
+    });
+    return rows;
+  },
   assessmentLayout(rows){const found=[];(rows||[]).forEach(r=>(r._assessmentCells||[]).forEach(c=>{const key=this.labelToken?this.labelToken(c.name):String(c.name||'').toLowerCase().replace(/[^a-z0-9]/g,'');if(!found.some(x=>x.key===key))found.push({...c,key});}));return found.sort((a,b)=>Number(a.position||0)-Number(b.position||0));},
-  dynamicScoreCell(row,col){const key=col.key||(this.labelToken?this.labelToken(col.name):String(col.name||'').toLowerCase().replace(/[^a-z0-9]/g,'')),cell=(row._assessmentCells||[]).find(c=>(this.labelToken?this.labelToken(c.name):String(c.name||'').toLowerCase().replace(/[^a-z0-9]/g,''))===key);return cell&&cell.present?this.fmt(cell.value):'—';},
+  /* V12.96 — a cell is resolved by ROLE first ("CBT EXAM" on the card is the mark
+     in whichever heading carries the CBT role for that subject), then by exact
+     heading. A mark that is not there prints a dash, never a zero. */
+  dynamicScoreCell(row,col){
+    const cell=this.cellForColumn(row,col);
+    if(!cell||!cell.present||cell.value===null||cell.value===undefined||cell.value==='') return '—';
+    return this.fmt(cell.value);
+  },
 
   /* ==================================================================
      V12.89 (item 2/5) — "it is previous marks that are still there".
@@ -1322,9 +1392,63 @@ const ReportEngine = {
       const subRows = rows.filter(r => r.subject === sub && r.class === first.class).sort((a,b) => (this.n(b.max)?this.n(b.total)/this.n(b.max):0) - (this.n(a.max)?this.n(a.total)/this.n(a.max):0));
       subRows.forEach((r, idx) => { subjectPositions[r.student_name + '|' + sub] = idx + 1; });
     });
-    const layout=this.assessmentLayout(list);
+    /* V12.96 — THE ONE CARD. The headings are the admin's own (school-wide,
+       period-matched, one per role). They are identical on every subject row and
+       on every learner's card, which is what "the columns must tally with the
+       Report Card page" means. When the school has designed nothing at all, the
+       legacy six-field layout still fills the sheet so an old install is never
+       blank. */
+    const canon = (data.canon && (data.canon.columns||[]).length)
+      ? data.canon
+      : this.canonLayout(data, {class:first.class||ctx.class, term:ctx.term||first.term, session:ctx.session||first.session});
+    const layout=(canon.columns||[]);
     const legacyLayout=layout.length?layout:[{name:'CA1',max_mark:10,key:'ca1',legacy:'ca1'},{name:'CA2',max_mark:10,key:'ca2',legacy:'ca2'},{name:'CA3 / CBT',max_mark:10,key:'cbt',legacy:'cbt'},{name:'Project',max_mark:10,key:'project',legacy:'project'},{name:'Exam',max_mark:60,key:'paper',legacy:'paper'}];
-    let scoreRows = list.map(r => {
+    const canonHasAttendance = layout.some(c=>c.role==='attendance');
+    /* V12.96 (item 11) — AN OFFERED SUBJECT THE LEARNER MISSED STILL APPEARS.
+       A subject that was offered and not sat printed nothing at all, so a parent
+       could not tell "English was missed" from "English is not offered". Every
+       subject the class actually offers is now on the card; the ones with no mark
+       read as dashes. Only OFFERED subjects are added, so a JSS sheet can never
+       grow a senior subject and an SSS sheet can never grow a junior one
+       (items 12/13/18), and nothing is added when the school's design is empty. */
+    let cardList = list;
+    try{
+      const OFF = window.SCSubjects;
+      const klassName = String(first.class || ctx.class || '').trim();
+      /* V12.97 (item 11) — THE OFFERED LIST COMES FROM THE SUBJECTS PAGE, NOT FROM
+         THE MARKS. Reading it from the marks meant a subject the class is taught but
+         this learner did not sit was invisible: a parent could not tell "English was
+         missed" from "English is not offered". The registry is read once per page
+         load; a registered subject only becomes a row when the class actually has it
+         (a designed column for it, or a mark from somebody in the class), so a
+         subject registered for the whole school but never taught here stays off. */
+      let _reg = this._subjectRegistry;
+      if(_reg === undefined){
+        _reg = [];
+        try{ const rr=await this.sb.from('subjects').select('name,level,department').limit(2000); _reg=(rr&&rr.data)||[]; }catch(_){ }
+        this._subjectRegistry = _reg;
+      }
+      const evidence = new Set([]
+        .concat(((data.allAssessmentColumns||data.assessmentColumns||[]).map(c=>OFF&&OFF.key?OFF.key(c.subject):String(c.subject||'').toLowerCase().trim())))
+        .concat((data.rows||[]).map(r=>OFF&&OFF.key?OFF.key(r.subject):String(r.subject||'').toLowerCase().trim()))
+        .filter(Boolean));
+      const taught = (_reg||[]).map(x=>String(x.name||'').trim()).filter(Boolean)
+        .filter(n => evidence.has(OFF&&OFF.key ? OFF.key(n) : n.toLowerCase().trim()));
+      const pool = [...new Set(taught
+        .concat(((data.assessmentColumns||[]).map(c=>String(c.subject||'').trim()).filter(x=>x&&x!=='*')))
+        .concat(list.map(r=>String(r.subject||'').trim()).filter(Boolean)))];
+      if (OFF && OFF.forClass && layout.length && klassName && pool.length){
+        const offered = OFF.forClass(pool, {className:klassName}, [String(first.department||ctx.department||'').trim()]);
+        const have = new Set(list.map(r=>OFF.key?OFF.key(r.subject):String(r.subject||'').toLowerCase().trim()));
+        const missing = offered.filter(n=>!have.has(OFF.key?OFF.key(n):String(n).toLowerCase().trim()));
+        if (missing.length){
+          cardList = list.slice();
+          missing.forEach(n=>cardList.push({ subject:n, total:0, max:(window.SCCanon&&window.SCCanon.layoutMax)?window.SCCanon.layoutMax(layout):null,
+            _absent:true, student_name:first.student_name, student_id:first.student_id, class:klassName }));
+        }
+      }
+    }catch(_){ cardList = list; }
+    let scoreRows = cardList.map(r => {
       const subPos = subjectPositions[r.student_name + '|' + r.subject];
       const subPosStr = subPos ? this.ordinal(subPos) : '—';
       const subjectPct=this.n(r.max)?this.n(r.total)/this.n(r.max)*100:0;
@@ -1335,10 +1459,11 @@ const ReportEngine = {
          learner's register figure for the term (attendance is per learner per
          day, not per subject), resolved below and injected here, so every
          subject row carries it. */
-      return `<tr><td class="left">${this.esc(r.subject)}</td>${cells}<td class="attendance">@@ATTENDANCE:${this.attKey(r.subject)}@@</td><td><b>${this.fmt(r.total)} / ${this.fmt(r.max)}</b></td>${pol.show_grade?'<td class="grade">'+this.grade(subjectPct)+'</td>':''}${pol.show_subject_position?'<td>'+subPosStr+'</td>':''}${pol.show_remarks?'<td>'+this.remark(subjectPct)+'</td>':''}</tr>`;
+      const attCell = canonHasAttendance ? '' : `<td class="attendance">@@ATTENDANCE:${this.attKey(r.subject)}@@</td>`;
+      return `<tr><td class="left">${this.esc(r.subject)}</td>${cells}${attCell}<td><b>${this.fmt(r.total)} / ${this.fmt(r.max)}</b></td>${pol.show_grade?'<td class="grade">'+this.grade(subjectPct)+'</td>':''}${pol.show_subject_position?'<td>'+subPosStr+'</td>':''}${pol.show_remarks?'<td>'+this.remark(subjectPct)+'</td>':''}</tr>`;
     }).join('');
     const scoreHead=legacyLayout.map(c=>'<th>'+this.esc(c.name)+'<br>('+this.fmt(c.max_mark)+')</th>').join('')
-      + (this.policy().show_attendance === false ? '' : '<th>ATTENDANCE<br>(sessions)</th>');
+      + (canonHasAttendance || this.policy().show_attendance === false ? '' : '<th>ATTENDANCE<br>(sessions)</th>');
 
     /* V12.64 — class position, from the shared fair-ranking engine.
        Previously this summed raw totals per learner and ordered them, which is
@@ -1591,26 +1716,47 @@ const ReportEngine = {
     const _folded=new Map();
     rows.forEach(r=>{
       const k=identOf(r); const cur=_folded.get(k);
-      if(!cur){_folded.set(k,Object.assign({},r));return;}
+      if(!cur){const c=Object.assign({},r); c._assessmentCells=(r._assessmentCells||[]).slice(); _folded.set(k,c);return;}
       ['project','ca1','ca2','cbt','paper'].forEach(f=>{
         const had=cur[f]!=null&&Number(cur[f])!==0;
         if(!had&&r[f]!=null&&Number(r[f])!==0)cur[f]=r[f];
       });
-      if(!cur._assessmentCells&&r._assessmentCells)cur._assessmentCells=r._assessmentCells;
+      /* V12.97 — the assessment CELLS are folded too. Before this only the five
+         legacy fields were merged, so a mark that lived only in a canonical cell
+         (a designed "C/A 2", a "Paper Exam") was dropped from the folded row and
+         printed as a dash on a sheet the school could see was wrong. */
+      (r._assessmentCells||[]).forEach(cell=>{
+        if(!cell||!cell.present) return;
+        const at=cur._assessmentCells.findIndex(x=>this.labelToken(x&&x.name)===this.labelToken(cell.name));
+        if(at<0) cur._assessmentCells.push(Object.assign({},cell));
+        else if(!cur._assessmentCells[at].present) cur._assessmentCells[at]=Object.assign({},cell);
+      });
       if((!cur.student_name||!String(cur.student_name).trim())&&r.student_name)cur.student_name=r.student_name;
     });
-    _folded.forEach(r=>{
-      const parts=['project','ca1','ca2','cbt','paper'].map(f=>Number(r[f])||0);
-      const any=parts.some(v=>v!==0);
-      if(any) r.total=parts.reduce((a,v)=>a+v,0);
-    });
-    const sorted=[..._folded.values()].sort((a,b)=>pct(b)-pct(a));
+    const foldedRows=[..._folded.values()];
+    /* V12.97 (items 1/3/4) — THE SUBJECT SHEET HAD THE SAME DEFECT AS THE CARD.
+       It laid itself out with `assessmentLayout(sorted)`, which reads EACH ROW'S OWN
+       cells: two learners whose marks arrived from two different pushes printed two
+       different column sets under one header, and the totals were recomputed from
+       the five legacy fields — a designed "Paper Exam" was invisible. It now uses
+       the school's canonical design, and every row divides by the same maximum. */
+    const canon = (data.canon && (data.canon.columns||[]).length)
+      ? data.canon
+      : this.canonLayout(data, {class:ctx.class||rows[0].class, term:ctx.term||rows[0].term, session:ctx.session||rows[0].session});
+    const canonCols = canon.columns||[];
+    if(canonCols.length) this.applyCanonTotals(foldedRows, canonCols);
+    else foldedRows.forEach(r=>{const parts=['project','ca1','ca2','cbt','paper'].map(f=>Number(r[f])||0);
+      if(parts.some(v=>v!==0)){r.total=parts.reduce((a,v)=>a+v,0); r.max=Number(r.max)||100;}});
+    const canonMax = (window.SCCanon && canonCols.length) ? window.SCCanon.layoutMax(canonCols) : 100;
+    const sorted=[...foldedRows].sort((a,b)=>pct(b)-pct(a));
     const avg=sorted.length?sorted.reduce((a,b)=>a+pct(b),0)/sorted.length:0;
     const highest=sorted.length?pct(sorted[0]):0,lowest=sorted.length?pct(sorted[sorted.length-1]):0,passRate=sorted.length?sorted.filter(r=>pct(r)>=50).length/sorted.length*100:0;
     let teacher=''; try{const tr=await this.sb.from('subjects').select('teacher').eq('name',ctx.subject||rows[0].subject).maybeSingle();teacher=(tr.data&&tr.data.teacher)||'';}catch(_){}
-    const layout=this.assessmentLayout(sorted),legacy=layout.length?layout:[{name:'CA1',max_mark:10,key:'ca1',legacy:'ca1'},{name:'CA2',max_mark:10,key:'ca2',legacy:'ca2'},{name:'CA3 / CBT',max_mark:10,key:'cbt',legacy:'cbt'},{name:'Project',max_mark:10,key:'project',legacy:'project'},{name:'Exam',max_mark:60,key:'paper',legacy:'paper'}],head=legacy.map(c=>'<th>'+this.esc(c.name)+' ('+this.fmt(c.max_mark)+')</th>').join('');
-    const body=sorted.map((r,i)=>`<tr${i===0?' class="top"':''}><td>${i+1}</td><td class="left">${this.esc(r.student_name)}</td><td>${this.esc(r.admission_no)}</td>${legacy.map(c=>'<td>'+(layout.length?this.dynamicScoreCell(r,c):this.scoreCell(r,c.legacy))+'</td>').join('')}<td><b>${this.fmt(r.total)} / ${this.fmt(r.max)}</b></td><td class="grade ${this.grade(pct(r))}">${this.grade(pct(r))}</td><td>${i+1}</td><td>${this.remark(pct(r))}</td></tr>`).join('');
-    return `<div class="sheet subject-sheet"><h1>${this.esc(sc.name)} — SUBJECT BROADSHEET</h1><p class="meta">SUBJECT: ${this.esc(ctx.subject||rows[0].subject)} · CLASS: ${this.esc(ctx.class||rows[0].class||'')} · ${this.esc(ctx.term||rows[0].term||'TERM')}, ${this.esc(ctx.session||rows[0].session||'SESSION')} · Subject Teacher: ${this.esc(teacher||'—')} · ${sorted.length} students</p><table><thead><tr><th>S/N</th><th class="left">FULL NAME</th><th>ADM NO.</th>${head}<th>TOTAL / ACTIVE MAX</th><th>GRADE</th><th>POS</th><th>REMARK</th></tr></thead><tbody>${body}</tbody></table><div class="stat"><div><b>${this.fmt(avg,1)}%</b>Subject Average</div><div><b>${this.fmt(highest,1)}</b>Highest Score</div><div><b>${this.fmt(lowest,1)}</b>Lowest Score</div><div><b>${this.fmt(passRate,1)}%</b>Pass Rate (≥50)</div></div><div class="grading-scale"><b>Grading scale:</b> A (80–100) Excellent · B (70–79) Very Good · C (60–69) Good · D (50–59) Credit · E (40–49) Pass · F (0–39) Fail</div><div class="sig"><div><div class="sig-script">${this.signatureInk('teacher')}</div><div class="sig-line">Subject Teacher's Signature</div></div><div>${this.sealSvg('subjectSeal','EXAMINATIONS OFFICE')}<div class="sig-line">Head of Department's Signature &amp; Stamp</div></div></div><p class="note">Official per-subject scoresheet. Automatic totals, grades, positions and subject statistics. Licensed Platform · HMG Technologies.</p></div>`;
+    const legacy=canonCols.length?canonCols:[{name:'CA1',max_mark:10,key:'ca1',legacy:'ca1'},{name:'CA2',max_mark:10,key:'ca2',legacy:'ca2'},{name:'CA3 / CBT',max_mark:10,key:'cbt',legacy:'cbt'},{name:'Project',max_mark:10,key:'project',legacy:'project'},{name:'Exam',max_mark:60,key:'paper',legacy:'paper'}];
+    const head=legacy.map(c=>'<th>'+this.esc(c.name)+' ('+this.fmt(c.max_mark)+')</th>').join('');
+    const rowMax=(r)=>this.n(r.max)||canonMax;
+    const body=sorted.map((r,i)=>`<tr${i===0?' class="top"':''}><td>${i+1}</td><td class="left">${this.esc(r.student_name)}</td><td>${this.esc(r.admission_no)}</td>${legacy.map(c=>'<td>'+(canonCols.length?this.dynamicScoreCell(r,c):this.scoreCell(r,c.legacy))+'</td>').join('')}<td><b>${this.fmt(r.total)} / ${this.fmt(rowMax(r))}</b></td><td class="grade ${this.grade(pct(r))}">${this.grade(pct(r))}</td><td>${i+1}</td><td>${this.remark(pct(r))}</td></tr>`).join('');
+    return `<div class="sheet subject-sheet"><h1>${this.esc(sc.name)} — SUBJECT BROADSHEET</h1><p class="meta">SUBJECT: ${this.esc(ctx.subject||rows[0].subject)} · CLASS: ${this.esc(ctx.class||rows[0].class||'')} · ${this.esc(ctx.term||rows[0].term||'TERM')}, ${this.esc(ctx.session||rows[0].session||'SESSION')} · Subject Teacher: ${this.esc(teacher||'—')} · ${sorted.length} students · Each column is out of the maximum in its own heading; a dash means no mark was recorded, never zero</p><table><thead><tr><th>S/N</th><th class="left">FULL NAME</th><th>ADM NO.</th>${head}<th>TOTAL / ACTIVE MAX</th><th>GRADE</th><th>POS</th><th>REMARK</th></tr></thead><tbody>${body}</tbody></table><div class="stat"><div><b>${this.fmtPercent(avg)}</b>Subject Average</div><div><b>${this.fmt(highest,1)}%</b>Highest Score</div><div><b>${this.fmt(lowest,1)}%</b>Lowest Score</div><div><b>${this.fmt(passRate,1)}%</b>Pass Rate (≥50)</div></div><div class="grading-scale"><b>Grading scale:</b> A (80–100) Excellent · B (70–79) Very Good · C (60–69) Good · D (50–59) Credit · E (40–49) Pass · F (0–39) Fail</div><div class="sig"><div><div class="sig-script">${this.signatureInk('teacher')}</div><div class="sig-line">Subject Teacher's Signature</div></div><div>${this.sealSvg('subjectSeal','EXAMINATIONS OFFICE')}<div class="sig-line">Head of Department's Signature &amp; Stamp</div></div></div><p class="note">Official per-subject scoresheet. Automatic totals, grades, positions and subject statistics. Licensed Platform · HMG Technologies.</p></div>`;
   },
 
   /* ==================================================================
@@ -1766,9 +1912,16 @@ const ReportEngine = {
        subject this class may offer at all: the level and department on the Subjects
        page decide that, exactly as they do on a report card. A heading with marks
        from this class is always kept — evidence beats metadata. */
+    /* V12.96 — `klassName` was declared twenty lines BELOW this line, so the
+       try/catch swallowed a temporal-dead-zone ReferenceError, `_offer` stayed
+       null and `_mayOffer()` answered "yes" to every subject on earth. That is
+       exactly why a JSS sheet carried SENIOR CRS and SENIOR ENGLISH LANGUAGE.
+       Declare the class first, then ask the Subjects page what it may offer. */
+    const klassName = ctx.class || rows[0].class || '';
     let _offer=null;
     try{
-      if(window.SCSubjects && _regRows.length) _offer=SCSubjects.forClass(_regRows,{class:klassName},[]);
+      const _depts=[...new Set((rows||[]).map(x=>String(x.department||'').trim()).filter(Boolean))];
+      if(window.SCSubjects && _regRows.length) _offer=SCSubjects.forClass(_regRows,{class:klassName},_depts);
     }catch(_){ }
     const _mayOffer=sub=>!_offer||!_offer.length||_offer.some(x=>_nsub(x)===_nsub(sub));
     /* round 68 — a heading must be a REGISTERED subject this class may offer.
@@ -1784,7 +1937,6 @@ const ReportEngine = {
     this._droppedSubjects=_allSubjects.filter(sub=>!subjects.includes(sub));
     /* ---- MEMBERSHIP (round 64, items 2, 11, 12) -----------------------
        The sheet lists the class, not whoever happens to have a mark. */
-    const klassName = ctx.class || rows[0].class || '';
     const R = await this._rosterFor(klassName);
     let strays = [];
     if (R.inClass.length) {
@@ -1826,30 +1978,53 @@ const ReportEngine = {
        row must share the same denominator. */
     const classCohort = this.rankCohort(rows,
       (data.assessmentColumns||[]).map(c=>String(c.subject||'').trim()).filter(x=>x&&x!=='*') || null);
+    /* V12.97 (items 1/3/4) — THE ROW MUST ADD UP.
+       The broadsheet printed each subject as a PERCENTAGE and then printed a TOTAL
+       that was the sum of the raw marks, under a hard-coded caption "Max obtainable
+       per subject: 100". A reader who added the row got a different number from the
+       TOTAL in the same row, and a school whose design totals 80 out of 100 was
+       measured against 100 anyway. The cells are now the MARKS the school awarded,
+       the caption states the maximum each subject can reach on the school's own
+       design, and AVG % is that row's total divided by (subjects × that maximum) —
+       one denominator for every row, which is what a ranking document means. */
+    const canonCols = (this._canon && (this._canon.columns||[]).length) ? this._canon.columns
+                    : (this.canonLayout(data, ctx).columns || []);
+    const canonMax = (window.SCCanon && canonCols.length) ? window.SCCanon.layoutMax(canonCols) : 100;
+    const expected = Math.max(1, subjects.length * canonMax);
+    const attOf = (sr) => {
+      if(!window.SCCanon || !canonCols.length) return null;
+      for(const r of sr){
+        const cell = this.cellForColumn(r, {role:'attendance'});
+        if(cell && cell.present && cell.value!=null && cell.value!=='') return Number(cell.value);
+      }
+      return null;
+    };
+    const hasAttendanceCol = canonCols.some(c=>c.role==='attendance');
     const aggregates = students.map(st=>{
       const _k=this.studentKey({student_name:st});
       const sr = rows.filter(r=>this.studentKey(r)===_k || String(r.student_name||'').trim()===st);
       const m = classCohort.byName[st] || {};
-      return { st, sr,
-               total: m.total != null ? m.total : sr.reduce((a,b)=>a+this.n(b.total),0),
-               max: m.expected != null ? m.expected : (subjects.length*100),
-               avg: m.percentage != null ? m.percentage : 0,
+      const total = sr.reduce((a,b)=>a+this.n(b.total),0);
+      return { st, sr, total,
+               max: expected,
+               avg: total>0 ? total/expected*100 : 0,
+               att: attOf(sr),
                pos: m.position != null ? m.position : null,
                basis: m.basis || '', complete: m.complete !== false };
     }).sort((a,b)=> (b.avg-a.avg) || String(a.st).localeCompare(String(b.st)));
     const classAvg=aggregates.filter(x=>x.total>0).reduce((a,b)=>a+b.avg,0)/(aggregates.filter(x=>x.total>0).length||1);
-    const body=aggregates.map((x,i)=>`<tr${i===0?' class="top"':''}><td>${x.pos!=null?this.ordinal(x.pos):'—'}</td><td class="left"><b>${this.esc(x.st)}</b></td><td>${this.esc((x.sr[0]||{}).admission_no||'')}</td>${subjects.map(s=>{const r=x.sr.find(y=>y.subject===s);return '<td>'+(r?this.fmt(this.n(r.max)?this.n(r.total)/this.n(r.max)*100:r.total):'-')+'</td>';}).join('')}<td><b>${this.fmt(x.total)}</b></td><td>${this.fmt(x.avg,1)}</td><td>${x.pos!=null?this.ordinal(x.pos):'—'}</td><td>${this.grade(x.avg)}</td><td>${this.remark(x.avg)}</td></tr>`).join('');
+    const body=aggregates.map((x,i)=>`<tr${i===0?' class="top"':''}><td>${i+1}</td><td class="left"><b>${this.esc(x.st)}</b></td><td>${this.esc((x.sr[0]||{}).admission_no||'')}</td>${subjects.map(s=>{const r=x.sr.find(y=>this.studentKey(y)===this.studentKey(x.sr[0])&&String(y.subject||'').trim()===s)||x.sr.find(y=>String(y.subject||'').trim()===s);return '<td>'+(r&&this.n(r.total)>0?this.fmt(this.n(r.total)):'—')+'</td>';}).join('')}${hasAttendanceCol?'<td>'+(x.att==null?'—':this.fmt(x.att))+'</td>':''}<td><b>${this.fmt(x.total)}</b> / ${this.fmt(x.max)}</td><td>${this.fmtPercent(x.avg)}</td><td>${x.pos!=null?this.ordinal(x.pos):'—'}</td><td>${this.grade(x.avg)}</td><td>${this.remark(x.avg)}</td></tr>`).join('');
     /* round 64 (item 5) — the sheet must be readable without the person who made it:
        what each column means, which subjects were left out and why, who signed it. */
     const _legend = `<div class="sheet-legend" style="margin-top:10px;font-size:.78rem;color:#334155;border-top:1px solid #cbd5e1;padding-top:8px">`
-      + `<div><b>How to read this sheet:</b> AVG&nbsp;% is the learner's total divided by the same full load for every row (${subjects.length} subject${subjects.length===1?'':'s'} × 100); POS is the position in this class only; GRADE and REMARK follow the school's own grading scale.</div>`
+      + `<div><b>How to read this sheet:</b> each subject cell is the MARK the school awarded, out of ${this.fmt(canonMax)}; TOTAL is those marks added together (out of ${this.fmt(expected)}); AVG&nbsp;% is TOTAL ÷ ${this.fmt(expected)} — the same denominator for every row, which is what makes the ranking fair; POS is the position inside this class only; GRADE and REMARK follow the school's own grading scale.</div>`
       + `<div style="margin-top:3px"><b>Subjects printed (${subjects.length}):</b> ${this.esc(subjects.join(' · ') || '(none)')}</div>`
       + ((this._droppedSubjects && this._droppedSubjects.length) ? `<div style="margin-top:3px"><b>Not shown — not registered for this class:</b> ${this.esc(this._droppedSubjects.join(' · '))}</div>` : '')
       + ((this._unregisteredHeadings && this._unregisteredHeadings.length) ? `<div style="margin-top:3px;color:#92400e"><b>Marks under headings that are not subjects</b> (${this._unregisteredHeadings.length}): ${this.esc(this._unregisteredHeadings.slice(0,10).join(' · '))} — use the repair on the Report Cards page to re-file them.</div>` : '')
       + `<div style="margin-top:3px"><b>Columns with no mark for anyone in this class are omitted</b>, so an empty strip is never mistaken for a missing score.</div>`
       + `<div style="margin-top:6px;display:flex;justify-content:space-between"><span>Class Teacher: <b>${this.esc(classTeacher && classTeacher.name || '—')}</b></span><span>Printed ${this.esc(new Date().toLocaleDateString())}</span></div>`
       + `</div>`;
-    return `<div class="sheet class-sheet"><h1>${this.esc(sc.name)} — CLASS BROADSHEET</h1><p class="meta">${this.esc(ctx.term||rows[0].term||'TERM')} · ${this.esc(ctx.session||rows[0].session||'SESSION')} · CLASS: ${this.esc(ctx.class||rows[0].class||'')} · ${students.length} students · Class Average: ${this.fmt(classAvg,1)}% · Max obtainable per subject: 100</p><table><thead><tr><th>S/N</th><th class="left">FULL NAME</th><th>ADM NO.</th>${subjects.map(s=>'<th class="rot"><span>'+this.esc(s)+'</span></th>').join('')}<th>TOTAL</th><th>AVG %</th><th>POS</th><th>GRADE</th><th>REMARK</th></tr></thead><tbody>${body}</tbody></table><div class="grading-scale"><b>Grading scale:</b> A (80–100) Excellent · B (70–79) Very Good · C (60–69) Good · D (50–59) Credit · E (40–49) Pass · F (0–39) Fail</div><div class="sig"><div><div class="sig-script">${this.teacherSignatureInk(classTeacher)}</div><div class="sig-line">${this.esc(classTeacher.name||'Class Teacher')}<br><small>Class Teacher's Signature</small></div></div><div>${this.sealSvg('classSeal','EXAMINATIONS OFFICE')}<div class="sig-line">Principal's Signature &amp; Stamp</div></div></div><p class="note">Official class broadsheet. One row per student, one column per subject, automatic totals, averages, positions and grades. Landscape A4. Licensed Platform · HMG Technologies.</p></div>${(this._droppedSubjects&&this._droppedSubjects.length)?'<p class="meta" style="margin-top:6px"><b>Not shown — not registered on the Subjects page and carrying no marks:</b> '+this.esc(this._droppedSubjects.join(', '))+'</p>':''} + _legend`;
+    return `<div class="sheet class-sheet"><h1>${this.esc(sc.name)} — CLASS BROADSHEET</h1><p class="meta">${this.esc(ctx.term||rows[0].term||'TERM')} · ${this.esc(ctx.session||rows[0].session||'SESSION')} · CLASS: ${this.esc(ctx.class||rows[0].class||'')} · ${students.length} students · Class Average: ${this.fmtPercent(classAvg)} · Every subject is out of ${this.fmt(canonMax)} (the school's own design: ${this.esc(canonCols.map(c=>c.name+' '+this.fmt(c.max_mark)).join(' + ')||'no design — 100 assumed')}) · Row total is out of ${this.fmt(expected)}</p><table><thead><tr><th>S/N</th><th class="left">FULL NAME</th><th>ADM NO.</th>${subjects.map(s=>'<th class="rot"><span>'+this.esc(s)+'</span></th>').join('')}${hasAttendanceCol?'<th class="rot"><span>ATTENDANCE</span></th>':''}<th>TOTAL</th><th>AVG %</th><th>POS</th><th>GRADE</th><th>REMARK</th></tr></thead><tbody>${body}</tbody></table><div class="grading-scale"><b>Grading scale:</b> A (80–100) Excellent · B (70–79) Very Good · C (60–69) Good · D (50–59) Credit · E (40–49) Pass · F (0–39) Fail</div><div class="sig"><div><div class="sig-script">${this.teacherSignatureInk(classTeacher)}</div><div class="sig-line">${this.esc(classTeacher.name||'Class Teacher')}<br><small>Class Teacher's Signature</small></div></div><div>${this.sealSvg('classSeal','EXAMINATIONS OFFICE')}<div class="sig-line">Principal's Signature &amp; Stamp</div></div></div><p class="note">Official class broadsheet. One row per student, one column per subject, automatic totals, averages, positions and grades. Landscape A4. Licensed Platform · HMG Technologies.</p></div>${(this._droppedSubjects&&this._droppedSubjects.length)?'<p class="meta" style="margin-top:6px"><b>Not shown — not registered on the Subjects page and carrying no marks:</b> '+this.esc(this._droppedSubjects.join(', '))+'</p>':''}${_legend}`;
   },
 
   empty(msg){ return `<div class="card"><h3>No output generated</h3><p>${this.esc(msg)}</p></div>`; },
@@ -2002,7 +2177,19 @@ const ReportEngine = {
     const exams=er.data||[];if(!exams.length){toast('No CBT exams found.','warning');return;}
     let counts={},countsUnknown=false;try{const rr=await db.rpc('sc_cbt_bulk_result_counts_v1',{p_exam_ids:exams.map(e=>e.id)});if(rr.error||!rr.data||rr.data.ok!==true)countsUnknown=true;else (rr.data.counts||[]).forEach(x=>counts[x.exam_id]=Number(x.count||0));}catch(_){countsUnknown=true;}
     this._bulkCBT={exams,columns:cr.data||[],counts,countsUnknown,filtered:[]};
-    const columnNames=this.unique((cr.data||[]).filter(c=>c.subject==='*').map(c=>c.name));
+    /* V12.96 — THE DROP-DOWN IS THE ADMIN'S DESIGN, NOT A TEXT BOX.
+       Every option is a heading the school created on the Report card page, shown
+       with the role it plays and the maximum it carries, so a bursar can see that
+       "C/A 1 (10)" is continuous-assessment and not the exam. Nothing here — and
+       nothing on the server — can invent a heading; a purpose with no heading is
+       refused and named. */
+    const CC=window.SCCanon||null;
+    const _design=CC?CC.layout((cr.data||[]),{}).columns:[];
+    const _seenDest=new Set();
+    const columnNames=_design.map(c=>c.name).filter(n=>{ if(_seenDest.has(n))return false; _seenDest.add(n); return true; });
+    const destOption=(c)=>'<option value="'+this.esc(c.name)+'">Override every selected exam → '+this.esc(c.name)
+      +(c.role?' ('+this.esc(CC.roleLabel(c.role))+', max '+this.fmt(c.max_mark)+')':' (max '+this.fmt(c.max_mark)+')')+'</option>';
+    const destOptions=_design.filter((c,i)=>_design.findIndex(x=>x.name===c.name)===i).map(destOption).join('');
     const body=`<div class="notice" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a8a"><b>Bulk workflow — three clear steps</b><ol style="margin:6px 0 0;padding-left:20px"><li>Filter by class, subject, term and session.</li><li>Review the matching exams/results and select what to push.</li><li>Use each exam's destination or override it, then push once.</li></ol><p style="margin:8px 0 0"><b>🎯 Multi-subject CBT exams route automatically:</b> each candidate's per-subject scores are split and written to the matching <b>subject line</b> of their report card (English → English, Mathematics → Mathematics, …) in the destination column — no re-typing, no manual splitting, and re-pushing updates the same rows instead of duplicating.</p></div>
       <div class="grid grid-2">
        <div class="form-group"><label>Class filter</label><select id="be-class" class="form-select" onchange="ReportEngine.refreshCBTBulkPreview()">${this.selectOptions(exams.map(e=>e.class),'All classes')}</select></div>
@@ -2012,8 +2199,13 @@ const ReportEngine = {
        <div class="form-group"><label>Assessment purpose</label><select id="be-purpose" class="form-select" onchange="ReportEngine.refreshCBTBulkPreview()"><option value="all">All purposes</option><option value="midterm">🔵 Mid-term Assessment only</option><option value="exam">🔴 Terminal Exam only</option><option value="assignment">🟢 Assignment only</option><option value="other">Other purposes</option></select><small>Use this to push only Mid-term CBT scores when needed.</small></div>
       </div>
       <div class="card" style="background:#f8fafc;margin:10px 0"><h4 style="margin-top:0">Destination rule</h4>
-       <select id="be-destination" class="form-select" onchange="ReportEngine.refreshCBTBulkPreview()"><option value="__exam__">Use each exam's configured Report column (recommended)</option>${columnNames.map(n=>'<option value="'+this.esc(n)+'">Override every selected exam → '+this.esc(n)+'</option>').join('')}</select>
-       <div class="grid grid-2" style="margin-top:8px"><label><input type="checkbox" id="be-create" checked onchange="ReportEngine.refreshCBTBulkPreview()"> Create a missing global destination column automatically</label><label>Maximum mark for an auto-created column <input id="be-max" class="form-input" type="number" min="1" step="0.5" value="10" style="max-width:100px;display:inline-block"></label></div>
+       <label style="display:block;margin-bottom:4px"><b>Choose the report-card column to push into</b></label>
+       <select id="be-destination" class="form-select" onchange="ReportEngine.refreshCBTBulkPreview()"><option value="__exam__">Use each exam's own configured Report column</option>${destOptions}</select>
+       <div class="notice" style="margin-top:8px;background:#f0fdf4;border-color:#86efac;color:#166534">
+         <b>🔒 No column will ever be created by a push.</b> Only the headings you designed on the <b>Report card</b> page are used — attendance, assignment, C/A 1, C/A 2, CBT exam and paper exam. If an exam has no matching heading, it is refused and named here instead of silently inventing one.
+       </div>
+       <input type="hidden" id="be-create" value="0">
+       <input type="hidden" id="be-max" value="0">
        <label style="display:block;margin-top:8px"><input type="checkbox" id="be-verified" checked onchange="ReportEngine.refreshCBTBulkPreview()"> Push only V5.1 server-verified/regraded results (recommended)</label>
        <div class="form-group" style="margin-top:8px"><label>If a student has multiple graded attempts for this CBT</label><select id="be-attempt-policy" class="form-select"><option value="best" selected>Use the highest verified score (recommended)</option><option value="latest">Use the latest graded attempt</option></select></div>
        <p style="font-size:.82rem;color:#475569">Duplicate attempts are reduced to one score per student + subject + destination before saving; the selected policy is applied consistently.</p>
@@ -2045,13 +2237,20 @@ const ReportEngine = {
         (!sub||this.examSubjects(e).some(x=>same(x,sub)))&&
         (purpose==='all'||(purpose==='other'&&!['midterm','exam','assignment'].includes(p))||p===purpose);
     });
+    const CC=(typeof window!=='undefined'&&window.SCCanon)?window.SCCanon:null;
     const isPrep=(e)=>!this.cbtPurposeReportEligible(e.assessment_type);
     const prep=(this._bulkCBT.prepCache===undefined)?all.filter(isPrep):all.filter(isPrep);
     const filtered=all.filter(e=>!isPrep(e));
     this._bulkCBT.filtered=filtered;
     this._bulkCBT.prepExams=prep;
     const rows=filtered.map(e=>{
-      const target=dest==='__exam__'?(e.report_column||'CBT / Online Exam'):dest;
+      /* V12.96 — NO INVENTED DESTINATION. An exam with no configured column is
+         resolved to the admin's heading for its PURPOSE (CBT exam / C/A 1 / …).
+         If the school has not designed that heading there is no destination at
+         all, and the preview says so — the push will refuse rather than create one. */
+      const _role=CC?CC.roleForPurpose(this.canonicalCBTPurpose(e.assessment_type)||e.assessment_type||''):'cbt';
+      const _adminCol=CC?CC.resolve(cr.data||[],{},_role):null;
+      const target=dest==='__exam__'?(e.report_column||(_adminCol?_adminCol.name:'')):dest;
       /* V12.88 (item 4) — "a tutor pushed his exam and a NEW column appeared
          instead of going into his dedicated column". The preview only ever
          matched subject='*' columns, so a subject's own column was invisible
@@ -2065,7 +2264,8 @@ const ReportEngine = {
       const col=coll.find(c=>subjOf(c).toLowerCase()===String(e.subject||'').trim().toLowerCase()&&subjOf(c)!=='*')
              || coll.find(c=>subjOf(c)==='*') || coll[0];
       const count=this._bulkCBT.counts[e.id]||0,unknown=!!this._bulkCBT.countsUnknown;
-      return '<tr><td><input class="be-exam" type="checkbox" value="'+this.esc(e.id)+'" '+(unknown?'':' '+(count?'checked':'disabled'))+'></td><td><b>'+this.esc(e.code||'')+'</b><br>'+this.esc(e.title||'')+'<br><small>'+this.esc(this.cbtPurposeLabel(e.assessment_type))+'</small></td><td>'+this.esc(e.class||'—')+'</td><td>'+this.esc(this.examSubjects(e).join(', ')||'—')+'</td><td>'+this.esc(e.term||'—')+'<br>'+this.esc(e.session||'—')+'</td><td><b>'+(unknown?'Server will check':count)+'</b></td><td>'+this.esc(target)+(col?'<br><span style="color:#166534">Ready · max '+Number(col.max_mark||0)+'</span>':'<br><span style="color:#b45309">Missing — '+(document.getElementById('be-create')?.checked?'server will create safely':'enable auto-create')+'</span>')+'</td></tr>';
+      const _ready=!!col;
+      return '<tr><td><input class="be-exam" type="checkbox" value="'+this.esc(e.id)+'" '+(unknown?'':' '+(count&&_ready?'checked':'disabled'))+'></td><td><b>'+this.esc(e.code||'')+'</b><br>'+this.esc(e.title||'')+'<br><small>'+this.esc(this.cbtPurposeLabel(e.assessment_type))+'</small></td><td>'+this.esc(e.class||'—')+'</td><td>'+this.esc(this.examSubjects(e).join(', ')||'—')+'</td><td>'+this.esc(e.term||'—')+'<br>'+this.esc(e.session||'—')+'</td><td><b>'+(unknown?'Server will check':count)+'</b></td><td>'+this.esc(target)+(col?'<br><span style="color:#166534">Ready · max '+Number(col.max_mark||0)+'</span>':'<br><span style="color:#b45309">No heading for this purpose — create it on the Report card page first; this exam cannot be pushed until then</span>')+'</td></tr>';
     }).join('');
     /* V12.70 — say BEFORE the push that two different exams cannot share one
        cell. The server refuses such a batch (it used to merge them and drop
@@ -2073,7 +2273,9 @@ const ReportEngine = {
        letting the bursar discover it from an error dialog. */
     const cellMap={};
     filtered.forEach(e=>{
-      const target=dest==='__exam__'?(e.report_column||'CBT / Online Exam'):dest;
+      const _r=CC?CC.roleForPurpose(this.canonicalCBTPurpose(e.assessment_type)||e.assessment_type||''):'cbt';
+      const _ac=CC?CC.resolve(cr.data||[],{},_r):null;
+      const target=dest==='__exam__'?(e.report_column||(_ac?_ac.name:'')):dest;
       const key=[String(e.class||'').trim().toLowerCase(),String(e.term||'').trim().toLowerCase(),
                  String(e.session||'').trim().toLowerCase(),String(e.subject||'').trim().toLowerCase(),
                  String(target).trim().toLowerCase()].join('|');
@@ -2127,7 +2329,10 @@ const ReportEngine = {
         const code=group[i];
         const exam=exams.find(e=>String(e.code||e.id)===String(code));
         if(!exam){ problems.push(code+': not in the current list'); continue; }
-        const base=(exam.report_column||'CBT / Online Exam').split(' · ')[0];
+        const _cc=window.SCCanon;
+        const _rc=exam._adminColumn||(_cc?_cc.resolve(this._bulkCBT.columns||[],{},_cc.roleForPurpose(this.canonicalCBTPurpose(exam.assessment_type)||'')):null);
+        const base=(exam.report_column||(_rc&&_rc.name)||'').split(' · ')[0];
+        if(!base){ problems.push(code+': the school has no report-card heading for this purpose — create it on the Report card page first'); continue; }
         const target=base+' · '+String(code);
         const r=await sb2.from('cbt_exams').update({report_column:target}).eq('id',exam.id).select('id');
         if(r.error||!r.data||!r.data.length){ problems.push(code+': '+(r.error?r.error.message:'not saved (permission?)')); continue; }
@@ -2219,7 +2424,9 @@ const ReportEngine = {
     const rows=[],missing=[];let confirmed=0,expected=0;
     const seenCols=new Set();
     for(const e of exams){
-      const target=dest==='__exam__'?(e.report_column||'CBT / Online Exam'):dest;
+      const _cc=window.SCCanon;
+      const _col=_cc?_cc.resolve((this._bulkCBT&&this._bulkCBT.columns)||[],{},_cc.roleForPurpose(this.canonicalCBTPurpose(e.assessment_type)||'')):null;
+      const target=dest==='__exam__'?(e.report_column||(_col&&_col.name)||''):dest;
       const res=window.SCPush?await SCPush.columnFor({sb:db,class:e.class,term:e.term,session:e.session,name:target,subject:e.subject}):{column:null};
       const col=res&&res.column; if(!col){ missing.push({student_name:'(column) '+target,subject:e.subject,reason:res&&res.reason}); continue; }
       seenCols.add(col.id);
@@ -2253,7 +2460,13 @@ const ReportEngine = {
       const chosen=exams.filter(e=>ids.some(id=>String(id)===String(e.id)));
       const destSel=document.getElementById('be-destination');
       const forced=destSel&&destSel.value&&destSel.value!=='__exam__'?destSel.value:null;
-      const want=chosen.map(e=>forced||e.report_column||'CBT / Online Exam');
+      const _cc2=window.SCCanon;
+      const want=chosen.map(e=>{
+        if(forced) return forced;
+        if(e.report_column) return e.report_column;
+        const c=_cc2?_cc2.resolve(cols,{},_cc2.roleForPurpose(this.canonicalCBTPurpose(e.assessment_type)||'')):null;
+        return c?c.name:'';
+      }).filter(Boolean);
       const colIds=cols.filter(c=>want.some(w=>String(c.name||'').toLowerCase()===String(w).toLowerCase())
         && (String(c.subject)==='*'||chosen.some(e=>String(e.subject||'').toLowerCase()===String(c.subject||'').toLowerCase()))).map(c=>c.id);
       let existing=0, known=true;
@@ -2303,7 +2516,9 @@ const ReportEngine = {
       }
     }catch(_){}
     const dest=(document.getElementById('be-destination')||{}).value||'__exam__';
-    const auto=!!document.getElementById('be-create')?.checked;
+    /* V12.96 — THE SYSTEM MAY NOT CREATE A REPORT-CARD COLUMN. The hidden field is
+       always 0 so no code path can turn it on; the server refuses as well. */
+    const auto=false;
     const maxMark=Number(document.getElementById('be-max')?.value)||10;
     const verifiedOnly=!!document.getElementById('be-verified')?.checked;
     const subjectFilter=(document.getElementById('be-subject')||{}).value||'';
@@ -2487,11 +2702,24 @@ const ReportEngine = {
        server would scale them, and the old value is put beside the new one. The
        write itself still happens in the server pipeline, guards and all — the
        preview only decides whether the tutor wants it. */
-    const targetName=column||exam.report_column||'CBT / Online Exam';
+    /* V12.96 — the single push resolves the admin's heading for this exam's
+       purpose; if the school designed none, the push stops here and says so. */
+    const _CC=window.SCCanon;
+    let _cols=[]; try{ const _r=await this.sb.from('assessment_columns').select('*').limit(4000); _cols=(_r&&_r.data)||[]; }catch(_){ }
+    const _adminCol=_CC?_CC.resolve(_cols,{},_CC.roleForPurpose(this.canonicalCBTPurpose(exam.assessment_type)||'')):null;
+    const targetName=column||exam.report_column||(_adminCol&&_adminCol.name)||'';
+    if(!targetName){
+      openModal('🚫 No report-card column for this exam',
+        '<div class="notice notice-error"><b>The school has not created the heading this exam belongs in.</b>'
+        +'<p>Create it on the <b>Report card</b> page (Attendance · Assignment · C/A 1 · C/A 2 · CBT exam · Paper exam), then push again. '
+        +'Nothing was written and no column was created.</p></div>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      return;
+    }
     const doServerPush=async()=>{
       const out=await this.pushOneCBTExam(exam,targetName,{createMissing:false,maxMark:Number(exam.max_score)||10,verifiedOnly:true,subjectFilter:exam.subject||null,attemptPolicy:'best'});
       setTimeout(()=>{try{this.showBulkCBTReport(out,[exam.id],[],null);}catch(_){}},350);
-       return {ok:true,written:Number(out.saved||out.written||0)||0,verified:Number(out.verified||out.saved||0)||0,server:out};
+       return {ok:true,column:targetName,written:Number(out.saved||out.written||0)||0,verified:Number(out.verified||out.saved||0)||0,server:out};
     };
     let plan=null, destCol=null;
     if(window.SCPush && SCPush.columnFor){
@@ -2519,12 +2747,33 @@ const ReportEngine = {
           + ' mark(s) · ' + plan.rows.length + ' verified result(s) in this exam. '
           + 'The write itself is the server pipeline, so a rehearsal exam is still refused there.</div>'
       }, plan);
-      return {preview:true, willOverwrite:plan.overwrite.length, willWrite:plan.fresh.length};
+      return {preview:true, column:targetName, maxMark:Number(destCol&&destCol.max_mark||exam.max_score||10)||0,
+              willOverwrite:plan.overwrite.length, willWrite:plan.fresh.length};
     }
-    try{const out=await this.pushOneCBTExam(exam,targetName,{createMissing:false,maxMark:Number(exam.max_score)||10,verifiedOnly:true,subjectFilter:'',attemptPolicy:'best'});
+    /* V12.97 (item 7) — THE NON-PREVIEW PATH MUST NAME THE HEADING TOO.
+       When the plan came back empty (nothing to write, or the planner could not
+       read the columns) the push went straight to the server and reported only a
+       row count: "4 row(s) saved". The tutor could not tell WHICH heading had
+       received the marks, so a mark that landed in the wrong admin column looked
+       exactly like a correct one. Both paths now return and print the heading. */
+    try{
+      const out=await this.pushOneCBTExam(exam,targetName,{createMissing:false,maxMark:Number(exam.max_score)||10,verifiedOnly:true,subjectFilter:'',attemptPolicy:'best'});
       try{this.showBulkCBTReport(out,[exam.id],[],null);}catch(_){}
-      toast('✅ '+out.saved+' CBT score row(s) saved/updated in official report scores.','success',9000);}
-    catch(e){toast('Push failed: '+e.message,'danger',10000);}
+      const _w=Number(out.saved||out.written||0)||0;
+      const _m=Number((destCol&&destCol.max_mark)||exam.max_score||10)||0;
+      this._lastCBTPush={ok:true, column:targetName, maxMark:_m, written:_w,
+        exam:String(exam.code||exam.title||exam.id||''), class:String(exam.class||''), preview:false, server:out};
+      toast('✅ '+_w+' CBT score row(s) written to the heading “'+targetName+'”'
+        +(	String(exam.class||'').trim()? ' for '+String(exam.class).trim():'')
+        +' · max '+_m+'. No column was created — the sheet prints these marks on the next build.','success',10000);
+      return this._lastCBTPush;
+    }
+    catch(e){
+      this._lastCBTPush={ok:false, column:targetName, error:String(e.message||e),
+        exam:String(exam.code||exam.title||exam.id||''), class:String(exam.class||''), preview:false};
+      toast('Push into the heading “'+targetName+'” failed: '+(e.message||e),'danger',10000);
+      return this._lastCBTPush;
+    }
   },
   doCBTExport(){return this.executeBulkCBTPush();},
 
