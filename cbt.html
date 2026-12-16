@@ -582,6 +582,7 @@
 <script src="assets/js/push-ledger.js"></script>
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/column-scope.js"></script>
+<script src="assets/js/report-canon.js"></script>
 <script>
 /* V12.94 (round 59) — the last push report is reachable after the modal closed:
    a button in the CBT toolbar and the address cbt.html#last-push-report. */
@@ -1869,11 +1870,24 @@ window.CBTUI = {
       : esc(colInfo.column||exam.report_column||'CBT / Online Exam')+' (max '+Number(colInfo.max_mark||exam.max_score||10)+')')
       +' · '+Number(colInfo.results||0)+' result(s)':'Checking…')+'</small></div>', '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>');
     try{
-      await ReportEngine.pushCBTToResults(examId);
+      /* V12.97 (item 7) — ask the push WHICH heading it used. pushCBTToResults
+         returns {preview:true} when it only opened a rehearsal, or {column,maxMark,
+         written} when it wrote; the panel below prints that, not the pre-check. */
+      const pushed = await ReportEngine.pushCBTToResults(examId);
+      if(pushed && pushed.preview===true){
+        /* the planner opened its own preview; do not claim the push happened */
+        return;
+      }
+      const realCol = (pushed && pushed.column) || (colInfo && colInfo.column) || exam.report_column || '';
+      const realMax = Number((pushed && pushed.maxMark) || (colInfo && colInfo.max_mark) || exam.max_score || 0) || 0;
+      const realWritten = Number((pushed && pushed.written) || 0);
+      if(pushed && pushed.ok===false){
+        throw new Error(pushed.error || 'the push was refused');
+      }
       // ReportEngine.pushCBTToResults shows its own toast; we also update modal with success details
       const successMsg = '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>✅ Push complete for '+esc(exam.code||'')+' — '+esc(exam.title||'')+'</b><br>'+(colInfo?(colInfo.multi
           ? 'Pushed '+Number(colInfo.results||0)+' result(s), split per subject into <b>'+esc(colInfo.column||'CBT')+'</b>: '+esc((colInfo.destinations||[]).map(d=>d.subject).filter(Boolean).join(', '))
-          : 'Pushed '+Number(colInfo.results||0)+' result(s) for '+esc(exam.subject||'')+' to column <b>'+esc(colInfo.column||'')+'</b> (max '+Number(colInfo.max_mark||0)+')')
+          : 'Pushed '+Number(realWritten||colInfo.results||0)+' result(s) for '+esc(exam.subject||'')+' to the heading <b>'+esc(realCol)+'</b> (max '+Number(realMax)+')')
         :'Scores pushed to report card')+'<br><small>Re-pushing updates existing rows (report_scores_uq), not duplicates. Check Report Cards → Generate.</small></div><p style="text-align:center"><a class="btn btn-primary" href="report-cards.html">Open Report Cards</a> <button class="btn btn-outline" onclick="closeModal()">Close</button></p>';
       // If modal still open (push didn't close it), update it; else show new
       const body=document.getElementById('modal-body');
