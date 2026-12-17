@@ -259,7 +259,7 @@ const ReportEngine = {
       let _final = assembled, _dropped = [];
       try {
         let _reg2 = [];
-        try { const rr2 = await this.sb.from('subjects').select('name,level,department').limit(2000); _reg2 = (rr2 && rr2.data) || []; } catch (_) { }
+        try { const rr2 = await this.sb.from('subjects').select('name,level,department,classes').limit(2000); _reg2 = (rr2 && rr2.data) || []; } catch (_) { }
         const c = this._canonRows(assembled, _reg2);
         _final = c.rows;                 /* kept, marked _unregistered, so the sheet can name them */
         _dropped = c.dropped;
@@ -428,7 +428,7 @@ const ReportEngine = {
       if(S){
         normalized=S.gateToRoster(normalized, students||[], {class:klass});
         let reg=[];
-        try{ const sr=await db.from('subjects').select('name,level,department').limit(2000); reg=(sr&&sr.data)||[]; }catch(_){ }
+        try{ const sr=await db.from('subjects').select('name,level,department,classes').limit(2000); reg=(sr&&sr.data)||[]; }catch(_){ }
         if(reg.length){
           const depts=[...new Set((students||[]).map(x=>String(x.department||'').trim()).filter(Boolean))];
           const classSet=S.forClass(reg,{class:klass},depts);
@@ -447,8 +447,24 @@ const ReportEngine = {
              full 1-subject load". A mark is evidence that the learner sits the subject,
              so a row that carries a mark is never removed; the register decides only
              which EMPTY subject a card may add. */
+          /* V13.0 (items 1/25) — THE MAPPING OUTRANKS A STRAY MARK.
+             Round 64 said "a mark is evidence the learner sits the subject", which
+             was right while the school had mapped nothing: it stopped a card printing
+             "37.40% of the full 1-subject load". It is wrong when the school HAS said
+             otherwise on the Subjects page — a subject not ticked for this class must
+             not appear, even if a mark was pushed into it by mistake, or the very
+             fault the school reported (extraneous subjects that never go away) is
+             preserved by the rule meant to protect them. So: an explicit mapping is
+             absolute, and everything it excludes is listed by the conformance audit
+             with a one-click delete. An unmapped subject keeps the old forgiveness. */
+          const _regRowOf=(name)=>{
+            const ck=(window.SCSubjects&&SCSubjects.canonical)?SCSubjects.canonical(name):String(name||'').toLowerCase();
+            return reg.find(x=>((window.SCSubjects&&SCSubjects.canonical)?SCSubjects.canonical(x.name):String(x.name||'').toLowerCase())===ck)||null;
+          };
           normalized=normalized.filter(r=>{
             const st=whoAmI(r);
+            const mapped=(S.mappingSays&&reg.length)?S.mappingSays(_regRowOf(r.subject),klass):null;
+            if(mapped===false) return false;
             const anyMark=['project','ca1','ca2','cbt','paper','total'].some(f=>Number(r[f])>0);
             if(anyMark) return true;
             const off=S.offerings(reg,{class:klass,department:this._deptOf(st,reg,normalized)});
@@ -1425,7 +1441,7 @@ const ReportEngine = {
       let _reg = this._subjectRegistry;
       if(_reg === undefined){
         _reg = [];
-        try{ const rr=await this.sb.from('subjects').select('name,level,department').limit(2000); _reg=(rr&&rr.data)||[]; }catch(_){ }
+        try{ const rr=await this.sb.from('subjects').select('name,level,department,classes').limit(2000); _reg=(rr&&rr.data)||[]; }catch(_){ }
         this._subjectRegistry = _reg;
       }
       const evidence = new Set([]
@@ -1559,6 +1575,45 @@ const ReportEngine = {
        register is counted inside the term; otherwise the sheet says why. */
     let attendanceStr = '—';
     let attendanceSource = '';
+    /* V13.0 (item 5) — THE TERM'S TOTAL, NOT MERELY THE DAYS SOMEONE WROTE DOWN.
+       "Total possible attendances (e.g. 90 days × 2 = 180) shown on the report card."
+       The denominator used to be the number of rows in the register, so a term with
+       45 opening days and 40 marked ones printed "/ 40 days" — flattering a learner
+       who was absent on the five days nobody recorded, and telling a parent nothing
+       about the term. The denominator is now the term's OPENING DAYS: weekdays
+       between the academic period's dates, less the school's own holidays. When the
+       register holds more days than that (a mistyped period, a make-up Saturday),
+       the register wins, so nobody is ever marked out of a total they exceeded.
+       Multi-session days are then doubled, so 90 opening days read as 180 chances. */
+    let possibleDays = 0;
+    try{
+      const T = window.SCTerm;
+      const pr = await this.sb.from('academic_periods').select('term,session,starts_on,ends_on').limit(100);
+      const hit = (pr && pr.data || []).find(x => T ? T.periodEq(x, { term: first.term || ctx.term, session: first.session || ctx.session }) : true);
+      if (hit && hit.starts_on && hit.ends_on){
+        let holidays = [];
+        try{
+          /* school_holidays carries `day` (a date) and a class; a school-wide holiday
+             has no class. Never select a column the schema does not have — that is an
+             42703 waiting to happen. */
+          const hr = await this.sb.from('school_holidays').select('day,class').limit(2000);
+          holidays = (hr && hr.data || [])
+            .filter(x => !String(x.class || '').trim() || String(x.class).trim() === '*' || String(x.class).trim().toLowerCase() === String(first.class || '').trim().toLowerCase())
+            .map(x => String(x.day || '').slice(0, 10)).filter(Boolean);
+        }catch(_){ }
+        const isHoliday = new Set(holidays);
+        /* the SCHOOL's day, never UTC's — a Lagos school is a day ahead of UTC after
+           23:00, and a UTC-formatted date would drop or repeat a whole day. */
+        const dayStr = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        const a = new Date(String(hit.starts_on) + 'T00:00:00'), z = new Date(String(hit.ends_on) + 'T00:00:00');
+        for (let d = new Date(a); d <= z; d.setDate(d.getDate() + 1)){
+          const dow = d.getDay();
+          if (dow === 0 || dow === 6) continue;                       /* the school week is Monday–Friday */
+          if (isHoliday.has(dayStr(d))) continue;
+          possibleDays++;
+        }
+      }
+    }catch(_){ }
     try{
       const published = await this.loadPublishedAttendance(first, learner, {term:first.term||ctx.term,session:first.session||ctx.session});
       if(published && published.total!=null && Number(published.total)>0){
@@ -1599,6 +1654,15 @@ const ReportEngine = {
       if(dm){
         const pd=Number(dm[1]), td=Number(dm[2]);
         if(td>0) attendanceLabel = (pd*2)+' / '+(td*2)+' sessions ('+pd+' / '+td+' days)';
+        /* V13.0 (item 5) — THE TERM'S TOTAL POSSIBLE ATTENDANCES, PRINTED AS WELL.
+           The user's own example: the school opens 45 days, marks twice a day, so a
+           learner can attend 90 times; a term of 90 opening days is 180. The figure
+           above is what the office recorded and published, and it is never rewritten
+           behind their back — but a card that says "58 / 74 days" without saying the
+           term offered 87 tells a parent nothing about the 13 days nobody marked. Both
+           figures are printed, and the larger one is named as the term's own count. */
+        if(possibleDays > td)
+          attendanceLabel += ' · out of the term\'s ' + (possibleDays*2) + ' sessions (' + possibleDays + ' days)';
       }
     }catch(_){ }
     /* the one figure, in every subject row */
@@ -1773,7 +1837,32 @@ const ReportEngine = {
       const e=exams.find(y=>String(y.code)===String(x.exam))||{};
       rows.push([e.code||x.exam||'',e.class||'',e.subject||'',e.assessment_type||'',x.saved??'',x.verified??'',(x.error||x.message||'')]);
     });
-    return rows.map(r=>r.map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(',')).join('\n');
+    const csv=rows.map(r=>r.map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(',')).join('\n');
+    /* V13.0 (item 11) — the download IS the printed report, so every score goes in
+       first (learner · subject · heading · mark), then the per-exam summary. */
+    const det=(this._lastPushDetail&&this._lastPushDetail.rows)||[];
+    if(det.length){
+      const lines=[['Learner','Admission','Class','Subject','Heading','Mark','Out of']]
+        .concat(det.map(r=>[r.learner,r.admission,r.class,r.subject||'*',r.column,r.score,r.max]));
+      return lines.map(r=>r.map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(',')).join('\n')
+        +'\n\n'+csv;
+    }
+    return csv;
+  },
+  /* every pushed score, as a table and as a CSV — one function, one truth */
+  pushedScoreTableHtml(){
+    const d=this._lastPushDetail||{rows:[],error:''};
+    const rows=d.rows||[];
+    if(d.error && !rows.length)
+      return '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>The pushed scores could not be read back:</b> '+this.esc(d.error)+'<br>Nothing is hidden — the push may have written marks; re-open this report from the CBT page to see them.</div>';
+    if(!rows.length)
+      return '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>No mark was found in the destination heading for this push.</b> Either nothing was written, or the destination was not the heading the card reads — check the column above.</div>';
+    const cap=600;
+    const body=rows.slice(0,cap).map(r=>'<tr><td class="left">'+this.esc(r.learner)+'</td><td>'+this.esc(r.admission)+'</td><td>'+this.esc(r.class)+'</td><td class="left">'+this.esc(r.subject||'*')+'</td><td class="left">'+this.esc(r.column)+'</td><td><b>'+this.esc(String(r.score))+'</b>'+(r.max?' / '+this.esc(String(r.max)):'')+'</td></tr>').join('');
+    return '<h3 style="margin:14px 0 6px">Every score pushed — '+rows.length+' row(s)</h3>'
+      +'<p style="font-size:.82rem;color:#475569;margin:0 0 6px">Read back from the ledger after the push — the same rows the report card reads. This is the printed proof: learner, subject, heading, mark.</p>'
+      +'<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Learner</th><th>Admission</th><th>Class</th><th>Subject</th><th>Heading</th><th>Mark</th></tr></thead><tbody>'+body+'</tbody></table></div>'
+      +(rows.length>cap?'<p style="font-size:.78rem;color:#64748b">Showing the first '+cap+' of '+rows.length+'. Download the CSV for all of them.</p>':'');
   },
   showBulkCBTReport(out, ids, failed, proof){
     out=out||{}; failed=failed||[]; proof=proof||{};
@@ -1828,6 +1917,7 @@ const ReportEngine = {
       +(n(out.created_columns)?'<div class="notice" style="background:#fef2f2;border-color:#fca5a5;color:#991b1b"><b>'+n(out.created_columns)+' column(s) were created by the database.</b> That should no longer happen — please report this line.</div>':'')
       +((window.__scSkippedPrep||[]).length?'<div class="notice"><b>Set aside as rehearsal (never on a card):</b> '+this.esc(window.__scSkippedPrep.join(', '))+'</div>':'')
       +(failed.length?'<div class="notice" style="background:#fef2f2;border-color:#fca5a5;color:#991b1b"><b>'+failed.length+' exam(s) did not go through — their marks were NOT changed:</b><br>'+failed.map(f=>this.esc(f)).join('<br>')+'</div>':'')
+      +this.pushedScoreTableHtml()
       +'<p style="font-size:.85rem;color:#475569">A mark is written once per learner and subject into the heading you designed. Pressing again re-writes the same rows; nothing is counted twice.</p>';
     openModal('📊 CBT bulk push — full report',
       html,
@@ -1899,7 +1989,7 @@ const ReportEngine = {
        on the Subjects page OR when it actually carries marks for this class; the
        rest are dropped and reported. */
     let _regRows=[];
-    try{ const rr=await this.sb.from('subjects').select('name,level,department').limit(2000); _regRows=(rr&&rr.data)||[]; }catch(_){}
+    try{ const rr=await this.sb.from('subjects').select('name,level,department,classes').limit(2000); _regRows=(rr&&rr.data)||[]; }catch(_){}
     const _reg=new Set(_regRows.map(x=>String(x.name||'').trim().toLowerCase().replace(/\s+/g,' ')));
     const _nsub=x=>String(x||'').trim().toLowerCase().replace(/\s+/g,' ');
     const _hasMarks=sub=>(rows||[]).some(r=>_nsub(r.subject)===_nsub(sub)&&['project','ca1','ca2','cbt','paper','total'].some(f=>Number(r[f])>0));
@@ -2217,6 +2307,8 @@ const ReportEngine = {
 
   async refreshCBTBulkPreview(){
     const host=document.getElementById('be-preview');if(!host)return;
+    /* the admin's headings, as fetched once when this screen was built */
+    const _cols=(this._bulkCBT&&this._bulkCBT.columns)||[];
     const val=id=>(document.getElementById(id)||{}).value||'';
     const cls=val('be-class'),sub=val('be-subject'),term=val('be-term'),sess=val('be-session'),dest=val('be-destination')||'__exam__',purpose=val('be-purpose')||'all';
     /* V12.88 (item 5) — THE SCREENSHOT. A prep (rehearsal) exam can never enter
@@ -2249,7 +2341,14 @@ const ReportEngine = {
          If the school has not designed that heading there is no destination at
          all, and the preview says so — the push will refuse rather than create one. */
       const _role=CC?CC.roleForPurpose(this.canonicalCBTPurpose(e.assessment_type)||e.assessment_type||''):'cbt';
-      const _adminCol=CC?CC.resolve(cr.data||[],{},_role):null;
+      /* V12.99 (item 13) — `cr is not defined`. The columns were fetched once, in
+         the modal builder, and stored on this._bulkCBT.columns; the preview then
+         referenced the builder's local `cr` from a different function, so the
+         whole bulk-push screen died with a ReferenceError before it could draw.
+         That single out-of-scope name is why BOTH entry points (Build a report
+         card → 🚀 Bulk Push CBT Scores, and the CBT page's bulk button) showed
+         "Bulk push could not open". */
+      const _adminCol=CC?CC.resolve(_cols,{},_role):null;
       const target=dest==='__exam__'?(e.report_column||(_adminCol?_adminCol.name:'')):dest;
       /* V12.88 (item 4) — "a tutor pushed his exam and a NEW column appeared
          instead of going into his dedicated column". The preview only ever
@@ -2258,7 +2357,13 @@ const ReportEngine = {
          it. Resolution order is now the one a bursar means: the subject's own
          column first, then the school-wide column, with the period matched
          rather than byte-compared. */
-      const coll=(this._bulkCBT.columns||[]).filter(c=>same(c.class,e.class)&&
+      /* V12.99 (items 3/11/25) — A SCHOOL-WIDE HEADING BELONGS TO EVERY CLASS.
+         The lookup demanded class equality, so the headings a school defines once
+         for the whole school (class '*') were invisible to every exam, and the row
+         said "no heading for this purpose" while the heading sat right there on the
+         Report card page. '*' and an empty class now match every class. */
+      const _classOk=(cc,ec)=>{const v=String(cc==null?'':cc).trim();return !v||v==='*'||same(v,ec);};
+      const coll=(this._bulkCBT.columns||[]).filter(c=>_classOk(c.class,e.class)&&
         (T?T.periodEq(c,{term:e.term,session:e.session}):true)&&this.labelToken(c.name)===this.labelToken(target));
       const subjOf=(c)=>String(c.subject||'').trim();
       const col=coll.find(c=>subjOf(c).toLowerCase()===String(e.subject||'').trim().toLowerCase()&&subjOf(c)!=='*')
@@ -2274,7 +2379,7 @@ const ReportEngine = {
     const cellMap={};
     filtered.forEach(e=>{
       const _r=CC?CC.roleForPurpose(this.canonicalCBTPurpose(e.assessment_type)||e.assessment_type||''):'cbt';
-      const _ac=CC?CC.resolve(cr.data||[],{},_r):null;
+      const _ac=CC?CC.resolve(_cols,{},_r):null;
       const target=dest==='__exam__'?(e.report_column||(_ac?_ac.name:'')):dest;
       const key=[String(e.class||'').trim().toLowerCase(),String(e.term||'').trim().toLowerCase(),
                  String(e.session||'').trim().toLowerCase(),String(e.subject||'').trim().toLowerCase(),
@@ -2441,6 +2546,43 @@ const ReportEngine = {
     return {expected:expected,confirmed:confirmed,missing:missing,rows:rows,columns:[...seenCols]};
   },
 
+  /* ==================================================================
+     V13.0 (item 11) — THE REPORT OF EVERY PUSHED SCORE, NOT A TOTAL.
+     "After a push I want a printed report of every score that was pushed."
+     A count is not a report: the office must be able to look up one learner and
+     see the mark that landed, in which heading, for which subject. The server's
+     batch reply gives totals, so the rows are READ BACK from the ledger — the same
+     table the report card reads — and printed learner by learner. A failed read-back
+     says so; it never prints an empty table as if nothing had been written.
+     ================================================================== */
+  async readPushedScores(ids){
+    const db=this.sb||(typeof sb!=='undefined'?sb:null); if(!db) return {rows:[],error:'No database.'};
+    const exams=(this._bulkCBT&&this._bulkCBT.exams)||[];
+    const picked=(ids||[]).map(id=>exams.find(e=>String(e.id)===String(id))).filter(Boolean);
+    const cols=(this._bulkCBT&&this._bulkCBT.columns)||[];
+    const colById={}; cols.forEach(c=>{ colById[String(c.id)]={name:c.name,max:Number(c.max_mark)||null}; });
+    const scopes=[], seen=new Set();
+    picked.forEach(e=>{ const k=[e.class,e.term,e.session].join('|'); if(seen.has(k))return; seen.add(k);
+      scopes.push({class:e.class,term:e.term,session:e.session}); });
+    const out=[]; let err='';
+    for(const sc of scopes){
+      try{
+        let q=db.from('report_scores').select('student_name,student_id_ref,class,subject,column_id,score,term,session,source').limit(20000);
+        if(sc.class) q=q.eq('class',sc.class);
+        if(sc.term) q=q.eq('term',sc.term);
+        if(sc.session) q=q.eq('session',sc.session);
+        const r=await q;
+        if(r&&r.error){ err=r.error.message||String(r.error); continue; }
+        (r&&r.data||[]).forEach(x=>{
+          const c=colById[String(x.column_id)]; if(!c) return;   /* not a heading this push used */
+          out.push({learner:x.student_name||'', admission:x.student_id_ref||'', class:x.class||'',
+                    subject:x.subject||'', column:c.name, score:x.score==null?'':x.score, max:c.max});
+        });
+      }catch(e){ err=String(e.message||e); }
+    }
+    out.sort((a,b)=>String(a.class).localeCompare(String(b.class))||String(a.learner).localeCompare(String(b.learner))||String(a.subject).localeCompare(String(b.subject)));
+    return {rows:out,error:err};
+  },
   async executeBulkCBTPush(){
     const ids=[...document.querySelectorAll('.be-exam:checked')].map(x=>x.value);
     if(!ids.length){toast('Select at least one exam that has results.','warning');return;}
@@ -2639,6 +2781,9 @@ const ReportEngine = {
           await SCPush.rebuildSheets({sb:rpc,rows:touched});
         }
       }catch(_){}
+      /* item 11 — every pushed row, read back from the ledger before the report */
+      try{ this._lastPushDetail=await this.readPushedScores(ids); }
+      catch(e){ this._lastPushDetail={rows:[],error:String(e.message||e)}; }
       try{
         const proof=await this.verifyCBTPush(ids,dest,out);
         /* V12.94 (round 58, item 6) — the live log is followed by the REPORT PAGE. */

@@ -53,6 +53,48 @@
   }
   var GENERAL = ['', 'general', 'all', 'common', 'core', 'none'];
 
+  /* ==================================================================
+     V13.0 (items 1 / 25) — THE SUBJECTS PAGE IS THE SOURCE OF TRUTH.
+     ------------------------------------------------------------------
+     The school maps subjects to classes on `subjects.html` ("Classes taking it"),
+     and that mapping is stored in `subjects.classes`. Nothing read it: the card
+     was built from `level` and `department` alone, so a subject the school had
+     deliberately ticked for JSS 1 only appeared on JSS 2's cards, and a subject
+     it had NOT ticked appeared everywhere its level matched. The mapping is now
+     the first thing consulted, exactly as the school expects:
+
+       · `classes` empty  -> the school has not mapped this subject; fall back to
+                             level + department (a general subject really is
+                             offered everywhere).
+       · `classes` filled -> the subject appears ONLY for those classes. Nothing
+                             else can put it on a card.
+
+     Arm tolerance: the mapping usually says "JSS 1" while the roster says
+     "JSS 1A", so both sides are reduced to their base ("JSS 1") before comparing.
+     ================================================================== */
+  function classBase(name) {
+    var n = norm(name);
+    if (!n) return '';
+    /* "jss 1a" -> "jss 1", "sss 2b" -> "sss 2"; a name without a trailing arm keeps its shape */
+    /* "jss 1a" -> "jss 1" (the arm letters sit right after the digit); a name with no
+       digit before the letters keeps its shape ("primary blue" is a class, not an arm). */
+    return n.replace(/(\d)\s*[a-z]{1,3}$/, '$1').trim();
+  }
+  function mappedClasses(s) {
+    var c = s && s.classes;
+    if (c == null) return [];
+    var list = Array.isArray(c) ? c : String(c).replace(/[{}"]/g, '').split(',');
+    return list.map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean);
+  }
+  /* true / false when the school has mapped this subject; null when it has not */
+  function mappingSays(s, className) {
+    var mapped = mappedClasses(s);
+    if (!mapped.length) return null;
+    var k = key(className), b = key(classBase(className));
+    var hit = mapped.some(function (m) { var km = key(m); return km && (km === k || km === b); });
+    return hit;
+  }
+
   /* What ONE learner offers. */
   function offerings(subjects, ctx) {
     ctx = ctx || {};
@@ -70,6 +112,9 @@
         if (!dept || sd !== dept) return;                         /* another department */
       }
       if (!general && lvl === 'JSS') return;                      /* junior: department is irrelevant */
+      /* V13.0 — the Subjects page decides. A mapped subject that does not list this
+         class is not offered here, whatever its level or department says. */
+      if (mappingSays(s, ctx.className || ctx.class) === false) return;
       out.push(name);
     });
     return out;
@@ -335,6 +380,7 @@
   }
 
   var api = { levelOf: levelOf, levelOfSubject: levelOfSubject, offerings: offerings, forClass: forClass,
+              classBase: classBase, mappedClasses: mappedClasses, mappingSays: mappingSays,
               offered: offered, gateToRoster: gateToRoster, machineMade: machineMade, purgePlan: purgePlan, norm: norm, key: key,
               canonical: canonical, mergeSubjects: mergeSubjects, resolveSubject: resolveSubject,
               deptTokens: deptTokens, isGeneralDept: isGeneralDept, inferDepartment: inferDepartment, deptOffers: deptOffers,
