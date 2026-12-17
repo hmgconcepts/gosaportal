@@ -512,6 +512,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/crud.js"></script>
 <script src="assets/js/term-context.js"></script>
 <script src="assets/js/push-ledger.js"></script>
+<script src="assets/js/report-canon.js"></script>
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/analytics.js"></script>
 <script src="assets/js/app.js"></script>
@@ -527,6 +528,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 const TO={
  async init(){
   const box=document.getElementById('to-view');
+  if(!box) return;                     /* the auth guard owns the page until sign-in */
   if(!sb){box.innerHTML='<div class="card">Database not configured. Add Supabase keys in assets/js/config.js.</div>';return;}
   const {data:{user}} = await sb.auth.getUser().then(r=>r, ()=>({data:{user:null}}));
   if (!window.SC_PROFILE && window.App && !App.currentRole) { setTimeout(()=>TO.init(), 500); return; }

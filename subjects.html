@@ -513,6 +513,15 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         
       </div>
       
+
+      <div class="card" id="subj-scope-card" style="margin-bottom:16px;background:#f8fafc">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <div><strong>🧭 Who studies what — level, department and class mapping</strong>
+          <div style="font-size:.84rem;color:var(--gray-700)">Every sheet decides who sees a subject from these three fields. A blank level means “everyone”; a blank department on a senior subject means every department; no ticked class means the subject is offered to all of them.</div></div>
+          <button class="btn btn-sm btn-outline" onclick="SubjScope.render()">↻ Check the mapping</button>
+        </div>
+        <div id="subj-scope-out" style="margin-top:10px"><span class="pulse">Reading the Subjects page…</span></div>
+      </div>
       <div class="table-wrap"><table id="subjects-table"><thead><tr><th>Loading…</th></tr></thead><tbody><tr><td><span class="pulse">Loading…</span></td></tr></tbody></table></div>
       <script>document.addEventListener('DOMContentLoaded',function(){ if(window.CRUD) CRUD.renderList('subjects'); });</script>
     </div>
@@ -543,6 +552,113 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/analytics.js"></script>
 <script src="assets/js/app.js"></script>
+<script>
+/* V12.97 (items 12, 13, 18) — LEVEL, DEPARTMENT AND CLASS MAPPING, SHOWN.
+   The Subjects page has recorded `level`, `department` and `classes` since V9.9 and
+   the report engine reads all three (subject-scope.js), but the page never showed
+   them: a school could not see which subjects it had left blank, and a senior sheet
+   could still print a junior subject after an upload. This panel reads the three
+   fields back and states, subject by subject and class by class, exactly what the
+   sheet will print. It writes nothing. */
+window.SubjScope = {
+  _subjects: [], _classes: [], _students: [],
+  async load(){
+    const db = window.sb; if(!db) return false;
+    try{
+      const [sr,cr,tr] = await Promise.all([
+        db.from('subjects').select('id,name,code,level,department,classes,teacher').order('name').limit(600),
+        db.from('classes').select('name,level').order('name').limit(400),
+        db.from('students').select('class,department').limit(4000)
+      ]);
+      this._subjects = (sr&&sr.data)||[];
+      this._classes  = (cr&&cr.data)||[];
+      this._students = (tr&&tr.data)||[];
+      return true;
+    }catch(e){ return false; }
+  },
+  _levelOf(s){
+    const S = window.SCSubjects;
+    if(S && S.levelOfSubject){ const l = S.levelOfSubject(s && s.level, s && s.name); return l || 'GENERAL'; }
+    const l = String((s&&s.level)||'').trim().toLowerCase();
+    if(/jss|junior|basic/.test(l)) return 'JSS';
+    if(/sss|senior|high/.test(l)) return 'SSS';
+    return 'GENERAL';
+  },
+  _classesOf(s){
+    const c = s && s.classes;
+    if(Array.isArray(c)) return c.filter(Boolean);
+    if(typeof c === 'string') return c.split(',').map(x=>x.trim()).filter(Boolean);
+    return [];
+  },
+  _deptsOfClass(name){
+    const d = {};
+    this._students.forEach(x=>{ if(String(x.class||'').trim().toLowerCase()===String(name||'').trim().toLowerCase() && x.department) d[String(x.department)] = 1; });
+    return Object.keys(d);
+  },
+  _esc(v){ return String(v==null?'':v).replace(/[&<>"']/g, function(m){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]; }); },
+  async render(){
+    const out = document.getElementById('subj-scope-out');
+    if(!out) return;
+    out.innerHTML = '<span class="pulse">Reading the Subjects page\u2026</span>';
+    const ok = await this.load();
+    if(!ok){ out.innerHTML = '<div class="notice notice-error">The database is not configured, so the mapping cannot be read. Nothing was changed.</div>'; return; }
+    const subj = this._subjects, classes = this._classes;
+    if(!subj.length){
+      out.innerHTML = '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>No subjects are registered yet.</b> Add them with <b>+ Add new</b> above \u2014 each one carries a level, a department and the classes that take it.</div>';
+      return;
+    }
+    const noLevel = subj.filter(s=>!String(s.level||'').trim() && this._levelOf(s)==='GENERAL');
+    const noDept  = subj.filter(s=>!String(s.department||'').trim() && this._levelOf(s)==='SSS');
+    const noClass = subj.filter(s=>!this._classesOf(s).length);
+    const rows = subj.map(s=>{
+      const lvl = this._levelOf(s);
+      const lvlCell = String(s.level||'').trim()
+        ? this._esc(s.level)
+        : (lvl==='GENERAL' ? '<span style="color:#b45309">\u26a0\ufe0f blank \u2014 offered to every level</span>' : '<span style="color:#166534">from the name: '+lvl+'</span>');
+      const dept = String(s.department||'').trim();
+      const deptCell = dept ? this._esc(dept)
+        : (lvl==='SSS' ? '<span style="color:#b45309">\u26a0\ufe0f blank \u2014 every department</span>' : '<span style="color:#64748b">general</span>');
+      const cls = this._classesOf(s);
+      const clsCell = cls.length ? cls.map(c=>'<span class="badge" style="background:#eef2ff;color:#3730a3;margin:0 2px">'+this._esc(c)+'</span>').join('') : '<span style="color:#b45309">\u26a0\ufe0f none ticked \u2014 all classes</span>';
+      return '<tr><td><b>'+this._esc(s.name)+'</b>'+(s.code?'<br><small style="color:#64748b">'+this._esc(s.code)+'</small>':'')+'</td>'
+        +'<td>'+lvlCell+'</td><td>'+deptCell+'</td><td style="font-size:.8rem">'+clsCell+'</td>'
+        +'<td style="font-size:.8rem">'+this._esc(s.teacher||'\u2014')+'</td>'
+        +'<td><button class="btn btn-sm btn-outline" onclick="CRUD.openForm(\'subjects\',\''+this._esc(s.id)+'\')">\u270f\ufe0f Fix</button></td></tr>';
+    }).join('');
+    const perClass = classes.map(c=>{
+      const depts = this._deptsOfClass(c.name);
+      let names = [];
+      const S = window.SCSubjects;
+      try{
+        if(S && S.forClass) names = S.forClass(subj, {className:c.name}, depts);
+        else names = subj.filter(s=>{ const cl=this._classesOf(s); return !cl.length || cl.some(x=>String(x).toLowerCase()===String(c.name).toLowerCase()); }).map(s=>s.name);
+      }catch(_){ names = []; }
+      if(!names.length) return '<tr><td><b>'+this._esc(c.name)+'</b></td><td colspan="3" style="color:#b91c1c">Nothing would print \u2014 no subject matches this class\u2019s level and department.</td></tr>';
+      return '<tr><td><b>'+this._esc(c.name)+'</b>'+(c.level?' <small style="color:#64748b">'+this._esc(c.level)+'</small>':'')+'</td>'
+        +'<td>'+(depts.length?depts.map(d=>'<span class="badge" style="background:#f1f5f9;color:#334155;margin:0 2px">'+this._esc(d)+'</span>').join(''):'<span style="color:#64748b">no department recorded</span>')+'</td>'
+        +'<td style="font-size:.8rem">'+this._esc(names.join(' \u00b7 '))+'</td><td style="text-align:right"><b>'+names.length+'</b></td></tr>';
+    }).join('');
+    const tone = (!noLevel.length && !noDept.length) ? '#f0fdf4;border-color:#86efac;color:#166534' : '#fffbeb;border-color:#fcd34d;color:#78350f';
+    out.innerHTML =
+      '<div class="notice" style="background:'+tone+'">'
+      +'<b>'+subj.length+' subject(s)</b> \u00b7 <b>'+noLevel.length+'</b> with no level (offered to every level) \u00b7 <b>'+noDept.length+'</b> senior subject(s) with no department (offered to every department) \u00b7 <b>'+noClass.length+'</b> with no class ticked (offered to every class).'
+      +((noLevel.length||noDept.length)?'<br>Each blank is a subject that can print on the wrong sheet. Press <b>\u270f\ufe0f Fix</b> on a row to set it \u2014 the sheet is corrected the next time it is built.':'<br>Every subject carries its level, department and class list, so no sheet can print a subject the class does not take.')
+      +'</div>'
+      +'<h4 style="margin:12px 0 4px">Every subject, as the sheet reads it</h4>'
+      +'<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Subject</th><th>Level</th><th>Department</th><th>Classes taking it</th><th>Teacher</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+      +'<h4 style="margin:14px 0 4px">Class by class \u2014 what that class\u2019s sheet will print</h4>'
+      +'<p style="font-size:.82rem;color:#475569;margin:0 0 6px">A JSS class takes the junior subjects; an SSS class takes the senior general subjects plus its own department\u2019s. A learner\u2019s department comes from the Students page.</p>'
+      +'<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Class</th><th>Department(s) present</th><th>Subjects printed</th><th>Count</th></tr></thead><tbody>'+perClass+'</tbody></table></div>';
+  }
+};
+document.addEventListener('DOMContentLoaded', function(){
+  if(window.SubjScope) SubjScope.render();
+  document.addEventListener('click', function(ev){
+    const t = ev.target;
+    if(t && t.tagName === 'BUTTON' && /Refresh/i.test(t.textContent||'') && window.SubjScope) setTimeout(()=>SubjScope.render(), 700);
+  });
+});
+</script>
 <script>
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { if (window.Notifications && Notifications.init) if (window.Notifications && Notifications.init) if (window.Notifications && Notifications.init) Notifications.init(sb, reg); if (window.Voting && Voting.init) if (window.Voting && Voting.init) if (window.Voting && Voting.init) Voting.init(sb); }).catch(() => { if (window.Notifications && Notifications.init) if (window.Notifications && Notifications.init) if (window.Notifications && Notifications.init) Notifications.init(sb); });
   else { if (window.Notifications && Notifications.init) if (window.Notifications && Notifications.init) if (window.Notifications && Notifications.init) Notifications.init(sb); if (window.Voting && Voting.init) if (window.Voting && Voting.init) if (window.Voting && Voting.init) Voting.init(sb); }
