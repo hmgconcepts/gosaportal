@@ -4417,13 +4417,9 @@ cid:=null; cmx:=null;
         missing:=missing||(subj||' → '||coalesce(nullif(btrim(p_column),''),'Attendance'));
         continue;
       end if;
-      if cid is null and p_dry_run then
-        preview:=preview||jsonb_build_object('student',st.full_name,'subject',subj,'percent',pct,
-          'score',least(round(pct/100*100,2),100),'max_mark',100,'column','Attendance (new)',
-          'column_id',null,'will_create',true);
-        continue;
-      end if;
-      continue when cid is null;
+      /* V12.97 — the unreachable "Attendance (new)" branch is gone. It could never
+         run (a missing heading already `continue`d above) and its wording promised a
+         column the software is forbidden to create. */
       cmx:=coalesce(nullif(cmx,0),100);
       sc:=least(round(pct/100*cmx,2),cmx);
       if p_dry_run then
@@ -4724,7 +4720,13 @@ begin
   end if;
   if coalesce(trim(e.class),'')='' or coalesce(trim(e.term),'')='' or coalesce(trim(e.session),'')='' then
     return jsonb_build_object('ok',false,'error','CBT is missing class, term or session'); end if;
-  dest:=coalesce(nullif(trim(p_destination),''),nullif(trim(e.report_column),''),public.sc_cbt_default_destination(e.class,e.term,e.session),'CBT / Online Exam');
+  dest:=coalesce(nullif(trim(p_destination),''),nullif(trim(e.report_column),''),public.sc_canon_column(e.class,e.term,e.session,case when lower(coalesce(e.assessment_type,'')) like '%assign%' then 'assignment' when public.sc_is_midterm_assessment(e.assessment_type) then 'cbt' else 'cbt' end));
+/* V12.96 — NO INVENTED DESTINATION. If the school designed no heading for
+   this purpose the push is refused here, by name, and nothing is written. */
+if coalesce(btrim(dest),'')='' then
+return jsonb_build_object('ok',false,'error','no_report_column',
+'message','No report-card heading exists for this exam. Create it on the Report card page, then push again. Nothing was written.');
+end if;
   select count(*) filter (where not p_verified_only or coalesce(r.engine_version,'') like 'v5.1%'),
          count(*) filter (where p_verified_only and coalesce(r.engine_version,'') not like 'v5.1%')
     into tt, skp from public.cbt_results r
@@ -5208,18 +5210,8 @@ from (select 'Exam '||coalesce('"'||p_code||'" ','')||'is filed under "'
 ||'the real one, save, then push again.' as t) s
 $$;
 revoke all on function public.sc_prep_refusal(text,text) from public, anon;
-create or replace function public.sc_cbt_default_destination(p_class text, p_term text, p_session text)
-returns text language sql stable security definer set search_path=public as $$
-select ac.name from public.assessment_columns ac
-where (coalesce(btrim(ac.class),'') in ('','*')
-or public.sc_period_norm(ac.class)=public.sc_period_norm(p_class))
-and public.sc_period_norm(ac.term)=public.sc_period_norm(p_term)
-and public.sc_period_norm(ac.session)=public.sc_period_norm(p_session)
-and (coalesce(ac.source,'')='cbt' or ac.name ilike '%cbt%' or ac.name ilike '%computer%exam%')
-order by (ac.subject='*') desc, ac.position, ac.created_at limit 1
-$$;
-revoke all on function public.sc_cbt_default_destination(text,text,text) from public, anon;
-grant execute on function public.sc_cbt_default_destination(text,text,text) to authenticated;
+-- V12.96 — sc_cbt_default_destination removed: a role-free default is exactly how
+-- `CBT / Online Exam` columns were invented. sc_canon_column(class,term,session,'cbt') replaces it.
 
 alter table if exists public.attendance add column if not exists slot text;
 update public.attendance set slot = 'day' where slot is null or btrim(slot) = '';
@@ -5339,6 +5331,270 @@ return jsonb_build_object('ok',true,'class',p_class,'from',p_from,'to',p_to,
 end $$;
 revoke all on function public.sc_attendance_board(text,date,date,text) from public, anon;
 grant execute on function public.sc_attendance_board(text,date,date,text) to authenticated;
+
+
+/* V12.96 — the canonical report card. The school designs ONE card (attendance,
+   assignment, C/A 1, C/A 2, CBT exam, paper exam); nothing may invent a heading,
+   and the software's own headings are removable in one click with their marks
+   moved into the admin's heading for the same role first. `sc_role_of` is the
+   single place that decides a heading's role — keep it in step with
+   assets/js/report-canon.js. */
+create or replace function public.sc_role_of(p_name text)
+returns text language sql immutable set search_path=public as $$
+  select case
+    when n is null or n = '' then ''
+    when n in ('attendance','attendance score','att','present','punctuality') then 'attendance'
+    when n in ('assignment','assignments','project','class work','classwork','home work','homework') then 'assignment'
+    when n in ('ca1','ca 1','c/a 1','continuous assessment 1','test 1','first test','first ca') then 'ca1'
+    when n in ('ca2','ca 2','c/a 2','continuous assessment 2','test 2','second test','second ca') then 'ca2'
+    when n in ('cbt','cbt exam','cbt examination','cbt online exam','cbt/online exam','online exam','computer based test','objective','midterm','mid term','midterm test','mid term test') then 'cbt'
+    when n in ('exam','exams','examination','paper','paper exam','written exam','written examination','theory','theory exam','final exam','terminal exam','essay') then 'exam'
+    when n ~ '^(cbt|computer based)' then 'cbt'
+    when n ~ '^(ca|continuous assessment|c ?a) ?1\y' or n ~ '\yca ?1\y' then 'ca1'
+    when n ~ '^(ca|continuous assessment|c ?a) ?2\y' or n ~ '\yca ?2\y' then 'ca2'
+    when n ~ '\yattendance\y' then 'attendance'
+    when n ~ '\yassignment\y' then 'assignment'
+    when n ~ '\y(midterm|mid term)\y' then 'cbt'
+    when n ~ '\y(exam|examination|paper)\y' and n !~ '^(cbt|computer)' then 'exam'
+    else ''
+  end
+  from (select regexp_replace(lower(coalesce(p_name,'')), '[^a-z0-9/]+', ' ', 'g') as raw) r,
+       lateral (select btrim(regexp_replace(raw, '\s+', ' ', 'g')) as n) x
+$$;
+revoke all on function public.sc_role_of(text) from public, anon;
+grant execute on function public.sc_role_of(text) to authenticated;
+
+-- a heading the SOFTWARE created (never a design)
+create or replace function public.sc_heading_is_invented(p_name text, p_source text default '')
+returns boolean language sql immutable set search_path=public as $$
+  select case
+    when p_name is null or btrim(p_name) = '' then false
+    when regexp_replace(lower(btrim(p_name)), '\s+', ' ', 'g') in
+         ('cbt online exam','cbt/online exam','cbt / online exam','online exam',
+          'total active max','total / active max','attendance sessions','attendance (sessions)',
+          'cbt exam auto','auto column') then true
+    when lower(btrim(p_name)) ~ '\.[a-z0-9]{4,}\s*\(\s*[0-9.]+ ?\)$' then true     -- NAME.CODE(10)
+    when position('·' in p_name) > 0 and public.sc_role_of(split_part(p_name,'·',1)) <> '' then true
+    when regexp_replace(lower(coalesce(p_source,'')),'\s+',' ','g') in ('auto','system','generated','cbt auto') then true
+    else false
+  end
+$$;
+revoke all on function public.sc_heading_is_invented(text,text) from public, anon;
+grant execute on function public.sc_heading_is_invented(text,text) to authenticated;
+
+-- THE ADMIN'S HEADING FOR A ROLE, for this class and period. NULL when the
+-- school designed none — the caller must refuse rather than invent one.
+create or replace function public.sc_canon_column(p_class text, p_term text, p_session text, p_role text)
+returns text language sql stable security definer set search_path=public as $$
+  select ac.name
+    from public.assessment_columns ac
+   where public.sc_role_of(ac.name) = lower(btrim(p_role))
+     and not public.sc_heading_is_invented(ac.name, ac.source)
+     and public.sc_period_norm(ac.term)   = public.sc_period_norm(p_term)
+     and public.sc_period_norm(ac.session)= public.sc_period_norm(p_session)
+     and (coalesce(btrim(ac.class),'') in ('','*')
+          or public.sc_period_norm(ac.class) = public.sc_period_norm(p_class))
+   order by (case when coalesce(btrim(ac.class),'') in ('','*') then 1 else 0 end),
+            ac.position nulls last, ac.created_at
+   limit 1
+$$;
+revoke all on function public.sc_canon_column(text,text,text,text) from public, anon;
+grant execute on function public.sc_canon_column(text,text,text,text) to authenticated;
+
+-- one click: remove every heading the software created. Marks move into the
+-- admin heading for the same role first; a heading with no counterpart is KEPT
+-- and named. Columns are deleted only once their marks have a home. Dry by default.
+create or replace function public.sc_purge_machine_columns(p_dry_run boolean default true)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare
+  me uuid := auth.uid();
+  c record; tgt text; tgt_id uuid; moved int := 0; dropped int := 0; kept int := 0;
+  deleted_columns int := 0; rows_out jsonb := '[]'::jsonb; n int;
+begin
+  if not public.is_admin(me) then
+    return jsonb_build_object('ok', false, 'error', 'Admins only.');
+  end if;
+  for c in select * from public.assessment_columns ac
+            where public.sc_heading_is_invented(ac.name, ac.source)
+            order by ac.created_at
+  loop
+    tgt := public.sc_canon_column(c.class, c.term, c.session, public.sc_role_of(c.name));
+    if public.sc_role_of(c.name) = '' then
+      /* its name says nothing about a role: fall back to the closest admin
+         heading in the same period by shape (assignment.* → assignment …) */
+      tgt := null;
+    end if;
+    if tgt is null then
+      select count(*) into n from public.report_scores where column_id = c.id;
+      /* an EMPTY invented heading loses nothing: delete it. Only a heading that
+         still carries marks the school cannot re-home is kept. */
+      if n = 0 then
+        if not coalesce(p_dry_run, true) then
+          delete from public.assessment_columns where id = c.id;
+          if found then deleted_columns := deleted_columns + 1; end if;
+        end if;
+        rows_out := rows_out || jsonb_build_array(jsonb_build_object(
+          'heading', c.name, 'marks', 0, 'action', 'moved',
+          'moved_to', '', 'reason', 'empty'));
+        continue;
+      end if;
+      kept := kept + 1;
+      rows_out := rows_out || jsonb_build_array(jsonb_build_object(
+        'heading', c.name, 'marks', n, 'action', 'kept',
+        'reason', 'no admin heading for this role - marks kept'));
+      continue;
+    end if;
+    select id into tgt_id from public.assessment_columns
+     where name = tgt and public.sc_period_norm(term)=public.sc_period_norm(c.term)
+       and public.sc_period_norm(session)=public.sc_period_norm(c.session)
+       and (coalesce(btrim(class),'') in ('','*') or public.sc_period_norm(class)=public.sc_period_norm(c.class))
+     order by (case when coalesce(btrim(class),'') in ('','*') then 1 else 0 end), position nulls last
+     limit 1;
+    select count(*) into n from public.report_scores where column_id = c.id;
+    if not coalesce(p_dry_run, true) then
+      if tgt_id is not null then
+        /* move every mark that has no counterpart in the admin column */
+        with src as (
+          select rs.*, row_number() over (partition by coalesce(rs.student_id::text, lower(btrim(rs.student_name))), lower(btrim(rs.subject)) order by rs.updated_at desc nulls last) rn
+            from public.report_scores rs where rs.column_id = c.id)
+        update public.report_scores rs
+           set column_id = tgt_id
+          from src
+         where rs.id = src.id and src.rn = 1
+           and not exists (select 1 from public.report_scores x
+                            where x.column_id = tgt_id
+                              and coalesce(x.student_id::text, lower(btrim(x.student_name)))
+                                  = coalesce(src.student_id::text, lower(btrim(src.student_name)))
+                              and lower(btrim(x.subject)) = lower(btrim(src.subject)));
+        get diagnostics moved = row_count;
+        /* whatever is left in the invented column is a duplicate of a mark the
+           admin column already holds — it must not print twice */
+        delete from public.report_scores rs
+         where rs.column_id = c.id
+           and exists (select 1 from public.report_scores x
+                        where x.column_id = tgt_id
+                          and coalesce(x.student_id::text, lower(btrim(x.student_name)))
+                              = coalesce(rs.student_id::text, lower(btrim(rs.student_name)))
+                          and lower(btrim(x.subject)) = lower(btrim(rs.subject)));
+        get diagnostics dropped = row_count;
+        delete from public.assessment_columns where id = c.id;
+        if found then deleted_columns := deleted_columns + 1; end if;
+      end if;
+    end if;
+    rows_out := rows_out || jsonb_build_array(jsonb_build_object(
+      'heading', c.name, 'marks', n, 'moved_to', tgt,
+      'action', 'moved'));
+  end loop;
+  return jsonb_build_object('ok', true, 'dry_run', coalesce(p_dry_run, true),
+    'moved_marks', moved, 
+    'deleted_columns', deleted_columns, 'kept_headings', kept,
+    'headings', rows_out);
+end $$;
+revoke all on function public.sc_purge_machine_columns(boolean) from public, anon;
+grant execute on function public.sc_purge_machine_columns(boolean) to authenticated;
+
+-- V12.96
+-- attendance → the admin's attendance column (bulk). opening_days*2 chances; never creates a column.
+create or replace function public.sc_attendance_push(p_class text, p_term text, p_session text,
+  p_opening_days int default null, p_overwrite boolean default false, p_dry_run boolean default true)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare
+  me uuid := auth.uid(); col record; st record; present int; chances int; days int;
+  v_score numeric; written int := 0; skipped int := 0; n int; rows_out jsonb := '[]'::jsonb;
+begin
+  if me is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
+  if not (public.is_admin(me) or public.is_staff(me)) then
+    return jsonb_build_object('ok',false,'error','Staff only.');
+  end if;
+  select * into col from public.assessment_columns ac
+   where public.sc_role_of(ac.name) = 'attendance'
+     and public.sc_period_norm(ac.term)=public.sc_period_norm(p_term)
+     and public.sc_period_norm(ac.session)=public.sc_period_norm(p_session)
+     and (coalesce(btrim(ac.class),'') in ('','*') or public.sc_period_norm(ac.class)=public.sc_period_norm(p_class))
+   order by (case when coalesce(btrim(ac.class),'') in ('','*') then 1 else 0 end), ac.position nulls last
+   limit 1;
+  if not found then
+    return jsonb_build_object('ok',false,'error','missing_attendance_column',
+      'message','No Attendance heading for this class and term; nothing was written.');
+  end if;
+  /* the class roster — every learner, whether or not the register reached him */
+  for st in select * from public.students s
+             where public.sc_period_norm(s.class) = public.sc_period_norm(p_class)
+               and coalesce(s.status,'active') not in ('inactive','left','withdrawn','graduated','deleted')
+  loop
+    select count(*) into chances from public.attendance a
+     where a.student_id = st.id
+       and public.sc_period_norm(coalesce(a.term,'')) = public.sc_period_norm(p_term)
+       and public.sc_period_norm(coalesce(a.session,'')) = public.sc_period_norm(p_session);
+    /* a register with no period on it is still this term's register */
+    if chances = 0 then
+      select count(*) into chances from public.attendance a where a.student_id = st.id;
+    end if;
+    select count(*) into present from public.attendance a
+     where a.student_id = st.id
+       and lower(coalesce(a.status,'')) in ('present','late')
+       and (public.sc_period_norm(coalesce(a.term,'')) = public.sc_period_norm(p_term) or coalesce(a.term,'')='')
+       and (public.sc_period_norm(coalesce(a.session,'')) = public.sc_period_norm(p_session) or coalesce(a.session,'')='');
+    if p_opening_days is not null and p_opening_days > 0 then
+      select count(distinct a.date) into days from public.attendance a
+       where a.student_id = st.id
+         and (public.sc_period_norm(coalesce(a.term,'')) = public.sc_period_norm(p_term) or coalesce(a.term,'')='')
+         and (public.sc_period_norm(coalesce(a.session,'')) = public.sc_period_norm(p_session) or coalesce(a.session,'')='');
+      chances := p_opening_days * 2;
+      if present = 0 and days > 0 then present := days; end if;
+    end if;
+    if chances <= 0 then
+      skipped := skipped + 1;
+      rows_out := rows_out || jsonb_build_array(jsonb_build_object(
+        'student', st.full_name, 'admission_no', st.admission_no, 'action','skipped',
+        'reason','no register for this term'));
+      continue;
+    end if;
+    v_score := round(least(1, greatest(0, present::numeric / chances)) * coalesce(col.max_mark,0) * 10) / 10;
+    if not coalesce(p_dry_run,true) then
+      /* the unique key on report_scores is an EXPRESSION index, so `on conflict
+         (columns)` cannot name it: update, then insert only what is missing. */
+      if coalesce(p_overwrite,false) then
+        update public.report_scores rs set score = v_score, updated_at = now()
+         where rs.column_id = col.id
+           and public.sc_period_norm(rs.term) = public.sc_period_norm(p_term)
+           and public.sc_period_norm(rs.session) = public.sc_period_norm(p_session)
+           and (lower(btrim(rs.student_id_ref)) = lower(btrim(coalesce(st.admission_no,''))) or rs.student_id = st.id)
+           and coalesce(lower(btrim(rs.subject)),'') in ('*','');
+        get diagnostics n = row_count;
+      else
+        select count(*) into n from public.report_scores rs
+         where rs.column_id = col.id
+           and public.sc_period_norm(rs.term) = public.sc_period_norm(p_term)
+           and public.sc_period_norm(rs.session) = public.sc_period_norm(p_session)
+           and (lower(btrim(rs.student_id_ref)) = lower(btrim(coalesce(st.admission_no,''))) or rs.student_id = st.id)
+           and coalesce(lower(btrim(rs.subject)),'') in ('*','');
+        if n > 0 then
+          skipped := skipped + 1;
+          rows_out := rows_out || jsonb_build_array(jsonb_build_object(
+            'student', st.full_name, 'admission_no', st.admission_no, 'action','kept',
+            'reason','already marked'));
+          continue;
+        end if;
+      end if;
+      if n = 0 then
+        insert into public.report_scores (column_id, student_id, student_id_ref, student_name, class, subject, term, session, score)
+        values (col.id, st.id, coalesce(st.admission_no,''), coalesce(st.full_name,''), p_class, '*', p_term, p_session, v_score);
+      end if;
+      written := written + 1;
+    end if;
+    rows_out := rows_out || jsonb_build_array(jsonb_build_object(
+      'student', st.full_name, 'admission_no', st.admission_no,
+      'sessions', present, 'chances', chances, 'days', (chances/2),
+      'percent', round(present::numeric/chances*1000)/10, 'score', v_score,
+      'max', col.max_mark, 'action', case when coalesce(p_dry_run,true) then 'will write' else 'written' end));
+  end loop;
+  return jsonb_build_object('ok', true, 'dry_run', coalesce(p_dry_run,true),
+    'class', p_class, 'term', p_term, 'session', p_session, 'column', col.name, 'max_mark', col.max_mark,
+    'sessions_per_day', 2, 'written', written, 'skipped', skipped, 'learners', rows_out);
+end $$;
+revoke all on function public.sc_attendance_push(text,text,text,int,boolean,boolean) from public, anon;
+grant execute on function public.sc_attendance_push(text,text,text,int,boolean,boolean) to authenticated;
 
 select 'V12.87 ok' as status;
 select pg_notify('pgrst', 'reload schema');

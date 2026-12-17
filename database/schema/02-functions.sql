@@ -3027,7 +3027,13 @@ if coalesce(p_require_midterm,false) and not public.sc_is_midterm_assessment(e.a
 return jsonb_build_object('ok',false,'error','purpose_filter_mismatch','message','Midterm-only push selected, but this exam is not a Mid-term Assessment. Refresh the preview.');
 end if;
 select p.id into actor_profile from public.profiles p where p.id=me;
-dest:=coalesce(nullif(trim(p_destination),''),nullif(trim(e.report_column),''),public.sc_cbt_default_destination(e.class,e.term,e.session),'CBT / Online Exam');
+dest:=coalesce(nullif(trim(p_destination),''),nullif(trim(e.report_column),''),public.sc_canon_column(e.class,e.term,e.session,case when lower(coalesce(e.assessment_type,'')) like '%assign%' then 'assignment' when public.sc_is_midterm_assessment(e.assessment_type) then 'cbt' else 'cbt' end));
+/* V12.96 — NO INVENTED DESTINATION. If the school designed no heading for
+   this purpose the push is refused here, by name, and nothing is written. */
+if coalesce(btrim(dest),'')='' then
+return jsonb_build_object('ok',false,'error','no_report_column',
+'message','No report-card heading for this exam; nothing was written.');
+end if;
 if coalesce(trim(e.class),'')='' or coalesce(trim(e.term),'')='' or coalesce(trim(e.session),'')='' then
 return jsonb_build_object('ok',false,'error','CBT is missing class, term, or session metadata');
 end if;
