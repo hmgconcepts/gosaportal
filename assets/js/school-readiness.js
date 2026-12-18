@@ -305,7 +305,7 @@
     var out = await Promise.all([
       get(db.from('students').select('id,full_name,admission_no,class,status,department').limit(20000), []),
       get(db.from('classes').select('*').limit(500), []),
-      get(db.from('subjects').select('name,level,department').limit(2000), [])
+      get(db.from('subjects').select('name,level,department,classes').limit(2000), [])
     ]);
     return {
       learners: out[0].data || [], classes: out[1].data || [], subjects: out[2].data || [],
@@ -343,11 +343,65 @@
     catch (e) { if (host) host.innerHTML = '<div class="card"><b>Could not audit the school:</b> ' + esc((e && e.message) || e) + '</div>'; return null; }
     if (host) {
       host.innerHTML = html(roll)
-        + '<div style="margin-top:8px"><button class="btn btn-outline" onclick="SCSchoolReadiness.exportCsv()">⬇ Export CSV</button> '
+        + '<div style="margin-top:8px"><button class="btn btn-primary" style="background:#b45309;border-color:#92400e" onclick="SCSchoolReadiness.fixAll()">🔧 Repair everything that can be repaired</button> '
+        + '<button class="btn btn-outline" onclick="SCSchoolReadiness.exportCsv()">⬇ Export CSV</button> '
         + '<button class="btn btn-outline" onclick="SCSchoolReadiness.showText()">📄 Plain-text report</button></div>';
     }
     G._srLast = roll;
     return roll;
+  }
+
+  /* V13.0 (items 17/18) — "Audit this class" and "Whole-school readiness" must be
+     INSTRUCTIVE and must FIX. The roll-up already says what is wrong, class by class;
+     what was missing is the hand that does the work. This runs the publish gate's own
+     repair for every class in the roll-up (one repair, not a second definition of one),
+     then audits the school AGAIN and prints before → after, counted fresh — so the
+     person who pressed the button sees the number move or sees the honest reason it
+     cannot (a missing comment, an untaken register: things a button may not invent). */
+  async function fixAll() {
+    var roll = G._srLast;
+    var T = G.SCTerm, cur = { term: '', session: '' };
+    try { if (T && T.resolve) cur = await T.resolve(G.sb); } catch (_) { }
+    var term = (roll && roll.term) || (document.getElementById('rp-term') || {}).value || cur.term || '';
+    var session = (roll && roll.session) || (document.getElementById('rp-session') || {}).value || cur.session || '';
+    var host = document.getElementById('sr-host') || document.getElementById('rp-body');
+    var before = roll ? {
+      undone: (roll.undone || []).length,
+      errors: (roll.errors || []).length,
+      classes: (roll.byClass || []).length,
+      notReady: (roll.byClass || []).filter(function (r) { return /NOT READY/.test(String(r.verdict)); }).length
+    } : null;
+    if (host) host.innerHTML = '<div class="card"><span class="pulse">Repairing every class…</span></div>';
+    var RR = G.RR, done = [], after = null;
+    if (!RR || !RR.fixAll) {
+      if (host) host.innerHTML = '<div class="card"><b>The repair cannot run on this page.</b> The publish gate (result-readiness.js) is not loaded here — open Reports and run it there.</div>';
+      return null;
+    }
+    try { var rep = await RR.fixAll(term, session); done.push(rep); } catch (e) { done.push({ html: '<div class="notice notice-error">' + esc(String((e && e.message) || e)) + '</div>' }); }
+    try { after = await auditSchool(term, session); } catch (_) { }
+    var a = after ? {
+      undone: (after.undone || []).length, errors: (after.errors || []).length,
+      classes: (after.byClass || []).length,
+      notReady: (after.byClass || []).filter(function (r) { return /NOT READY/.test(String(r.verdict)); }).length
+    } : null;
+    var moved = before && a ? (before.undone - a.undone) : null;
+    var htmlOut = '<div class="card"><h3 style="margin-top:0">🔧 Repair the whole school</h3>'
+      + (before && a
+        ? '<div class="notice" style="background:' + (a.undone ? '#fffbeb;border-color:#fcd34d;color:#78350f' : '#f0fdf4;border-color:#86efac;color:#166534') + '">'
+          + '<b>Before:</b> ' + before.undone + ' undone item(s) across ' + before.classes + ' class(es), ' + before.notReady + ' class(es) not ready · '
+          + '<b>After:</b> ' + a.undone + ' undone, ' + a.notReady + ' not ready'
+          + (moved != null ? ' — <b>' + (moved > 0 ? moved + ' item(s) cleared' : moved === 0 ? 'nothing could be cleared automatically' : 'the count went UP by ' + (-moved) + ', which means new marks arrived while the repair ran') + '</b>' : '')
+          + '<br><span style="font-size:.82rem">Counted again after the repair, not remembered. Anything still listed needs a person: a comment to write, a register to take, a mark to enter.</span></div>'
+        : '')
+      + done.map(function (d) { return (d && d.html) || ''; }).join('')
+      + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">'
+      + '<button class="btn btn-primary" onclick="SCSchoolReadiness.run()">↻ Audit again</button>'
+      + '<button class="btn btn-outline" onclick="SCSchoolReadiness.exportCsv()">⬇ Export CSV</button>'
+      + '<button class="btn btn-outline" onclick="SCSchoolReadiness.showText()">📄 Plain-text report</button>'
+      + '</div></div>';
+    if (host) host.innerHTML = htmlOut;
+    G._srLast = after || roll;
+    return { before: before, after: a, results: done };
   }
 
   function exportCsv() {
@@ -369,6 +423,7 @@
   return {
     rollup: rollup, html: html, csv: csv, reportText: reportText,
     gather: gather, auditSchool: auditSchool, run: run, exportCsv: exportCsv, showText: showText,
+    fixAll: fixAll,
     teacherOf: teacherOf, deptOf: deptOf
   };
 });

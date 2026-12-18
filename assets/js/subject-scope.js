@@ -78,6 +78,16 @@
     /* "jss 1a" -> "jss 1", "sss 2b" -> "sss 2"; a name without a trailing arm keeps its shape */
     /* "jss 1a" -> "jss 1" (the arm letters sit right after the digit); a name with no
        digit before the letters keeps its shape ("primary blue" is a class, not an arm). */
+    /* V13.1 (item 19) — a school writes arms many ways: "SSS 2A", "SSS 2A (Blue)",
+       "SSS 2 - Blue", "SSS 2A/Science". The mapping is stored against "SSS 2A", so the
+       base has to see through all of them or a correctly mapped class looks unmapped and
+       the subject dropdown empties. */
+    /* norm() has already flattened the punctuation, so "(Blue)" arrives as "blue" and
+       "- Science" as "science". The honest base is the level and the number; anything
+       after it is an arm, a colour, a stream or a department, and the school's mapping
+       is stored against the level and the number. */
+    var m = n.match(/^([a-z]+)\s*(\d+)/);
+    if (m) return (m[1] + ' ' + m[2]).trim();
     return n.replace(/(\d)\s*[a-z]{1,3}$/, '$1').trim();
   }
   function mappedClasses(s) {
@@ -91,7 +101,17 @@
     var mapped = mappedClasses(s);
     if (!mapped.length) return null;
     var k = key(className), b = key(classBase(className));
-    var hit = mapped.some(function (m) { var km = key(m); return km && (km === k || km === b); });
+    /* exact first, then arm-insensitive on BOTH sides: the mapping may say "JSS 1" while
+       the roster says "JSS 1A", or the mapping may say "SSS 2A (Blue)" while the roster
+       says "SSS 2A". Either way the same class must answer yes — this is the check that
+       decides whether a subject exists for a class at all. */
+    var hit = mapped.some(function (m) {
+      var km = key(m);
+      if (!km) return false;
+      if (km === k || km === b) return true;
+      var mb = key(classBase(m));
+      return !!mb && (mb === k || mb === b);
+    });
     return hit;
   }
 
@@ -106,12 +126,30 @@
       if (!name) return;
       var sl = levelOfSubject(s && s.level, name);
       if (lvl && sl && sl !== lvl) return;                       /* wrong level */
+      /* ==================================================================
+         V13.1 (round 74, items 6 / 19) — A DEPARTMENT MAY NARROW. IT MAY NOT ERASE.
+         ------------------------------------------------------------------
+         "The subject dropdown shows only Coding & Robotics, although subjects.html maps
+          nine subjects to that class."
+
+         Two lines caused it, and both were wrong in the same way:
+
+           if (!general && lvl === 'SSS') { if (!dept || sd !== dept) return; }
+           if (!general && lvl === 'JSS') return;
+
+         The first threw away every departmental subject whenever the caller did not know
+         the learner's department — which is every caller that does not read the students
+         table first. The second threw away every departmental subject for JUNIOR classes,
+         where the comment itself says a department is irrelevant. The only thing that
+         survived was the one subject with a blank department: "Coding & Robotics".
+
+         The rule now: an explicit class mapping on subjects.html decides which subjects a
+         class takes. A department is only used to narrow that set once we actually know
+         the learner's department, and a junior class has no departments to narrow by.
+         ================================================================== */
       var sd = norm(s && s.department);
       var general = GENERAL.indexOf(sd) !== -1;
-      if (!general && lvl === 'SSS') {
-        if (!dept || sd !== dept) return;                         /* another department */
-      }
-      if (!general && lvl === 'JSS') return;                      /* junior: department is irrelevant */
+      if (!general && lvl === 'SSS' && dept && sd && sd !== dept) return;   /* we know ours, and it is another */
       /* V13.0 — the Subjects page decides. A mapped subject that does not list this
          class is not offered here, whatever its level or department says. */
       if (mappingSays(s, ctx.className || ctx.class) === false) return;

@@ -1760,7 +1760,7 @@ const ReportEngine = {
       <text x="60" y="88" text-anchor="middle" font-family="Arial, sans-serif" font-size="4" font-weight="700" fill="${stampColor}">${new Date().toLocaleDateString()}</text>
     </svg>`;
 
-    return `<div class="report-sheet sample-report"><div class="head"><img class="logo" src="${logo}" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='${this._logoFallback()}';}else{this.style.display='none'"><div class="school"><h1>${this.esc(sc.name)}</h1><p>${this.esc(sc.address)} · ${this.esc(sc.phone)} · ${this.esc(sc.email)}</p><p style="font-style:italic;color:#7c2d12">Motto: ${this.esc(sc.motto)}</p></div><div class="photo" style="width:82px;height:92px;border:1px solid #94a3b8;border-radius:6px;overflow:hidden;background:#f8fafc">${this.photoBlock(Object.assign({},learner||{},{photo_url:(first.photo_url||learner&&learner.photo_url||''),full_name:first.student_name}),'Student photo')}</div></div><div class="title">TERMINAL REPORT SHEET — ${this.esc(ctx.term||first.term||'TERM')}, ${this.esc(ctx.session||first.session||'SESSION')}</div><table class="info"><tr><td><b>Name:</b> ${this.esc(first.student_name)}</td><td><b>Admission No:</b> ${this.esc(first.admission_no)}</td><td><b>Class:</b> ${this.esc(first.class)}</td></tr><tr><td><b>No. in Class:</b> ${classSize}</td><td><b>Attendance:</b> ${this.esc(attendanceLabel)}</td><td><b>${this.esc(posLabel.replace(/\bin class$/i,'').trim())||'Position'}:</b> ${posCell}</td></tr></table>${rankBasis?'<p class="rank-basis" style="margin:2px 0 0;font-size:9px;color:#64748b;text-align:center">'+this.esc(rankBasis)+'</p>':''}<table class="scores" style="margin-top:8px"><thead><tr><th class="left">SUBJECT</th>${scoreHead}<th>TOTAL /<br>ACTIVE MAX</th>${pol.show_grade?'<th>GRADE</th>':''}${pol.show_subject_position?'<th>POSITION</th>':''}${pol.show_remarks?'<th>REMARK</th>':''}</tr></thead><tbody>${scoreRows}</tbody></table><table class="info" style="margin-top:8px"><tr><td><b>Total Score:</b> ${this.fmt(total)} / ${this.fmt(obtainable)}</td><td><b>Average:</b> ${this.fmt(avg,1)}%</td><td><b>Class Average:</b> ${this.fmt(classAverage,1)}%</td><td><b>Grade:</b> <span class="grade">${this.grade(avg)}</span></td></tr></table>${promotion?`<div class="promotion-status" style="margin-top:8px;padding:9px 12px;border:1.5px solid ${promotion.color};background:${promotion.background};color:${promotion.color};border-radius:8px;text-align:center"><b style="font-size:13px;letter-spacing:.7px">${this.esc(promotion.label)}</b><div style="font-size:9.5px;margin-top:2px">${this.esc(promotion.detail)}</div></div>`:''}
+    return `<div class="report-sheet sample-report"><div class="head"><img class="logo" src="${logo}" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='${this._logoFallback()}';}else{this.style.display='none';}"><div class="school"><h1>${this.esc(sc.name)}</h1><p>${this.esc(sc.address)} · ${this.esc(sc.phone)} · ${this.esc(sc.email)}</p><p style="font-style:italic;color:#7c2d12">Motto: ${this.esc(sc.motto)}</p></div><div class="photo" style="width:82px;height:92px;border:1px solid #94a3b8;border-radius:6px;overflow:hidden;background:#f8fafc">${this.photoBlock(Object.assign({},learner||{},{photo_url:(first.photo_url||learner&&learner.photo_url||''),full_name:first.student_name}),'Student photo')}</div></div><div class="title">TERMINAL REPORT SHEET — ${this.esc(ctx.term||first.term||'TERM')}, ${this.esc(ctx.session||first.session||'SESSION')}</div><table class="info"><tr><td><b>Name:</b> ${this.esc(first.student_name)}</td><td><b>Admission No:</b> ${this.esc(first.admission_no)}</td><td><b>Class:</b> ${this.esc(first.class)}</td></tr><tr><td><b>No. in Class:</b> ${classSize}</td><td><b>Attendance:</b> ${this.esc(attendanceLabel)}</td><td><b>${this.esc(posLabel.replace(/\bin class$/i,'').trim())||'Position'}:</b> ${posCell}</td></tr></table>${rankBasis?'<p class="rank-basis" style="margin:2px 0 0;font-size:9px;color:#64748b;text-align:center">'+this.esc(rankBasis)+'</p>':''}<table class="scores" style="margin-top:8px"><thead><tr><th class="left">SUBJECT</th>${scoreHead}<th>TOTAL /<br>ACTIVE MAX</th>${pol.show_grade?'<th>GRADE</th>':''}${pol.show_subject_position?'<th>POSITION</th>':''}${pol.show_remarks?'<th>REMARK</th>':''}</tr></thead><tbody>${scoreRows}</tbody></table><table class="info" style="margin-top:8px"><tr><td><b>Total Score:</b> ${this.fmt(total)} / ${this.fmt(obtainable)}</td><td><b>Average:</b> ${this.fmt(avg,1)}%</td><td><b>Class Average:</b> ${this.fmt(classAverage,1)}%</td><td><b>Grade:</b> <span class="grade">${this.grade(avg)}</span></td></tr></table>${promotion?`<div class="promotion-status" style="margin-top:8px;padding:9px 12px;border:1.5px solid ${promotion.color};background:${promotion.background};color:${promotion.color};border-radius:8px;text-align:center"><b style="font-size:13px;letter-spacing:.7px">${this.esc(promotion.label)}</b><div style="font-size:9.5px;margin-top:2px">${this.esc(promotion.detail)}</div></div>`:''}
 <table class="info" style="margin-top:6px;background:#fffbeb;border:1px solid #fcd34d"><tr><td><b>Previous School Fees Owed:</b> <span style="color:${bal>0?'#b91c1c':'#16a34a'};font-weight:900">${bal===0?'₦0 (FULLY PAID)':'₦'+Number(bal).toLocaleString()}</span></td><td><b>Next Term School Bill:</b> <span style="color:#b45309;font-weight:900">${nextTermBill.fees ? (nextTermBill.currency + Number(nextTermBill.fees).toLocaleString()) : '—'} </span> <small style="color:#92400e">(${this.esc(nextTermBill.note||'Payable before resumption')})</small></td><td><b>Next Term Begins:</b> ${this.esc(nextTermBill.begins ? this.fmtDMY(nextTermBill.begins) : (nextTermBegins||'—'))}</td></tr></table><table class="info metrics-card" style="margin-top:6px"><tr><td><b>Height:</b> ${MR.height}</td><td><b>Weight:</b> ${MR.weight}</td><td><b>BMI:</b> ${MR.bmi}</td><td><b>Nutrition:</b> ${MR.status}</td></tr><tr><td><b>Blood pressure:</b> ${MR.bp}</td><td><b>Vision:</b> ${MR.vision}</td><td><b>Blood group:</b> ${MR.bg}</td><td><b>Genotype:</b> ${MR.genotype}</td></tr><tr><td><b>MUAC:</b> ${MR.muac}</td><td><b>Head circumference:</b> ${MR.hc}</td><td><b>Hearing:</b> ${MR.hearing}</td><td><b>Allergies:</b> ${MR.allergies}</td></tr><tr><td colspan="3" style="text-align:left"><b>Medical note:</b> ${MR.note}</td><td><b>Measured:</b> ${MR.measured}</td></tr></table><div class="traits re-traits"><div><table><tr><th colspan="2">⭐ AFFECTIVE DOMAIN</th></tr>${affectiveRows}</table></div><div><table><tr><th colspan="2">🏃 PSYCHOMOTOR DOMAIN</th></tr>${psychomotorRows}</table></div></div><table class="comments" style="margin-top:10px"><tr><td>Class Teacher's Comment</td><td>${this.esc(classTeacherComment)}</td></tr><tr><td>Principal's Comment</td><td>${this.esc(principalComment)}</td></tr><tr><td>Next Term Begins</td><td>${this.esc(nextTermBegins || sc.next_term_begins || 'See school calendar')} &nbsp;·&nbsp; <b>Fees Balance:</b> ${bal===0?'₦0 (FULLY PAID)':'₦'+Number(bal).toLocaleString()}</td></tr></table><div class="sig re-sig"><div><div class="re-sig-script">${this.teacherSignatureInk(classTeacher)}</div><div class="re-sig-line">${this.esc(classTeacher.name||'Class Teacher')}<br><small>Class Teacher's Signature</small></div></div><div style="position:relative">${stampEnabled?'<div class="re-stamp-wrap">'+stampSvg+'</div>':(hasSig?'<img src="'+this.esc(sigUrl)+'" style="max-width:160px;max-height:65px;object-fit:contain;'+(removeSigBg?'mix-blend-mode:multiply;filter:contrast(1.35)':'')+'">':'')}<div class="re-sig-line" style="margin-top:6px">${this.esc(principalName)}<br><small>Principal\'s Signature${stampEnabled?' &amp; Official Stamp':''}</small></div></div></div><p class="note">This is an official computer-generated report sheet. It carries the school stamp with embedded verification code and is valid without physical seal. Verify at the school portal.</p></div>`;
   },
 
@@ -2025,6 +2025,35 @@ const ReportEngine = {
     this._unregisteredHeadings = [...new Set([].concat(
       _regKeys.size ? _allSubjects.filter(sub => !_regKeys.has(_keyOf(sub))) : [], _withheld))];
     this._droppedSubjects=_allSubjects.filter(sub=>!subjects.includes(sub));
+    /* ==================================================================
+       V13.1 (round 75, items 9 / 11) — "THE CLASS BROADSHEET MUST SHOW ALL SUBJECTS
+       WITH THEIR SCORES."
+       ------------------------------------------------------------------
+       It showed only the subjects that happened to carry a mark, so a subject the
+       class takes — mapped on subjects.html, no mark entered yet — simply was not on
+       the sheet. A head of school reading it sees a complete-looking document and
+       cannot see that Chemistry was never recorded. The gap is now PRINTED, as a
+       column of dashes with a dagger on the heading, and named in the legend.
+       The arithmetic is untouched on purpose: a subject nobody has a mark for is not
+       counted in anyone's maximum, so no learner's percentage or position moves
+       because of this. Visible, and honest. */
+    let _markless = [];
+    try{
+      /* EVIDENCE, NOT ENTHUSIASM. A subject is added only when subjects.html says in so
+         many words that THIS class takes it (mappingSays === true). A registered subject
+         with no class mapping is not evidence — that is how a primary-school robotics
+         subject turned up on a junior sheet in round 64, and it must not come back
+         through this door. */
+      const _regOf = (name) => _regRows.find(r => _keyOf(r.name) === _keyOf(name)) || null;
+      if(_offer && _offer.length && window.SCSubjects && SCSubjects.mappingSays){
+        _markless = _offer
+          .filter(x => !subjects.some(y => _keyOf(y) === _keyOf(x)))
+          .filter((v,i,arr) => arr.findIndex(x => _keyOf(x) === _keyOf(v)) === i)
+          .filter(x => { const r = _regOf(x); return !!r && SCSubjects.mappingSays(r, klassName) === true; })
+          .sort((a,b)=> String(a).localeCompare(String(b)));
+      }
+    }catch(_){ _markless = []; }
+    const displaySubjects = subjects.concat(_markless);
     /* ---- MEMBERSHIP (round 64, items 2, 11, 12) -----------------------
        The sheet lists the class, not whoever happens to have a mark. */
     const R = await this._rosterFor(klassName);
@@ -2103,18 +2132,21 @@ const ReportEngine = {
                basis: m.basis || '', complete: m.complete !== false };
     }).sort((a,b)=> (b.avg-a.avg) || String(a.st).localeCompare(String(b.st)));
     const classAvg=aggregates.filter(x=>x.total>0).reduce((a,b)=>a+b.avg,0)/(aggregates.filter(x=>x.total>0).length||1);
-    const body=aggregates.map((x,i)=>`<tr${i===0?' class="top"':''}><td>${i+1}</td><td class="left"><b>${this.esc(x.st)}</b></td><td>${this.esc((x.sr[0]||{}).admission_no||'')}</td>${subjects.map(s=>{const r=x.sr.find(y=>this.studentKey(y)===this.studentKey(x.sr[0])&&String(y.subject||'').trim()===s)||x.sr.find(y=>String(y.subject||'').trim()===s);return '<td>'+(r&&this.n(r.total)>0?this.fmt(this.n(r.total)):'—')+'</td>';}).join('')}${hasAttendanceCol?'<td>'+(x.att==null?'—':this.fmt(x.att))+'</td>':''}<td><b>${this.fmt(x.total)}</b> / ${this.fmt(x.max)}</td><td>${this.fmtPercent(x.avg)}</td><td>${x.pos!=null?this.ordinal(x.pos):'—'}</td><td>${this.grade(x.avg)}</td><td>${this.remark(x.avg)}</td></tr>`).join('');
+    const body=aggregates.map((x,i)=>`<tr${i===0?' class="top"':''}><td>${i+1}</td><td class="left"><b>${this.esc(x.st)}</b></td><td>${this.esc((x.sr[0]||{}).admission_no||'')}</td>${displaySubjects.map(s=>{const r=x.sr.find(y=>this.studentKey(y)===this.studentKey(x.sr[0])&&String(y.subject||'').trim()===s)||x.sr.find(y=>String(y.subject||'').trim()===s);return '<td>'+(r&&this.n(r.total)>0?this.fmt(this.n(r.total)):'—')+'</td>';}).join('')}${hasAttendanceCol?'<td>'+(x.att==null?'—':this.fmt(x.att))+'</td>':''}<td><b>${this.fmt(x.total)}</b> / ${this.fmt(x.max)}</td><td>${this.fmtPercent(x.avg)}</td><td>${x.pos!=null?this.ordinal(x.pos):'—'}</td><td>${this.grade(x.avg)}</td><td>${this.remark(x.avg)}</td></tr>`).join('');
     /* round 64 (item 5) — the sheet must be readable without the person who made it:
        what each column means, which subjects were left out and why, who signed it. */
     const _legend = `<div class="sheet-legend" style="margin-top:10px;font-size:.78rem;color:#334155;border-top:1px solid #cbd5e1;padding-top:8px">`
       + `<div><b>How to read this sheet:</b> each subject cell is the MARK the school awarded, out of ${this.fmt(canonMax)}; TOTAL is those marks added together (out of ${this.fmt(expected)}); AVG&nbsp;% is TOTAL ÷ ${this.fmt(expected)} — the same denominator for every row, which is what makes the ranking fair; POS is the position inside this class only; GRADE and REMARK follow the school's own grading scale.</div>`
       + `<div style="margin-top:3px"><b>Subjects printed (${subjects.length}):</b> ${this.esc(subjects.join(' · ') || '(none)')}</div>`
+      + ((_markless && _markless.length)
+        ? `<div style="margin-top:3px;color:#92400e"><b>† Taken by this class, no mark recorded yet (${_markless.length}):</b> ${this.esc(_markless.join(' · '))} — printed as a column of dashes so the gap is visible. These are NOT counted in anyone's total or maximum, so no position is affected.</div>`
+        : '')
       + ((this._droppedSubjects && this._droppedSubjects.length) ? `<div style="margin-top:3px"><b>Not shown — not registered for this class:</b> ${this.esc(this._droppedSubjects.join(' · '))}</div>` : '')
       + ((this._unregisteredHeadings && this._unregisteredHeadings.length) ? `<div style="margin-top:3px;color:#92400e"><b>Marks under headings that are not subjects</b> (${this._unregisteredHeadings.length}): ${this.esc(this._unregisteredHeadings.slice(0,10).join(' · '))} — use the repair on the Report Cards page to re-file them.</div>` : '')
-      + `<div style="margin-top:3px"><b>Columns with no mark for anyone in this class are omitted</b>, so an empty strip is never mistaken for a missing score.</div>`
+      + `<div style="margin-top:3px"><b>Every subject this class takes is on this sheet.</b> A column of dashes is a subject with no mark recorded yet, never a missing score.</div>`
       + `<div style="margin-top:6px;display:flex;justify-content:space-between"><span>Class Teacher: <b>${this.esc(classTeacher && classTeacher.name || '—')}</b></span><span>Printed ${this.esc(new Date().toLocaleDateString())}</span></div>`
       + `</div>`;
-    return `<div class="sheet class-sheet"><h1>${this.esc(sc.name)} — CLASS BROADSHEET</h1><p class="meta">${this.esc(ctx.term||rows[0].term||'TERM')} · ${this.esc(ctx.session||rows[0].session||'SESSION')} · CLASS: ${this.esc(ctx.class||rows[0].class||'')} · ${students.length} students · Class Average: ${this.fmtPercent(classAvg)} · Every subject is out of ${this.fmt(canonMax)} (the school's own design: ${this.esc(canonCols.map(c=>c.name+' '+this.fmt(c.max_mark)).join(' + ')||'no design — 100 assumed')}) · Row total is out of ${this.fmt(expected)}</p><table><thead><tr><th>S/N</th><th class="left">FULL NAME</th><th>ADM NO.</th>${subjects.map(s=>'<th class="rot"><span>'+this.esc(s)+'</span></th>').join('')}${hasAttendanceCol?'<th class="rot"><span>ATTENDANCE</span></th>':''}<th>TOTAL</th><th>AVG %</th><th>POS</th><th>GRADE</th><th>REMARK</th></tr></thead><tbody>${body}</tbody></table><div class="grading-scale"><b>Grading scale:</b> A (80–100) Excellent · B (70–79) Very Good · C (60–69) Good · D (50–59) Credit · E (40–49) Pass · F (0–39) Fail</div><div class="sig"><div><div class="sig-script">${this.teacherSignatureInk(classTeacher)}</div><div class="sig-line">${this.esc(classTeacher.name||'Class Teacher')}<br><small>Class Teacher's Signature</small></div></div><div>${this.sealSvg('classSeal','EXAMINATIONS OFFICE')}<div class="sig-line">Principal's Signature &amp; Stamp</div></div></div><p class="note">Official class broadsheet. One row per student, one column per subject, automatic totals, averages, positions and grades. Landscape A4. Licensed Platform · HMG Technologies.</p></div>${(this._droppedSubjects&&this._droppedSubjects.length)?'<p class="meta" style="margin-top:6px"><b>Not shown — not registered on the Subjects page and carrying no marks:</b> '+this.esc(this._droppedSubjects.join(', '))+'</p>':''}${_legend}`;
+    return `<div class="sheet class-sheet"><h1>${this.esc(sc.name)} — CLASS BROADSHEET</h1><p class="meta">${this.esc(ctx.term||rows[0].term||'TERM')} · ${this.esc(ctx.session||rows[0].session||'SESSION')} · CLASS: ${this.esc(ctx.class||rows[0].class||'')} · ${students.length} students · Class Average: ${this.fmtPercent(classAvg)} · Every subject is out of ${this.fmt(canonMax)} (the school's own design: ${this.esc(canonCols.map(c=>c.name+' '+this.fmt(c.max_mark)).join(' + ')||'no design — 100 assumed')}) · Row total is out of ${this.fmt(expected)}</p><table><thead><tr><th>S/N</th><th class="left">FULL NAME</th><th>ADM NO.</th>${displaySubjects.map(s=>'<th class="rot"><span>'+this.esc(s)+(subjects.includes(s)?'':' †')+'</span></th>').join('')}${hasAttendanceCol?'<th class="rot"><span>ATTENDANCE</span></th>':''}<th>TOTAL</th><th>AVG %</th><th>POS</th><th>GRADE</th><th>REMARK</th></tr></thead><tbody>${body}</tbody></table><div class="grading-scale"><b>Grading scale:</b> A (80–100) Excellent · B (70–79) Very Good · C (60–69) Good · D (50–59) Credit · E (40–49) Pass · F (0–39) Fail</div><div class="sig"><div><div class="sig-script">${this.teacherSignatureInk(classTeacher)}</div><div class="sig-line">${this.esc(classTeacher.name||'Class Teacher')}<br><small>Class Teacher's Signature</small></div></div><div>${this.sealSvg('classSeal','EXAMINATIONS OFFICE')}<div class="sig-line">Principal's Signature &amp; Stamp</div></div></div><p class="note">Official class broadsheet. One row per student, one column per subject, automatic totals, averages, positions and grades. Landscape A4. Licensed Platform · HMG Technologies.</p></div>${(this._droppedSubjects&&this._droppedSubjects.length)?'<p class="meta" style="margin-top:6px"><b>Not shown — not registered on the Subjects page and carrying no marks:</b> '+this.esc(this._droppedSubjects.join(', '))+'</p>':''}${_legend}`;
   },
 
   empty(msg){ return `<div class="card"><h3>No output generated</h3><p>${this.esc(msg)}</p></div>`; },
@@ -3037,14 +3069,137 @@ const ReportEngine = {
     }catch(_){}
     return out;
   },
+  /* ==================================================================
+     V13.1 (items 9 / 18) — THE OUTPUT APPEARS. PRINTING NEEDS NO POPUP.
+     ------------------------------------------------------------------
+     "Generate outputs can no longer generate a student report card, a class broadsheet
+      or a teacher broadsheet."
+
+     It could always RENDER them — the engine was healthy; a test proves it produces the
+     full sheet. What it could not do was SHOW them. `print()` opened a blank window,
+     wrote the sheet into it and relied on that window's own `window.print()`. A blocked
+     popup produced one small toast and nothing else, so a correct sheet looked exactly
+     like a broken feature. On a phone the popup usually never opens at all.
+
+     So the sheet is now shown first, in the page, in a full-screen preview the operator
+     can read and check (item 9: "show a preview instead of manual checking"), with its
+     own buttons: print, save as a file, close. Printing goes through a hidden iframe,
+     which no browser blocks, and the popup is no longer part of the path at all.
+     ================================================================== */
+  preview(title, html, landscape=false){
+    try{
+      const esc = this.esc.bind(this);
+      let host = document.getElementById('re-preview');
+      if(!host){
+        host = document.createElement('div');
+        host.id = 're-preview';
+        host.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#0f172a;display:flex;flex-direction:column;';
+        document.body.appendChild(host);
+      }
+      host.dataset.title = String(title||'');
+      host.dataset.landscape = landscape ? '1' : '';
+      host.innerHTML =
+        '<div style="display:flex;gap:8px;align-items:center;padding:10px 14px;background:#111827;color:#f8fafc;flex-wrap:wrap;box-shadow:0 2px 10px rgba(0,0,0,.4)">'
+        + '<b style="font-size:.95rem">'+esc(title||'Preview')+'</b>'
+        + '<span style="font-size:.78rem;opacity:.8">— this is exactly what prints; check it before you spend paper</span>'
+        + '<span style="flex:1"></span>'
+        + '<button type="button" onclick="ReportEngine.printPreview()" style="background:#4f46e5;color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:800;cursor:pointer">🖨 Print / Save PDF</button>'
+        + '<button type="button" onclick="ReportEngine.downloadPreview()" style="background:#0f766e;color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer">⬇ Save as file</button>'
+        + '<button type="button" onclick="ReportEngine.closePreview()" style="background:#334155;color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer">✖ Close</button>'
+        + '</div>'
+        + '<div id="re-preview-body" style="flex:1;overflow:auto;padding:16px;background:#e2e8f0">'
+        + '<div style="max-width:'+(landscape?'1180px':'820px')+';margin:0 auto;background:#fff;box-shadow:0 8px 30px rgba(15,23,42,.25)">'
+        + '<style>'+this.printCSS(landscape).replace(/<\/?style[^>]*>/g,'')+'</style>'
+        + String(html||'')
+        + '</div></div>';
+      try{ host.scrollTop = 0; }catch(_){ }
+      this._lastPreview = { title: title, html: html, landscape: landscape };
+      return true;
+    }catch(e){ return false; }
+  },
+  closePreview(){
+    const h = document.getElementById('re-preview');
+    if(h) h.remove();
+  },
+  /* printing through a hidden frame — nothing to block, nothing to allow */
+  printPreview(){
+    const p = this._lastPreview;
+    if(!p){ if(typeof toast==='function') toast('Nothing to print yet.','warning'); return; }
+    return this._printViaFrame(p.title, p.html, p.landscape);
+  },
+  downloadPreview(){
+    const p = this._lastPreview;
+    if(!p){ if(typeof toast==='function') toast('Nothing to save yet.','warning'); return; }
+    /* the saved file is a document, not a program: no script travels with it */
+    const doc = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>'+this.esc(p.title||'sheet')+'</title>'
+      + '<base href="'+String(document.baseURI).replace(/[^/]*$/,'')+'">'+this.printCSS(p.landscape)+'</head><body>'
+      + String(p.html||'').replace(/<script[\s\S]*?<\/script>/gi,'')+'</body></html>';
+    try{
+      const blob = new Blob([doc], {type:'text/html;charset=utf-8'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = String(p.title||'sheet').replace(/[^\w \-.]+/g,'_') + '.html';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+    }catch(e){ if(typeof toast==='function') toast('Could not save: '+(e.message||e),'danger'); }
+  },
+  _printViaFrame(title, html, landscape=false){
+    try{
+      const sig = this.signatureBlock ? this.signatureBlock() : '';
+      const st = window.SC_SETTINGS||{}, color = st.stamp_color||'#1e3a8a';
+      const label = this.esc((st.stamp_text||'OFFICIAL SCHOOL SEAL').toUpperCase());
+      const embedded = /(re-sig|re-stamp-wrap|stamp-wrap)/.test(String(html||''));
+      const stamp = (embedded||st.stamp_enabled===false) ? ''
+        : '<div style="margin:20px auto;text-align:center"><div style="display:inline-flex;width:112px;height:112px;border:3px double '+color+';border-radius:50%;align-items:center;justify-content:center;color:'+color+';font:900 10px Arial;text-align:center;padding:16px;transform:rotate(-6deg)">'+label+'</div><div style="font-size:10px;font-weight:700">Official School Stamp</div></div>';
+      const signature = embedded ? '' : sig;
+      /* A printed sheet carries no behaviour. Any inline script a render path left in the
+         markup is dropped before it reaches the frame, so a broken or truncated script in
+         a sheet can never stop the sheet from printing — and never surfaces to the school
+         as an error they cannot act on. */
+      const printable = String(html||'').replace(/<script[\s\S]*?<\/script>/gi,'');
+      const doc = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>'+this.esc(title)+'</title>'
+        + '<base href="'+String(document.baseURI).replace(/[^/]*$/,'')+'">'+this.printCSS(landscape)+'</head><body>'
+        + printable + stamp + signature + '</body></html>';
+      let frame = document.getElementById('re-print-frame');
+      if(!frame){
+        frame = document.createElement('iframe');
+        frame.id = 're-print-frame';
+        frame.setAttribute('aria-hidden','true');
+        frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;';
+        document.body.appendChild(frame);
+      }
+      const d = frame.contentWindow.document;
+      d.open(); d.write(doc); d.close();
+      const go = () => {
+        try{
+          const imgs = [].slice.call(d.images||[]);
+          let left = imgs.length;
+          const fire = () => setTimeout(() => { try{ frame.contentWindow.focus(); frame.contentWindow.print(); }catch(e){ if(typeof toast==='function') toast('Your browser blocked printing — use ⬇ Save as file instead.','warning',8000); } }, 250);
+          if(!left) return fire();
+          imgs.forEach(i => { if(i.complete) { if(--left<=0) fire(); } else { i.onload = i.onerror = () => { if(--left<=0) fire(); }; } });
+          setTimeout(fire, 2500);
+        }catch(e){ }
+      };
+      setTimeout(go, 350);
+      return true;
+    }catch(e){
+      if(typeof toast==='function') toast('Could not print: '+(e.message||e),'danger');
+      return false;
+    }
+  },
+  /* the old entry point, kept so every caller still works: it now SHOWS the sheet and
+     then prints it, and a blocked popup can no longer hide the result */
   print(title, html, landscape=false){
-    const w=window.open('','_blank'); if(!w){ if(typeof toast==='function')toast('Popup blocked. Please allow popups.','warning'); return; }
-    const sig = this.signatureBlock();
-    const st=window.SC_SETTINGS||{}, color=st.stamp_color||'#1e3a8a', label=this.esc((st.stamp_text||'OFFICIAL SCHOOL SEAL').toUpperCase());
-    const embedded=/(re-sig|re-stamp-wrap|stamp-wrap)/.test(String(html||''));
-    const stamp=embedded||st.stamp_enabled===false?'':'<div style="margin:20px auto;text-align:center"><div style="display:inline-flex;width:112px;height:112px;border:3px double '+color+';border-radius:50%;align-items:center;justify-content:center;color:'+color+';font:900 10px Arial;text-align:center;padding:16px;transform:rotate(-6deg)">'+label+'</div><div style="font-size:10px;font-weight:700">Official School Stamp</div></div>';
-    const signature=embedded?'':sig;
-    w.document.open(); w.document.write(`<!DOCTYPE html><html><head><title>${this.esc(title)}</title><base href="${document.baseURI.replace(/[^/]*$/,'')}">${this.printCSS(landscape)}</head><body>${html}${stamp}${signature}<script>window.onload=function(){var imgs=[].slice.call(document.images),left=imgs.length,done=function(){if(--left<=0)setTimeout(function(){window.print()},250)};if(!left)return setTimeout(function(){window.print()},250);imgs.forEach(function(i){if(i.complete)done();else{i.onload=done;i.onerror=done}});setTimeout(function(){window.print()},2500)};<\/script></body></html>`); w.document.close(); w.focus();
+    const shown = this.preview(title, html, landscape);
+    if(!shown){
+      /* last resort: the old behaviour, so nothing that used to work stops working */
+      try{
+        const w = window.open('','_blank');
+        if(w){ w.document.open(); w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>'+this.esc(title)+'</title>'+this.printCSS(landscape)+'</head><body>'+String(html||'')+'</body></html>'); w.document.close(); }
+        else if(typeof toast==='function') toast('The preview could not be shown and popups are blocked.','warning',8000);
+      }catch(_){ }
+    }
+    return this._printViaFrame(title, html, landscape);
   },
   printCSS(landscape=false){ return `<style>
     @page{size:A4 ${landscape?'landscape':'portrait'};margin:${landscape?'8mm':'10mm'}}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#111;background:#fff;margin:0;padding:16px}.sheet,.report-sheet{background:#fff;padding:${landscape?'20px':'24px'};max-width:${landscape?'1100px':'760px'};margin:0 auto}.head{display:flex;align-items:center;gap:12px;border-bottom:3px solid #111;padding-bottom:8px}.logo{width:58px;height:58px;border-radius:12px;object-fit:contain}.school{flex:1;text-align:center}.school h1,h1{font-family:Georgia,serif;color:#008c7a;text-align:center;margin:0;font-size:${landscape?'22px':'21px'}}.school p{margin:2px 0;font-size:11px;color:#334155}.photo{width:82px;height:92px;border:1px dashed #94a3b8;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;color:#64748b;overflow:hidden}.photo img{width:100%;height:100%;object-fit:cover}.title{text-align:center;background:#008c7a;color:#fff;font-weight:800;margin:8px 0;padding:5px;letter-spacing:.5px}.meta{text-align:center;font-size:11px;margin:6px 0 10px;color:#334155}table{width:100%;border-collapse:collapse}.info td,.scores th,.scores td,.traits th,.traits td,.comments td,th,td{border:1px solid #222;padding:${landscape?'3px 4px':'4px 6px'};font-size:${landscape?'9.5px':'10.5px'};text-align:center}th,.scores th,.traits th{background:#008c7a;color:#fff}.scores tr:nth-child(even),.traits tr:nth-child(even),tr:nth-child(even){background:#e6f7f4}.left{text-align:left!important;white-space:nowrap}.rot{height:96px;vertical-align:bottom}.rot span{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-weight:700}.top{background:#fef9c3!important}.grade{font-weight:800;color:#16a34a}.traits{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}.comments td:first-child{width:170px;font-weight:700}.sig,.re-sig{display:flex;justify-content:space-between;margin-top:28px;font-size:11px;text-align:center;align-items:flex-end;gap:20px}.sig>div,.re-sig>div{width:210px}.sig-script,.re-sig-script{font-family:'Segoe Script','Lucida Handwriting',cursive;color:#0c4a6e;font-size:1.3rem;min-height:38px;display:flex;align-items:center;justify-content:center;padding-bottom:4px}.sig-line,.re-sig-line{border-top:1.5px solid #111;padding-top:6px;font-weight:700}.re-stamp-wrap{width:130px;height:130px;display:inline-block;position:relative;margin:0 auto}.re-stamp{width:100%;height:100%;opacity:.92;transform:rotate(-6deg);filter:drop-shadow(2px 4px 6px rgba(0,0,0,0.1))}.re-stamp image{mix-blend-mode:multiply;filter:contrast(1.3) brightness(1.1)}.re-rating{display:inline-block;padding:1px 8px;border-radius:8px;font-weight:800;background:#e0e7ff;color:#3730a3;min-width:24px;text-align:center}.re-rating-a{background:#dcfce7;color:#166a34}.re-rating-b{background:#dbeafe;color:#1e40af}.re-rating-c{background:#fef3c7;color:#92400e}.re-rating-d,.re-rating-e,.re-rating-f{background:#fee2e2;color:#991b1b}.stat{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}.stat div{border:1px solid #c7d2fe;border-radius:10px;padding:8px;text-align:center;background:#eef2ff}.stat b{display:block;font-size:16px;color:#4f46e5}.grading-scale{margin-top:10px;font-size:9.5px;color:#475569;display:flex;gap:14px;flex-wrap:wrap;justify-content:center}.grading-scale b{color:#4f46e5}.note{margin-top:12px;font-size:9.5px;color:#94a3b8;text-align:center}.doc-signature{text-align:center;margin-top:18px;page-break-inside:avoid}.rc-bulk-page{page-break-after:always;break-after:page}.rc-bulk-page:last-child{page-break-after:auto;break-after:auto}@media print{body{background:#fff;padding:0}.sheet,.report-sheet{box-shadow:none}button{display:none!important}}</style>`; }

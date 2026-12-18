@@ -37,7 +37,7 @@
     const [stR, colR, subR, scR, comR, affR, psyR, metR, rcR] = await Promise.all([
       get(db.from('students').select('id,full_name,admission_no,class,status,department').limit(20000), []),
       get(db.from('assessment_columns').select('*').limit(4000), []),
-      get(db.from('subjects').select('name,level,department').limit(2000), []),
+      get(db.from('subjects').select('name,level,department,classes').limit(2000), []),
       get(db.from('report_scores').select('*').limit(50000), []),
       get(db.from('report_comments').select('student_id,term,session,class_teacher_comment,principal_comment').limit(20000), []),
       get(db.from('affective_traits').select('student_id,term,session,ratings').limit(20000), []),
@@ -59,13 +59,46 @@
     };
   }
 
+  /* V13.1 (round 74, items 1/2/16/17) — ONE DEFINITION OF "INVENTED".
+     This gate used to carry its own predicate. The 🧹 button asked the server, which
+     used a third (`sc_heading_is_invented`), and the two disagreed about names like
+     `CBT / Online Exam` — so the gate reported headings the fixer could not see, and
+     the operator watched the same number for ever. `SCDesign.isMachine` is now the
+     single definition (the widest honest one, and a superset of the server's), and
+     this gate simply asks it. */
   const isMachine = (name) => {
+    if (global.SCDesign && SCDesign.isMachine) {
+      try { return !!SCDesign.isMachine(name, arguments[1] || ''); } catch (_) { }
+    }
     if (global.SCSubjects && SCSubjects.machineMade) {
       try { if (SCSubjects.machineMade({ name })) return true; } catch (_) { }
     }
     const n = String(name || '');
     return /^multi[\s_-]*subject/i.test(n) || /^section\s+[a-z]\b/i.test(n) ||
       /^subject\s*\d+$/i.test(n) || /[.\u00b7]\s*[A-Z0-9]{5,}\s*(?:\(\s*\d+\s*\))?\s*$/i.test(n.trim());
+  };
+
+  /* V12.99 (items 2/20/22/24) — ONE DEFINITION OF "DUPLICATE", OR THE REPAIR CAN
+     NEVER AGREE WITH THE DIAGNOSIS.
+     The audit counted duplicates by subject+heading alone, while the repair merged
+     them by subject+heading+CLASS+TERM+SESSION. A school-wide "C/A 1" (class '*')
+     sitting beside a JSS 2 "C/A 1" therefore appeared in the gate every single run
+     and was excluded from every repair - the operator pressed "Repair these 13
+     item(s)" for ever and watched the number stay at 13. Both sides now call
+     dupKey(), and the plan's count is the repair's own work list, so the second run
+     finds nothing because the first run really did the work.
+     The period is part of the key (a heading may exist legitimately in two terms);
+     the class is NOT - a column scoped to one class and the same column scoped to
+     the whole school are the same heading seen twice, which is exactly the fault. */
+  const dupKey = (c) => canon(c.subject) + '|' + canon(c.name) + '|' + key(c.term) + '|' + key(c.session);
+  const isBlankHeading = (c) => /^[|]/.test(canon(c.subject) + '|' + canon(c.name));
+  const dupGroups = (cols) => {
+    const g = new Map();
+    cols.filter(c => !isMachine(c.name) && !isBlankHeading(c)).forEach(c => {
+      const k = dupKey(c);
+      g.set(k, (g.get(k) || []).concat([c]));
+    });
+    return new Map([...g].filter(([, list]) => list.length > 1));
   };
 
   function analyse(D) {
@@ -102,13 +135,7 @@
     if (over.length) blockers.push({ code: 'over-max', n: over.length, text: over.length + ' mark(s) are above the maximum of their column', who: over.slice(0, 5).map(r => r.student_name + ' · ' + r.score) });
 
     /* 3. duplicate columns for the same subject and heading */
-    const dup = new Map();
-    cols.filter(c => !isMachine(c.name)).forEach(c => {
-      const k = canon(c.subject) + '|' + canon(c.name);
-      if (/^[|]/.test(k)) return;
-      dup.set(k, (dup.get(k) || []).concat([c]));
-    });
-    const dups = [...dup.values()].filter(g => g.length > 1);
+    const dups = [...dupGroups(cols).values()];
     if (dups.length) blockers.push({ code: 'duplicate-columns', n: dups.length, text: dups.length + ' heading(s) exist twice for the same subject', who: dups.slice(0, 5).map(g => g[0].name) });
 
     /* 3b. THE SAME FIGURE STORED TWICE — the fault behind a subject printed twice.
@@ -125,7 +152,7 @@
     if (doubleStored) blockers.push({ code: 'duplicate-columns', n: doubleStored, text: doubleStored + ' mark(s) exist twice under the same heading and subject' });
 
     /* 4. headings the software invented, or that are not subjects */
-    const invented = cols.filter(c => isMachine(c.name));
+    const invented = cols.filter(c => isMachine(c.name, c.source));
     if (invented.length) blockers.push({ code: 'invented-columns', n: invented.length, text: invented.length + ' column(s) were created by the software, not by you', who: invented.slice(0, 5).map(c => c.name) });
     const unreg = [...new Set(mineRows.map(r => String(r.subject || '').trim()).filter(Boolean).filter(x => regKeys.size && !regKeys.has(canon(x))))];
     if (unreg.length) warnings.push({ code: 'unregistered-headings', n: unreg.length, text: unreg.length + ' heading(s) are not on the Subjects page', who: unreg.slice(0, 6) });
@@ -166,6 +193,42 @@
     const noMetrics = roster.filter(s => !D.metrics.some(m => (String(m.student_id) === String(s.id) || key(m.student_id_ref) === key(s.admission_no)) && samePeriod(m, { term, session })));
     if (noMetrics.length) info.push({ code: 'missing-metrics', text: noMetrics.length + ' learner(s) have no height/weight on file' });
 
+    /* V13.0 (item 14) — EVERY MISSING FIELD, PER LEARNER, NAMED.
+       "The audit lists missing fields but never fixes them." The counts above say
+       "12 learners have no class-teacher comment"; that is not something an office
+       can work from — it cannot see WHICH twelve, or which other fields those same
+       learners are missing. This block builds the list learner by learner and field
+       by field, and fixMissingFields() below creates the placeholder record so the
+       gap is a row waiting to be filled instead of an absence nobody can point at. */
+    /* Two questions per field, because they are two different faults:
+         · has()  — is the field FILLED?  (only a person can do this)
+         · rec()  — does the RECORD exist at all?  (a button can do this)
+       A learner with no comment sheet is invisible on the class-comments screen and
+       prints an unexplained dash; a learner with an empty comment sheet is on the
+       screen and waiting. fixMissingFields() closes the second gap and reports the
+       first, so "the audit never fixes anything" becomes a number that moves. */
+    const FIELD_SPECS = [
+      { id: 'report_comments', field: 'class-teacher comment', rec: (s) => D.comments.some(x => String(x.student_id) === String(s.id) && samePeriod(x, { term, session })), has: (s) => D.comments.some(x => String(x.student_id) === String(s.id) && samePeriod(x, { term, session }) && String(x.class_teacher_comment || '').trim()) },
+      { id: 'report_comments', field: 'principal comment', rec: (s) => D.comments.some(x => String(x.student_id) === String(s.id) && samePeriod(x, { term, session })), has: (s) => D.comments.some(x => String(x.student_id) === String(s.id) && samePeriod(x, { term, session }) && String(x.principal_comment || '').trim()) },
+      { id: 'affective_traits', field: 'affective ratings', rec: (s) => D.affective.some(x => String(x.student_id) === String(s.id) && samePeriod(x, { term, session })), has: (s) => D.affective.some(x => String(x.student_id) === String(s.id) && samePeriod(x, { term, session }) && Object.keys(x.ratings || {}).length) },
+      { id: 'psychomotor_traits', field: 'psychomotor ratings', rec: (s) => D.psychomotor.some(x => String(x.student_id) === String(s.id) && samePeriod(x, { term, session })), has: (s) => D.psychomotor.some(x => String(x.student_id) === String(s.id) && samePeriod(x, { term, session }) && Object.keys(x.ratings || {}).length) },
+      { id: 'student_term_metrics', field: 'height / weight', rec: (s) => D.metrics.some(m => (String(m.student_id) === String(s.id) || key(m.student_id_ref) === key(s.admission_no)) && samePeriod(m, { term, session })), has: (s) => D.metrics.some(m => (String(m.student_id) === String(s.id) || key(m.student_id_ref) === key(s.admission_no)) && samePeriod(m, { term, session }) && (num(m.height_cm) > 0 || num(m.weight_kg) > 0)) },
+      { id: 'attendance', field: 'attendance record', rec: (s) => D.attendance.some(a => String(a.student_id) === String(s.id) && samePeriod(a, { term, session })), has: (s) => D.attendance.some(a => String(a.student_id) === String(s.id) && samePeriod(a, { term, session })) }
+    ];
+    const learnersMissing = roster.map(s => ({
+      id: s.id, name: s.full_name || '', admission: s.admission_no || '',
+      missing: FIELD_SPECS.filter(f => { try { return !f.has(s); } catch (_) { return false; } }).map(f => f.field)
+    })).filter(x => x.missing.length);
+    const fieldGaps = FIELD_SPECS.map(f => {
+      const hit = learnersMissing.filter(x => x.missing.indexOf(f.field) >= 0);
+      const absent = roster.filter(s => { try { return !f.rec(s); } catch (_) { return false; } });
+      return {
+        id: f.id, field: f.field, n: hit.length, who: hit.slice(0, 8).map(x => x.name),
+        absent: absent.length, absentWho: absent.slice(0, 8).map(x => x.full_name || ''),
+        fixable: absent.length > 0        /* a button can create these records */
+      };
+    }).filter(x => x.n > 0);
+
     const subjectCount = new Set(mineRows.map(r => canon(r.subject)).filter(Boolean)).size;
     info.push({ code: 'coverage', text: roster.length + ' learner(s) · ' + mineRows.length + ' mark(s) · ' + cols.length + ' column(s) · ' + subjectCount + ' subject(s)' });
 
@@ -173,6 +236,7 @@
     return {
       class: cls, term, session, roster: roster.length, blockers, warnings, info,
       ready: blockers.length === 0,
+      fieldGaps, learnersMissing,
       verdict: blockers.length === 0 ? (warnings.length ? 'READY (with warnings)' : 'READY') : 'NOT READY',
       score,
       generatedAt: new Date().toISOString()
@@ -186,10 +250,45 @@
     const bg = ready && !warn ? '#f0fdf4;border-color:#86efac;color:#166534' : ready ? '#fffbeb;border-color:#fcd34d;color:#78350f' : '#fef2f2;border-color:#fca5a5;color:#991b1b';
     return '<span style="display:inline-block;padding:2px 10px;border-radius:999px;border:1px solid;font-weight:700;font-size:.78rem;background:' + bg + '">' + esc(v) + '</span>';
   }
+  /* ==================================================================
+     V13.1 (round 75, items 4 / 5) — EVERY FINDING IS A BUTTON AWAY FROM ITS FIX.
+     ------------------------------------------------------------------
+     "The readiness report must highlight pending issues and fix them by click."
+
+     It highlighted them; the fixing was a separate screen the reader had to know
+     about. Each finding now carries the ONE door that clears it, chosen by its own
+     code — so the person reading the report never has to translate "3 marks are above
+     the maximum of their column" into "which button was that again?". A door that
+     cannot help on this page is offered as the page that can.
+     ================================================================== */
+  function fixFor(code) {
+    switch (String(code || '')) {
+      case 'invented-columns': return { label: '🧹 Remove invented columns', js: 'RC.purgeMachineColumns', href: '' };
+      case 'over-max':
+      case 'duplicate-columns':
+      case 'stray-marks': return { label: '🛠 Repair these', js: 'RC.fixEverythingSafe', href: '' };
+      case 'silent-learners': return { label: '🔢 Enter the missing marks', js: '', href: '#' };
+      case 'unregistered-headings': return { label: '🧩 Subjects', js: '', href: 'subjects.html' };
+      case 'missing-comments': return { label: '💬 Write the comments', js: 'RC.openComments', href: '' };
+      case 'missing-fields': return { label: '🔎 Field audit', js: 'RC.fieldAudit', href: '' };
+      default: return { label: '🛠 Fix all safe issues', js: 'RC.fixEverythingSafe', href: '' };
+    }
+  }
+  function fixButton(item) {
+    const f = fixFor(item && item.code);
+    if (f.js) {
+      const safe = String(f.js).replace(/'/g, "\\'");
+      return ' <button type="button" class="btn btn-sm btn-outline" style="margin-left:6px;white-space:nowrap" '
+        + 'onclick="try{closeModal()}catch(_){};if(window.' + f.js + '){' + f.js + '();}else{toast&&toast(\'That door is not on this page — use the Report Cards page.\',\'warning\')}">'
+        + esc(f.label) + '</button>';
+    }
+    if (f.href && f.href !== '#') return ' <a class="btn btn-sm btn-outline" style="margin-left:6px" href="' + f.href + '">' + esc(f.label) + '</a>';
+    return '';
+  }
   function list(items, kind) {
     if (!items.length) return '<p style="color:#166534;font-size:.86rem">None.</p>';
-    return '<ul style="margin:4px 0 0 18px;font-size:.85rem;line-height:1.6">' + items.map(x =>
-      '<li>' + esc(x.text) + (x.who && x.who.length ? ' <span style="color:#64748b">— ' + esc(x.who.join(', ')) + '</span>' : '') + '</li>').join('') + '</ul>';
+    return '<ul style="margin:4px 0 0 18px;font-size:.85rem;line-height:1.7">' + items.map(x =>
+      '<li>' + esc(x.text) + (x.who && x.who.length ? ' <span style="color:#64748b">— ' + esc(x.who.join(', ')) + '</span>' : '') + fixButton(x) + '</li>').join('') + '</ul>';
   }
   function panel(r) {
     return '<div class="card" style="margin-top:10px">'
@@ -199,6 +298,14 @@
       + '<p style="font-size:.82rem;color:#475569;margin:6px 0 0">' + esc(r.info.map(i => i.text).join(' · ')) + '</p>'
       + '<h4 style="margin:10px 0 0;font-size:.9rem;color:#991b1b">Blockers — publishing is refused until these are cleared</h4>' + list(r.blockers)
       + '<h4 style="margin:10px 0 0;font-size:.9rem;color:#78350f">Warnings — publishable, but a parent would notice</h4>' + list(r.warnings)
+      + (r.learnersMissing && r.learnersMissing.length
+        ? '<h4 style="margin:12px 0 0;font-size:.9rem;color:#0f766e">Missing fields, learner by learner (' + r.learnersMissing.length + ')</h4>'
+          + '<p style="font-size:.8rem;color:#475569;margin:4px 0 0">Every field this card will print that is still empty, named against the learner it belongs to. Press <b>Fill the blanks</b> to create the empty record for each one — the office then has a line to type into instead of a learner who silently prints dashes.</p>'
+          + '<div class="table-wrap" style="max-height:260px;overflow:auto"><table><thead><tr><th>Learner</th><th>Admission</th><th>Fields still empty</th></tr></thead><tbody>'
+          + r.learnersMissing.slice(0, 80).map(x => '<tr><td class="left">' + esc(x.name) + '</td><td>' + esc(x.admission) + '</td><td class="left">' + esc(x.missing.join(' · ')) + '</td></tr>').join('')
+          + '</tbody></table></div>'
+          + (r.learnersMissing.length > 80 ? '<p style="font-size:.78rem;color:#64748b">Showing the first 80.</p>' : '')
+        : '')
       + '</div>';
   }
 
@@ -231,13 +338,32 @@
       const ready = arr.filter(r => r.ready).length;
       return '<div class="notice" style="background:' + (ready === arr.length ? '#f0fdf4;border-color:#86efac;color:#166534' : '#fffbeb;border-color:#fcd34d;color:#78350f') + ';margin-bottom:8px">'
         + '<b>' + ready + ' of ' + arr.length + ' class(es) ready to publish</b> · a class is ready when its blocker list is empty.</div>'
-        + '<div class="table-wrap" style="max-height:420px;overflow:auto"><table><thead><tr><th>Class</th><th>Learners</th><th>Score</th><th>Verdict</th><th>First blocker</th><th>Warnings</th></tr></thead><tbody>'
+        + '<div class="table-wrap" style="max-height:420px;overflow:auto"><table><thead><tr><th>Class</th><th>Learners</th><th>Score</th><th>Verdict</th><th>First blocker</th><th>Warnings</th><th>Next step</th></tr></thead><tbody>'
         + arr.map(r => '<tr><td><b>' + esc(r.class) + '</b></td><td>' + (r.roster || 0) + '</td><td>' + (r.score || 0) + '</td><td>' + badge(r.verdict) + '</td>'
-          + '<td style="font-size:.82rem">' + esc((r.blockers[0] && r.blockers[0].text) || '—') + '</td><td>' + (r.warnings.length || 0) + '</td></tr>').join('')
+          + '<td style="font-size:.82rem">' + esc((r.blockers[0] && r.blockers[0].text) || '—') + '</td><td>' + (r.warnings.length || 0) + '</td>'
+          + '<td><button type="button" class="btn btn-sm btn-outline" onclick="closeModal();RR.openClass(\'' + esc(String(r.class).replace(/'/g, "\\'")) + '\')">🔍 Open this class</button></td></tr>').join('')
         + '</tbody></table></div>'
+        + '<p style="font-size:.8rem;color:#64748b;margin-top:6px">Open a class to see every finding with the button that clears it. Blockers stop publication; warnings are publishable but a parent would notice them.</p>'
         + '<div style="margin-top:8px"><button class="btn btn-outline btn-sm" onclick="RR.exportCsv()">⬇ Export CSV</button></div>';
     },
 
+    /* item 5 — "Audit this class", with the fix beside every finding. Works from the
+       school-wide table AND from the page's own button. */
+    async openClass(cls, term, session) {
+      const db = S();
+      const t = term || (global.SCTerm && SCTerm.current && SCTerm.current.term) || '';
+      const s = session || (global.SCTerm && SCTerm.current && SCTerm.current.session) || '';
+      let r = null, err = '';
+      try { r = await this.auditClass(cls, t, s); } catch (e) { err = String(e.message || e); }
+      if (global.openModal) {
+        if (err) { openModal('⚠ The class could not be audited', '<div class="notice notice-error"><b>' + esc(err) + '</b></div>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return; }
+        openModal('🔍 Readiness — ' + esc(cls) + ' · ' + esc(t) + ' · ' + esc(s), panel(r),
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+          + '<button class="btn btn-outline" onclick="closeModal();RR.openClass(\'' + String(cls).replace(/'/g, "\\'") + '\',\'' + String(t).replace(/'/g, "\\'") + '\',\'' + String(s).replace(/'/g, "\\'") + '\')">↻ Count again</button>'
+          + (global.RC && RC.fixEverythingSafe ? '<button class="btn btn-primary" onclick="closeModal();RC.fixEverythingSafe()">🛠 Fix all safe issues</button>' : ''));
+      }
+      return r;
+    },
     _last: null,
     exportCsv() {
       const arr = this._last || [];
@@ -263,7 +389,7 @@
     async planFixes(term, session) {
       const db = S();
       const K2 = (v) => key(v);
-      const out = { refile: 0, refileExamples: [], duplicateGroups: 0, duplicateColumns: [], invented: null, inventedError: '', total: 0 };
+      const out = { refile: 0, refileExamples: [], duplicateGroups: 0, duplicateColumns: [], doubleStored: 0, overMax: 0, overMaxExamples: [], invented: null, inventedError: '', total: 0 };
       try {
         const st = (await db.from('students').select('id,full_name,admission_no,class').limit(20000)).data || [];
         const byId = new Map(), byRef = new Map(), byName = new Map();
@@ -276,23 +402,106 @@
           if (out.refileExamples.length < 5) out.refileExamples.push(String(r.student_name || r.student_id_ref || '') + ': ' + String(r.class || '?') + ' → ' + String(s.class));
         });
       } catch (e) { out.refileError = String(e.message || e); }
+      let cols = [];
       try {
-        const cols = (await db.from('assessment_columns').select('*').limit(4000)).data || [];
-        const groups = new Map();
-        cols.filter(c => !isMachine(c.name)).forEach(c => {
-          const k = canon(c.subject) + '|' + canon(c.name) + '|' + key(c.term) + '|' + key(c.session) + '|' + key(c.class);
-          groups.set(k, (groups.get(k) || []).concat([c]));
-        });
-        groups.forEach(list => {
-          if (list.length > 1) { out.duplicateGroups++; out.duplicateColumns.push(list.map(c => c.name).join(' / ') + ' (' + (list[0].class || 'all classes') + ')'); }
+        cols = (await db.from('assessment_columns').select('*').limit(4000)).data || [];
+        dupGroups(cols).forEach(list => {
+          out.duplicateGroups++;
+          out.duplicateColumns.push(list.map(c => c.name + (c.class && c.class !== '*' ? ' [' + c.class + ']' : '')).join(' / '));
         });
       } catch (e) { out.duplicateError = String(e.message || e); }
+      /* the same figure stored twice (the fault behind a subject printed twice) */
+      try {
+        const rs2 = (await db.from('report_scores').select('id,student_id,student_id_ref,student_name,subject,column_id,updated_at').limit(50000)).data || [];
+        const nm = new Map(cols.map(c => [String(c.id), String(c.name || '')]));
+        const seen2 = new Map();
+        rs2.forEach(r => {
+          const k = String(r.student_id || r.student_id_ref || r.student_name) + '|' + canon(r.subject) + '|' + canon(nm.get(String(r.column_id)) || '');
+          seen2.set(k, (seen2.get(k) || 0) + 1);
+        });
+        [...seen2.values()].forEach(n => { if (n > 1) out.doubleStored += n - 1; });
+      } catch (e) { out.doubleStoredError = String(e.message || e); }
+      /* marks above the maximum of their column */
+      try {
+        const rs3 = (await db.from('report_scores').select('id,column_id,score,student_name').limit(50000)).data || [];
+        const maxOf = new Map(cols.map(c => [String(c.id), num(c.max_mark)]));
+        rs3.forEach(r => {
+          const mx = maxOf.get(String(r.column_id)) || 0;
+          if (mx > 0 && num(r.score) > mx + 0.001) { out.overMax++; if (out.overMaxExamples.length < 5) out.overMaxExamples.push(String(r.student_name || '') + ' · ' + num(r.score) + ' > ' + mx); }
+        });
+      } catch (e) { out.overMaxError = String(e.message || e); }
       try {
         const r = await db.rpc('sc_purge_machine_columns', { p_dry_run: true });
         if (r.error) throw new Error(r.error.message || String(r.error));
         out.invented = r.data;
       } catch (e) { out.inventedError = String(e.message || e); }
-      out.total = out.refile + out.duplicateGroups + ((out.invented && (out.invented.headings || []).length) || 0);
+      /* V12.99 — the total is the repair's own work list, nothing else, so pressing
+         "Repair these N item(s)" drives N to zero instead of re-listing N. */
+      const invN = (out.invented && (out.invented.headings || []).length) || 0;
+      out.total = out.refile + out.duplicateGroups + out.doubleStored + out.overMax + invN;
+      return out;
+    },
+
+    /* ==================================================================
+       V12.99 (items 2/20/22/24) — THE REPAIR IS THE PLAN, EXECUTED.
+       Every fault planFixes() counts has a step here, and each step reports the
+       number it actually changed. When the run finishes it re-reads the plan and
+       says how much work is left, so "press it twice and it still lists 13" can
+       never happen quietly again: if anything is left, the dialog names it.
+       ================================================================== */
+    /* V13.0 (item 14) — THE FIX THE AUDIT NEVER HAD.
+       It does not invent a comment or a rating: it creates the empty record for the
+       learner so the field exists and can be typed into, and it says exactly which
+       learners it touched. Nothing is overwritten — a record that already holds text
+       is skipped, not blanked. Then the audit is re-read, so the number falls in
+       front of the person who pressed the button. */
+    async fixMissingFields(term, session, cls) {
+      const db = S();
+      if (!db) throw new Error('Database not configured.');
+      const D = await gather(cls || null, term, session);
+      const clsFilter = (x) => !cls || key(x.class) === key(cls);
+      const roster = D.students.filter(s => String(s.status || 'active').toLowerCase() !== 'left' && clsFilter(s));
+      const same = (x) => samePeriod(x, { term, session });
+      const has = {
+        comment: (s, which) => D.comments.some(x => String(x.student_id) === String(s.id) && same(x) && String(x[which] || '').trim()),
+        affective: (s) => D.affective.some(x => String(x.student_id) === String(s.id) && same(x) && Object.keys(x.ratings || {}).length),
+        psychomotor: (s) => D.psychomotor.some(x => String(x.student_id) === String(s.id) && same(x) && Object.keys(x.ratings || {}).length),
+        metrics: (s) => D.metrics.some(m => (String(m.student_id) === String(s.id) || key(m.student_id_ref) === key(s.admission_no)) && same(m) && (num(m.height_cm) > 0 || num(m.weight_kg) > 0)),
+        attendance: (s) => D.attendance.some(a => String(a.student_id) === String(s.id) && same(a))
+      };
+      const needComments = roster.filter(s => !D.comments.some(x => String(x.student_id) === String(s.id) && same(x)));
+      const needAff = roster.filter(s => !D.affective.some(x => String(x.student_id) === String(s.id) && same(x)));
+      const needPsy = roster.filter(s => !D.psychomotor.some(x => String(x.student_id) === String(s.id) && same(x)));
+      const needMet = roster.filter(s => !D.metrics.some(m => (String(m.student_id) === String(s.id) || key(m.student_id_ref) === key(s.admission_no)) && same(m)));
+      const out = { comments: 0, affective: 0, psychomotor: 0, metrics: 0, failed: [], textGaps: [], attendanceGaps: [] };
+      const ins = async (table, rows) => {
+        if (!rows.length) return 0;
+        let made = 0;
+        for (let i = 0; i < rows.length; i += 100) {
+          const chunk = rows.slice(i, i + 100);
+          try {
+            const r = await db.from(table).insert(chunk);
+            if (r && r.error) out.failed.push(table + ': ' + (r.error.message || r.error));
+            else made += chunk.length;
+          } catch (e) { out.failed.push(table + ': ' + String(e.message || e)); }
+        }
+        return made;
+      };
+      out.comments = await ins('report_comments', needComments.map(s => ({ student_id: s.id, student_id_ref: s.admission_no || '', student_name: s.full_name || '', class: s.class || cls || '', term, session, class_teacher_comment: '', principal_comment: '' })));
+      out.affective = await ins('affective_traits', needAff.map(s => ({ student_id: s.id, student_id_ref: s.admission_no || '', student_name: s.full_name || '', class: s.class || cls || '', term, session, ratings: {} })));
+      out.psychomotor = await ins('psychomotor_traits', needPsy.map(s => ({ student_id: s.id, student_id_ref: s.admission_no || '', student_name: s.full_name || '', class: s.class || cls || '', term, session, ratings: {} })));
+      out.metrics = await ins('student_term_metrics', needMet.map(s => ({ student_id: s.id, student_id_ref: s.admission_no || '', student_name: s.full_name || '', class: s.class || cls || '', term, session })));
+      /* the two gaps a button may not invent: words, and a register */
+      out.textGaps = roster.filter(s => !has.comment(s, 'class_teacher_comment')).map(s => s.full_name);
+      out.attendanceGaps = roster.filter(s => !has.attendance(s)).map(s => s.full_name);
+      out.created = out.comments + out.affective + out.psychomotor + out.metrics;
+      out.learners = roster.length;
+      let after = null;
+      try { after = await analyse(await gather(cls || null, term, session)); } catch (_) { }
+      out.remaining = after ? (after.learnersMissing || []).length : null;
+      out.text = 'Created ' + out.created + ' empty record(s) for ' + roster.length + ' learner(s) — '
+        + out.comments + ' comment sheet(s), ' + out.affective + ' affective, ' + out.psychomotor + ' psychomotor, ' + out.metrics + ' height/weight. '
+        + (out.remaining === 0 ? 'Nothing is missing now.' : out.remaining + ' learner(s) still have a field open, almost always a comment or a register line — those need a person, not a button.');
       return out;
     },
 
@@ -300,10 +509,11 @@
       const out = [];
       const K2 = (v) => key(v);
       const step = async (label, fn) => {
-        try { const r = await fn(); out.push({ label, ok: true, ...(r || {}) }); }
-        catch (e) { out.push({ label, ok: false, error: String(e.message || e) }); }
+        try { const r = await fn(); out.push({ label, ok: true, ...(r || {}) }); return r; }
+        catch (e) { out.push({ label, ok: false, error: String(e.message || e) }); return null; }
       };
 
+      /* 1 — marks filed under the wrong class */
       await step('Re-file marks filed under the wrong class', async () => {
         const db = S();
         const st = (await db.from('students').select('id,full_name,admission_no,class').limit(20000)).data || [];
@@ -320,22 +530,17 @@
         return { moved };
       });
 
-      await step('Merge duplicate columns (same subject, same heading)', async () => {
+      /* 2 — duplicate headings for one subject, merged by the SAME key the audit uses */
+      await step('Merge duplicate headings for the same subject', async () => {
         const db = S();
         const cols = (await db.from('assessment_columns').select('*').limit(4000)).data || [];
-        const groups = new Map();
-        cols.filter(c => !isMachine(c.name)).forEach(c => {
-          const k = canon(c.subject) + '|' + canon(c.name) + '|' + key(c.term) + '|' + key(c.session) + '|' + key(c.class);
-          groups.set(k, (groups.get(k) || []).concat([c]));
-        });
         let merged = 0, deleted = 0;
-        for (const g of groups.values()) {
-          if (g.length < 2) continue;
+        for (const g of dupGroups(cols).values()) {
           const counts = await Promise.all(g.map(async c => ((await db.from('report_scores').select('id').eq('column_id', c.id).limit(5000)).data || []).length));
           let keep = 0; counts.forEach((n, i) => { if (n > counts[keep]) keep = i; });
           for (let i = 0; i < g.length; i++) {
             if (i === keep) continue;
-            const rows = (await db.from('report_scores').select('id,student_id,student_name').eq('column_id', g[i].id).limit(20000)).data || [];
+            const rows = (await db.from('report_scores').select('id,student_id,student_name,subject').eq('column_id', g[i].id).limit(20000)).data || [];
             for (const r of rows) {
               const dupq = await db.from('report_scores').select('id').eq('column_id', g[keep].id).eq(r.student_id ? 'student_id' : 'student_name', r.student_id || r.student_name).limit(1);
               if ((dupq.data || []).length) { await db.from('report_scores').delete().eq('id', r.id); }
@@ -348,11 +553,46 @@
         return { merged, deleted };
       });
 
-      /* V12.97 (items 2/10/20) — this step used to be a SIGNPOST ("run 🧹 on the
-         other page"), which is why the gate reported invented columns run after run:
-         nobody went. It now performs the purge through the server, which moves each
-         invented heading's marks into the admin heading for the same role before it
-         deletes anything and keeps (by name) whatever it cannot re-home. */
+      /* 3 — the same figure stored twice: keep the newest, drop the ghost */
+      await step('Remove marks stored twice under the same heading', async () => {
+        const db = S();
+        const cols = (await db.from('assessment_columns').select('id,name').limit(4000)).data || [];
+        const nm = new Map(cols.map(c => [String(c.id), String(c.name || '')]));
+        const rs = (await db.from('report_scores').select('id,student_id,student_id_ref,student_name,subject,column_id,updated_at').limit(50000)).data || [];
+        const keep = new Map();
+        rs.forEach(r => {
+          const k = String(r.student_id || r.student_id_ref || r.student_name) + '|' + canon(r.subject) + '|' + canon(nm.get(String(r.column_id)) || '');
+          const cur = keep.get(k);
+          if (!cur || String(r.updated_at || '') > String(cur.updated_at || '')) keep.set(k, r);
+        });
+        let removed = 0;
+        for (const r of rs) {
+          const k = String(r.student_id || r.student_id_ref || r.student_name) + '|' + canon(r.subject) + '|' + canon(nm.get(String(r.column_id)) || '');
+          if (keep.get(k) && String(keep.get(k).id) !== String(r.id)) { const d = await db.from('report_scores').delete().eq('id', r.id); if (!d.error) removed++; }
+        }
+        return { removed };
+      });
+
+      /* 4 — a mark above its column's maximum is capped to the maximum, and named */
+      await step('Cap marks that are above the maximum of their column', async () => {
+        const db = S();
+        const cols = (await db.from('assessment_columns').select('id,name,max_mark').limit(4000)).data || [];
+        const maxOf = new Map(cols.map(c => [String(c.id), num(c.max_mark)]));
+        const rs = (await db.from('report_scores').select('id,column_id,score,student_name').limit(50000)).data || [];
+        let capped = 0; const who = [];
+        for (const r of rs) {
+          const mx = maxOf.get(String(r.column_id)) || 0;
+          if (!(mx > 0) || !(num(r.score) > mx + 0.001)) continue;
+          const u = await db.from('report_scores').update({ score: mx }).eq('id', r.id);
+          if (!u.error) { capped++; if (who.length < 8) who.push(String(r.student_name || '') + ' ' + num(r.score) + '→' + mx); }
+        }
+        return { capped, who };
+      });
+
+      /* 5 — headings the software created. Marks move into the admin's own heading for
+         the same role; a heading with no counterpart has its marks quarantined (a real
+         table the school can read, restore from or forget) and is then deleted, so the
+         audit is clean on the next run instead of reporting the same heading for ever. */
       await step('Move invented columns\' marks into your own headings, then delete them', async () => {
         const db = S();
         if (db && db.rpc) {
@@ -360,16 +600,26 @@
           if (r.error) throw new Error(r.error.message || String(r.error));
           return { deleted_columns: (r.data && r.data.deleted_columns) || 0,
                    moved_marks: (r.data && r.data.moved_marks) || 0,
-                   kept: (r.data && r.data.kept_headings) || 0 };
+                   quarantined_marks: (r.data && r.data.quarantined_marks) || 0 };
         }
         if (!global.RC || !global.RC.purgeMachineColumns) return { skipped: 'not on this page' };
         return { note: 'run 🧹 Remove columns the system created on the Report Cards page' };
       });
 
-      const html = '<div style="font-size:.86rem;line-height:1.7">' + out.map(o =>
-        '<div>' + (o.ok ? '✅' : '⚠️') + ' <b>' + esc(o.label) + '</b> — ' + esc(o.ok ? JSON.stringify(Object.fromEntries(Object.entries(o).filter(([k]) => !['label', 'ok'].includes(k)))) : o.error) + '</div>').join('')
-        + '</div><p style="font-size:.8rem;color:#64748b">Nothing was deleted except true duplicates. Re-run the audit to see the new verdict.</p>';
-      return { results: out, html };
+      /* 6 — proof, not a promise: re-read the plan and say what is left */
+      let remaining = null;
+      try { remaining = await this.planFixes(term, session); } catch (_) { }
+
+      const line = (o) => '<div>' + (o.ok ? '✅' : '⚠️') + ' <b>' + esc(o.label) + '</b> — ' +
+        esc(o.ok ? JSON.stringify(Object.fromEntries(Object.entries(o).filter(([k]) => !['label', 'ok'].includes(k)))) : o.error) + '</div>';
+      const left = remaining ? Number(remaining.total || 0) : null;
+      const html = '<div style="font-size:.86rem;line-height:1.7">' + out.map(line).join('') + '</div>'
+        + (left === null ? ''
+          : '<div class="notice" style="margin-top:10px;background:' + (left ? '#fffbeb;border-color:#fcd34d;color:#78350f' : '#f0fdf4;border-color:#86efac;color:#166534') + '">'
+            + (left ? '<b>' + left + ' item(s) are still open after the repair.</b> They were counted again just now, not remembered from before. Anything left here is a fault this repair deliberately does not touch on its own (enter the missing marks, take the register, or name the destination column).'
+                    : '<b>Nothing is left to repair.</b> The plan was re-read after the repairs and found zero items — pressing this button again will say the same thing.') + '</div>')
+        + '<p style="font-size:.8rem;color:#64748b">Nothing was deleted except true duplicates. Re-run the gate to see the new verdict.</p>';
+      return { results: out, remaining: left, html };
     }
   };
 
