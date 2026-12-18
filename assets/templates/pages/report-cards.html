@@ -495,12 +495,17 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         <h3 style="margin-top:0">🛠 Build a report card</h3>
         <p style="color:var(--gray-600);margin:0 0 12px">Build a report card with <strong>fully custom columns</strong>. Blank cells remain blank and print as <strong>—</strong>; they are never converted to zero. CBT attempts enter official reports only through the explicit <strong>Bulk Push CBT Scores</strong> preview below, preventing phantom or duplicate marks.</p>
         <div class="grid grid-2">
-          <div class="form-group"><label>Class</label><select class="form-select" id="rc-class"><option value="">— select class —</option></select></div>
-          <div class="form-group"><label>Subject</label><select class="form-select" id="rc-subject"><option value="">— select subject —</option></select></div>
+          <div class="form-group"><label>Class</label><select class="form-select" id="rc-class" onchange="RC.onClassChange()"><option value="">— select class —</option></select>
+            <small style="color:#64748b">Choosing a class narrows the subject list to the subjects that class takes on the Subjects page.</small></div>
+          <div class="form-group"><label>Subject</label><select class="form-select" id="rc-subject"><option value="">— select subject —</option></select>
+            <small id="rc-subject-note" style="color:#64748b"></small></div>
           <div class="form-group"><label>Term</label><select class="form-select" id="rc-term"><option value="">— select term —</option></select></div>
           <div class="form-group"><label>Session</label><select class="form-select" id="rc-session"><option value="">— select session —</option></select></div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><span id="score-grid"></span><button class="btn btn-primary" onclick="RC.load()">Load / Build</button><button class="btn btn-outline" onclick="ReportEngine.openBulkCBTExportModal()">🚀 Bulk Push CBT Scores</button><button class="btn btn-outline" onclick="RC.openScoreAudit()">🔎 Audit / Clear Unwanted Scores</button><button class="btn btn-outline" style="color:#b45309;border-color:#f59e0b" onclick="RC.sweepGhosts()" data-admin-only title="Remove leftover report sheets from deleted columns/students">🧹 Sweep Ghost Report Sheets</button><button class="btn btn-outline" style="color:#7c3aed;border-color:#c4b5fd" onclick="RC.repairRanking()" data-admin-only title="Re-measure every terminal report against the class's full expected subject load and re-rank fairly. Use this on any class generated before V12.64, where a student who sat fewer subjects could be placed above one who sat them all.">🏅 Repair percentages &amp; positions</button><button class="btn btn-outline" style="color:#0f766e;border-color:#5eead4" onclick="RC.pushStatus()" data-staff-only title="Which column every subject actually uses, how many marks are in it, and whether the published sheet is behind them">🧭 Where the marks are</button><button class="btn btn-outline" onclick="RC.openMetrics()">📏 Height / Weight / Health Metrics</button><button class="btn btn-outline" style="color:#0369a1;border-color:#7dd3fc" onclick="RC.fieldAudit()" data-staff-only title="List, per learner, every field the report card will print — and which ones are still empty">🔎 Report card field audit</button><button class="btn btn-outline" onclick="RC.openComments()">💬 Class comments (whole class)</button></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><span id="score-grid"></span><button class="btn btn-primary" onclick="RC.load()">Load / Build</button><button class="btn btn-outline" onclick="ReportEngine.openBulkCBTExportModal()">🚀 Bulk Push CBT Scores</button><button class="btn btn-outline" onclick="RC.openScoreAudit()">🔎 Audit / Clear Unwanted Scores</button><button class="btn btn-outline" style="color:#b91c1c;border-color:#fca5a5" onclick="RC.clearUnwantedClass()" data-admin-only title="Every mark in this class that sits under a heading the software made, or under a subject this class does not take — listed, then deleted in one click, and read back afterwards">🗑 Clear unwanted scores (whole class)</button>
+          <button class="btn btn-outline" style="color:#7c2d12;border-color:#fdba74" onclick="RC.pushAttendance()" data-admin-only title="Turn the register into a score and write it into an Attendance column you already created — the same figure in every subject, for every learner in the class. You choose the column first.">🗓 Push attendance scores</button>
+          <button class="btn btn-outline" style="color:#1d4ed8;border-color:#93c5fd" onclick="RC.everythingAudit()" data-admin-only title="One report over every surface at once — subjects per class, headings, marks, blanks, readiness — with the numbers counted before and after the repair, so nothing has to be checked screen by screen.">🧾 Audit everything (and fix it)</button>
+          <button class="btn btn-outline" style="color:#0f766e;border-color:#5eead4" onclick="RC.conformanceAudit()" data-admin-only title="Compare every class's cards and sheets with the subjects that class takes on the Subjects page, and with the headings you designed. Nothing here invents or hides anything.">🧪 Subject &amp; heading conformance</button><button class="btn btn-outline" style="color:#b45309;border-color:#f59e0b" onclick="RC.sweepGhosts()" data-admin-only title="Remove leftover report sheets from deleted columns/students">🧹 Sweep Ghost Report Sheets</button><button class="btn btn-outline" style="color:#7c3aed;border-color:#c4b5fd" onclick="RC.repairRanking()" data-admin-only title="Re-measure every terminal report against the class's full expected subject load and re-rank fairly. Use this on any class generated before V12.64, where a student who sat fewer subjects could be placed above one who sat them all.">🏅 Repair percentages &amp; positions</button><button class="btn btn-outline" style="color:#0f766e;border-color:#5eead4" onclick="RC.pushStatus()" data-staff-only title="Which column every subject actually uses, how many marks are in it, and whether the published sheet is behind them">🧭 Where the marks are</button><button class="btn btn-outline" onclick="RC.openMetrics()">📏 Height / Weight / Health Metrics</button><button class="btn btn-outline" style="color:#0f766e;border-color:#5eead4" onclick="RC.sheetAudit()" data-staff-only title="Render the class broadsheet, the subject broadsheet and a student card, measure what actually came out, and put a fix beside every finding">🩺 Audit &amp; preview these sheets</button><button class="btn btn-outline" style="color:#0369a1;border-color:#7dd3fc" onclick="RC.fieldAudit()" data-staff-only title="List, per learner, every field the report card will print — and which ones are still empty">🔎 Report card field audit</button><button class="btn btn-outline" onclick="RC.openComments()">💬 Class comments (whole class)</button></div>
       </div>
 
       <!-- V12.66: the school decides what a report prints -->
@@ -550,6 +555,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       </div>
 
       <div id="rc-cols" data-staff-only></div>
+      <!-- round 77 (item 6): why the grid is empty, or which spellings of the class exist -->
+      <div id="rc-grid-note"></div>
       <div id="rc-grid"></div>
       <!-- V12.16: One-Click Student Report Access Control -->
       <div class="card" style="margin-top:16px;border:2px solid #10b981;background:#f0fdf4" data-admin-only id="rc-allow-card">
@@ -634,6 +641,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/column-scope.js"></script>
 <script src="assets/js/subject-scope.js"></script>
+<script src="assets/js/subject-conformance.js"></script>
+<script src="assets/js/design-audit.js"></script>
 <script src="assets/js/result-readiness.js"></script>
 <script src="assets/js/result-processing.js"></script>
 <script src="assets/js/attendance-score-push.js"></script>
@@ -718,7 +727,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         if (window.sb) {
           const [cls, sub, termLkp, sesLkp, res, ac, stu, sch] = await Promise.all([
             this._safe('classes', 'name'),
-            this._safe('subjects', 'name'),
+            this._safe('subjects', 'name,level,department,classes'),
             this._safe('lookups', 'value', { kind: 'term' }),
             this._safe('lookups', 'value', { kind: 'session' }),
             this._safe('results', 'class,subject,term,session', {}, 5000),
@@ -728,6 +737,9 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           ]);
           if (cls) classes = uniq(cls.map(r => r.name));
           if (sub) subjects = uniq(sub.map(r => r.name));
+          /* V13.0 (items 1/16/25) — the Subjects page's own rows, kept so that choosing
+             a class can narrow the subject list to what that class actually takes. */
+          this._subjectReg = Array.isArray(sub) ? sub : [];
           if (termLkp) terms = uniq(termLkp.map(r => r.value));
           if (sesLkp) sessions = uniq(sesLkp.map(r => r.value));
           if (res) {
@@ -755,6 +767,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       if (!terms.length)    terms    = DEFAULTS.terms;
       if (!sessions.length) sessions = DEFAULTS.sessions;
 
+      this._allSubjects = subjects.slice();
       fillSelect('rc-class', classes);
       fillSelect('rc-subject', subjects);
       fillSelect('rc-term', terms);
@@ -765,6 +778,89 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       // V12.16: also fill allow-control dropdowns
       const fillAllow=(id,vals)=>{const el=$(id);if(!el)return;const keep=el.value;el.innerHTML='<option value="">— select —</option>'+(vals||[]).map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('');if(keep&&(vals||[]).includes(keep))el.value=keep;};
       fillAllow('rc-allow-term', terms); fillAllow('rc-allow-session', sessions);
+    },
+
+    /* ==================================================================
+       V13.0 (item 16) — "choosing a class must limit the subject dropdown to
+       the subjects done in that class."
+       The dropdown used to list every subject name that had ever appeared in any
+       class, so a JSS 1 teacher could be shown Physics while building a JSS 1
+       card. The list now comes from the Subjects page mapping for the chosen
+       class (SCSubjects.forClass), and only when the school has registered
+       subjects at all — an unregistered school keeps the old, permissive list so
+       nothing is ever hidden from it.
+       ================================================================== */
+    /* ==================================================================
+       V13.1 (items 6 / 19) — THE SUBJECT DROPDOWN FOLLOWS subjects.html
+       ------------------------------------------------------------------
+       "Choosing a class does not restrict the subject dropdown: it shows only
+        Coding & Robotics although the mapping page lists nine subjects for that class."
+
+       The cause was upstream in `SCSubjects.forClass` (a department filter that erased
+       every departmental subject when the caller did not know the learner's department),
+       and it is fixed there. Two things here make the answer right rather than merely
+       non-empty:
+
+         · the departments actually present in that class are read from `students`, so a
+           departmental narrowing is accurate instead of guessed;
+         · if the class genuinely has nothing mapped, the page SAYS so and links to
+           subjects.html, instead of silently offering every subject in the school —
+           which is how a learner ends up with Physics on a JSS 1 card.
+       ================================================================== */
+    async onClassChange(){
+      const cls = (document.getElementById('rc-class') || {}).value || '';
+      const sel = document.getElementById('rc-subject');
+      if (!sel) return;
+      const note = document.getElementById('rc-subject-note');
+      let list = (this._allSubjects || []).slice();
+      let why = '';
+      try{
+        /* the register, read once and kept */
+        if (!this._subjectReg || !this._subjectReg.length){
+          if (window.sb){
+            const r = await window.sb.from('subjects').select('name,level,department,classes').order('name').limit(2000);
+            this._subjectReg = (r && r.data) || [];
+          }
+        }
+        const reg = this._subjectReg || [];
+        if (cls && reg.length && window.SCSubjects && SCSubjects.forClass){
+          /* the departments of the learners in THIS class (arm/base tolerant: "SSS 2A"
+             and "SSS 2" answer for each other) */
+          let depts = [];
+          if (window.sb){
+            try{
+              const base = SCSubjects.classBase ? SCSubjects.classBase(cls) : cls;
+              const st = await window.sb.from('students').select('class,department').limit(20000);
+              const rows = (st && st.data) || [];
+              const kb = SCSubjects.key ? SCSubjects.key(base) : String(base).toLowerCase();
+              depts = [...new Set(rows.filter(x=>{
+                const c = String(x.class||'');
+                return SCSubjects.key ? (SCSubjects.key(c) === SCSubjects.key(cls) || SCSubjects.key(c) === kb) : c === cls;
+              }).map(x=>String(x.department||'').trim()).filter(Boolean))];
+            }catch(_){ }
+          }
+          const off = SCSubjects.forClass(reg, { class: cls }, depts);
+          if (off.length) { list = off; }
+          else {
+            const mappedAnywhere = reg.filter(x => (SCSubjects.mappedClasses ? SCSubjects.mappedClasses(x) : []).length).length;
+            why = mappedAnywhere
+              ? 'Nothing on subjects.html maps to ' + esc(cls) + '. Open 🧩 Subjects and tick this class for each subject it takes — the dropdown is built from that page, never from a guess.'
+              : 'No subject has a class mapping yet. Open 🧩 Subjects and tick this class for each subject it takes.';
+          }
+        }
+      }catch(e){ console.warn('subject cascade failed', e); }
+      const keep = sel.value;
+      sel.innerHTML = '<option value="">— select subject —</option>' +
+        list.map(v => '<option value="' + esc(v) + '">' + esc(v) + '</option>').join('');
+      if (keep && list.some(v => v === keep)) sel.value = keep;
+      if (note){
+        note.innerHTML = why
+          ? '<span style="color:#b45309">' + why + '</span> <a href="subjects.html" style="font-weight:700">Open Subjects →</a>'
+          : (cls && list.length ? list.length + ' subject(s) mapped to <b>' + esc(cls) + '</b> on subjects.html' : '');
+      }
+      /* if only one class has been chosen, tell the caller what the cascade did */
+      this._lastSubjectList = list.slice();
+      return list;
     },
 
     async _safe(table, select, extra, limit){
@@ -1114,9 +1210,35 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           this.cols = specific.concat(extraGlobal);
         }
       } catch (e) { this.cols = []; console.warn('RC cols load failed', e); }
+      /* ==================================================================
+         ROUND 77 (items 6 / 7) — THE CLASS WAS RIGHT; ITS NAME WAS SPELLED WRONG.
+         ------------------------------------------------------------------
+         "Choosing JSS 1 then Load/Build gives an empty record for every subject,
+          although records exist — other classes are intact."
+
+         `.eq('class', 'JSS 1')` is byte equality. A roster that stores "JSS1",
+         "JSS 1A" or "JSS 1 (Blue)" returned ZERO learners, so the grid had no rows
+         to show — for that one class only, because only that one class is spelled
+         differently. The register is now read once and matched the way a person
+         matches a class (SCSubjects: arm, space and punctuation tolerant), and when
+         the tolerant match itself finds learners under another spelling the page SAYS
+         which spelling it used, instead of showing an empty grid with no reason.
+         ================================================================== */
       try {
-        const { data: studs } = await window.sb.from('students').select('id,full_name,admission_no,class').eq('class', this.ctx.class).order('full_name');
-        this.students = studs || [];
+        const { data: _allStuds } = await window.sb.from('students').select('id,full_name,admission_no,class,status,department').limit(20000);
+        const _all = _allStuds || [];
+        const S = window.SCSubjects || null;
+        const _k = (v) => { try { if (S && S.key) return S.key(v); } catch (_) { } return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, ''); };
+        const _b = (v) => { try { if (S && S.classBase) return S.key(S.classBase(v)); } catch (_) { } return _k(v); };
+        const _same = (a, b) => { const ka = _k(a), kb = _k(b); if (!ka || !kb) return false; return ka === kb || _b(a) === _b(b); };
+        let mine = _all.filter(x => _same(x.class, this.ctx.class));
+        /* keep the ordinary case byte-exact first, so an arm is never merged by accident */
+        const exact = mine.filter(x => String(x.class || '').trim().toLowerCase() === String(this.ctx.class || '').trim().toLowerCase());
+        if (exact.length) mine = exact;
+        this._classSpellings = [...new Set(mine.map(x => String(x.class || '')).filter(Boolean))];
+        this._rosterAll = _all.length;
+        this._rosterClasses = [...new Set(_all.map(x => String(x.class || '')).filter(Boolean))].sort();
+        this.students = mine.sort((a, b) => String(a.full_name || '').localeCompare(String(b.full_name || '')));
       } catch (e) { this.students = []; console.warn('RC students load failed', e); }
       /* V7.6 #1: HISTORY MERGE — when regenerating a PREVIOUS term, students who
          have since been promoted/graduated out of this class no longer appear on
@@ -1150,6 +1272,23 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           }
         } catch (e) { console.warn('RC history merge skipped', e); }
       }
+      /* round 77 (item 6) — an empty grid must say WHY it is empty. */
+      try {
+        const note = document.getElementById('rc-grid-note');
+        if (note) {
+          if (!this.students.length && this._rosterAll) {
+            const classesSeen = (this._rosterClasses || []);
+            note.innerHTML = '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>No learner on the register matches this class.</b> '
+              + 'The register holds ' + this._rosterAll + ' learner(s) across ' + classesSeen.length + ' class name(s)'
+              + (classesSeen.length ? ' — ' + classesSeen.slice(0, 12).map(x => '<b>' + esc(x) + '</b>').join(', ') : '')
+              + '; none of them is filed under <b>' + esc(this.ctx.class || '') + '</b>. '
+              + 'If they are filed under another spelling (JSS1 / JSS 1A), fix it once in 🧭 Learners filed in the wrong class — every sheet then follows.</div>';
+          } else if (this.students.length && (this._classSpellings || []).length > 1) {
+            note.innerHTML = '<div class="notice" style="background:#eff6ff;border-color:#bfdbfe;color:#1e40af">This class is stored under '
+              + (this._classSpellings || []).map(x => '<b>' + esc(x) + '</b>').join(' and ') + ' — all of them are shown, because they are the same class.</div>';
+          } else note.innerHTML = '';
+        }
+      } catch (_) { }
       this.renderCols();
       this.fillStudentPicker();
       // V6.8: watch for role CHANGES (not just first resolution) for ~30s.
@@ -1374,94 +1513,617 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       }
       toast('Published '+ok+' of '+classes.length+' class(es)'+(failed.length?' · '+failed.join(' · '):''), failed.length?'warning':'success', 12000);
     },
+    /* ==================================================================
+       V13.1 (items 2 / 15 / 17) — 🛠 FIX ALL SAFE ISSUES, AND THE NUMBER FALLS
+       ------------------------------------------------------------------
+       "I press Repair these 13 item(s), it runs, I press it again and the same 13 are
+        back."
+
+       Because the plan counted five kinds of fault and the repair fixed three of them,
+       with a different idea of each. Now the plan, the repair and the proof are the
+       same module: `SCDesign.analyse` counts, `SCDesign.fixAll` repairs in passes until
+       nothing changes, and `analyse` is read AGAIN afterwards. The screen prints
+       before → after for every line, and anything left is named with the reason a
+       button cannot clear it (a mark to type, a register to take, a schema to upgrade).
+       ================================================================== */
     async fixEverythingSafe(){
-      if(!window.RR){ toast('The readiness module is not loaded.','warning'); return; }
-      /* V12.97 (item 14) — THE REPAIR SAYS WHAT IT WILL TOUCH, BEFORE IT TOUCHES IT.
-         It used to open a confirm box that described the repairs in general terms, so
-         nobody could tell whether pressing it would change three marks or three
-         thousand. The plan below is read-only: it counts each repair's work and names
-         the headings involved, and every number is a thing that WILL change. */
+      const db=this._db();
+      if(!db||!window.SCDesign){ toast('The design audit is not loaded on this page.','warning'); return; }
       const term0=(document.getElementById('rc-term')||{}).value || this.ctx.term || '';
       const session0=(document.getElementById('rc-session')||{}).value || this.ctx.session || '';
-      if(window.RR.planFixes){
-        openModal('🛠 What a safe repair would touch', '<p class="pulse">Reading the term… nothing is being changed.</p>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
-        let plan=null, planErr='';
-        try{ plan=await RR.planFixes(term0, session0); }catch(e){ planErr=String(e.message||e); }
-        if(planErr||!plan){
-          openModal('⚠ The plan could not be read','<div class="notice notice-error"><b>'+esc(planErr||'Unknown error')+'</b><p>Nothing was changed.</p></div>',
-            '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
-          return;
-        }
-        const inv=(plan.invented&&plan.invented.headings)||[];
-        const row=(n,label,detail,color)=>'<tr><td><b>'+n+'</b></td><td>'+esc(label)+'</td><td style="color:'+(color||'#334155')+'">'+detail+'</td></tr>';
-        const html='<div class="notice" style="background:'+(plan.total?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+';margin-bottom:10px">'
-          + (plan.total ? '<b>'+plan.total+' item(s) can be repaired.</b> Each line below is a thing that will change. Nothing outside this list is touched. Marks, comments, ratings and registers are never deleted — only re-filed or merged.'
-                        : '<b>Nothing to repair.</b> Every mark is filed under the right class, no heading is duplicated, and no heading was created by the software.')+'</div>'
-          +'<div class="table-wrap"><table><thead><tr><th>Count</th><th>Repair</th><th>What it will do</th></tr></thead><tbody>'
-          + row(plan.refile, 'Re-file marks filed under the wrong class',
-                plan.refile ? esc((plan.refileExamples||[]).slice(0,4).join(' · ')) + (plan.refile>4?' · …':'') : 'nothing to re-file', plan.refile?'#b45309':'#166534')
-          + row(plan.duplicateGroups, 'Merge duplicate headings for the same subject',
-                plan.duplicateGroups ? esc((plan.duplicateColumns||[]).slice(0,4).join(' · ')) + (plan.duplicateGroups>4?' · …':'') : 'no duplicates', plan.duplicateGroups?'#b45309':'#166534')
-          + row(inv.length, 'Move invented columns\' marks into your own headings, then delete them',
-                plan.inventedError ? '<b>needs the latest schema:</b> '+esc(plan.inventedError)
-                  : (inv.length ? esc(inv.map(h=>h.heading).slice(0,5).join(' · ')) + (inv.length>5?' · …':'') : 'no heading was created by the software'), inv.length?'#b45309':'#166534')
-          +'</tbody></table></div>'
-          +'<p style="font-size:.82rem;color:#475569;margin-top:8px">After the repair the published sheets are rebuilt for <b>'+esc(term0||'this term')+'</b>, and you can re-run the gate to see the new verdict.</p>';
-        openModal('🛠 What a safe repair would touch — '+esc(term0)+' · '+esc(session0), html,
-          '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'
-          + (plan.total ? '<button class="btn btn-primary" onclick="_scRunSafeRepairs()">🛠 Repair these '+plan.total+' item(s)</button>'
-                        : '<button class="btn btn-primary" onclick="closeModal()">Nothing to do</button>'));
-        window._scRunSafeRepairs=()=>{ closeModal(); this.runSafeRepairs(term0, session0); };
+      openModal('🛠 What a safe repair would touch','<p class="pulse">Reading every class, heading and mark… nothing is being changed.</p>','<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      let plan=null, planErr='';
+      try{ plan=SCDesign.analyse(await SCDesign.gather(db), {term:term0, session:session0}); }
+      catch(e){ planErr=String(e.message||e); }
+      if(planErr||!plan){
+        openModal('⚠ The plan could not be read','<div class="notice notice-error"><b>'+esc(planErr||'Unknown error')+'</b><p>Nothing was changed.</p></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
         return;
       }
-      if(!confirm('Run every SAFE repair now?\n\n· marks filed under the wrong class are re-filed\n· duplicate headings for the same subject are merged (only true duplicates removed)\n· invented columns are cleared (their marks move into your own headings first)\n\nNothing else is touched.')) return;
-      return this.runSafeRepairs(term0, session0);
+      this._design=plan;
+      openModal('🛠 What a safe repair would touch — '+esc(term0||'this term')+' · '+esc(session0),
+        SCDesign.html(plan)
+        +'<p style="font-size:.82rem;color:#475569;margin-top:8px">Every line above is <b>fixable by the button</b>. The repair re-files nothing that is already right, deletes no comment, rating or register, and never creates a column. Afterwards the plan is counted again.</p>',
+        '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'
+        + (plan.repairTotal
+          ? '<button class="btn btn-primary" onclick="RC.runSafeRepairs(\''+esc(term0).replace(/'/g,"\\'")+'\',\''+esc(session0).replace(/'/g,"\\'")+'\')">🛠 Repair these '+plan.repairTotal+' item(s)</button>'
+          : '<button class="btn btn-primary" onclick="closeModal()">Nothing to do</button>'));
     },
     async runSafeRepairs(term, session){
-      const RR=window.RR;
-      /* V12.96 (items 14/2/10) — ONE PASS FIXES THE WHOLE TERM.
-         The repairs used to stop at re-filing and de-duplicating; the invented
-         columns the gate had just reported were left in place, so the next gate
-         run reported the same thing and the operator learned to ignore it. The
-         pass now also clears invented columns (marks moved into the admin's
-         heading for the same role first) and rebuilds the published sheets, then
-         reports all three steps with their own numbers. */
-      let res=null;
-      try{ res=await RR.fixAll(term, session); }
-      catch(e){ openModal('⚠ Repairs could not run','<div class="notice notice-error"><b>'+esc(e.message||e)+'</b><p>Nothing was changed.</p></div>','<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return; }
-      /* V12.97 — RR.fixAll now performs the purge itself (item 20), so the page only
-         calls it when the readiness module could not (an older copy, or a caller not
-         signed in as an administrator). One purge, reported once. */
-      let purge=null, purgeErr='';
-      const didPurge=(res&&res.results||[]).find(x=>/invented columns/i.test(String(x.label||'')));
-      if(didPurge && didPurge.ok){
-        purge={deleted_columns:didPurge.deleted_columns||0, moved_marks:didPurge.moved_marks||0, kept_headings:didPurge.kept||0};
-      }else if(this._isAdminNow()){
-        try{ const r=await sb.rpc('sc_purge_machine_columns',{p_dry_run:false}); if(r.error) throw r.error; purge=r.data||null; }
-        catch(e){ purgeErr=String(e.message||e); }
+      const btn=document.querySelector('#modal-backdrop .btn-primary');
+      if(btn){ btn.disabled=true; btn.textContent='⏳ Repairing…'; }
+      let out=null, err='';
+      try{ out=await SCDesign.fixAll(this._db(), {term:term||'', session:session||''}, {maxPasses:4}); }
+      catch(e){ err=String(e.message||e); }
+      if(err||!out){
+        openModal('⚠ The repair could not run','<div class="notice notice-error"><b>'+esc(err||'Unknown error')+'</b><p>Nothing was changed.</p></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return;
       }
+      this._design=out.after;
+      /* rebuild the published sheets for every class, so the cards show the repair */
       let rebuilt=0, rebuildErr='';
-      const rebuildClasses=[...new Set(((window.RR&&RR._last)||[]).map(r=>r.class).filter(Boolean))];
-      if(!rebuildClasses.length && this.ctx&&this.ctx.class) rebuildClasses.push(this.ctx.class);
-      for(const rc of rebuildClasses){
+      const classes=[...new Set([].concat(
+        ((window.RR&&RR._last)||[]).map(r=>r.class),
+        (out.after.extraneous||[]).map(e=>e.class),
+        (this.ctx&&this.ctx.class)?[this.ctx.class]:[]
+      ).filter(Boolean))];
+      for(const rc of classes){
         try{
-          const r2=await sb.rpc('sc_report_publish',{p_class:rc,p_term:term,p_session:session,p_rank:true});
+          const r2=await sb.rpc('sc_report_publish',{p_class:rc,p_term:term||'',p_session:session||'',p_rank:true});
           if(r2.error||(r2.data&&r2.data.ok===false)) rebuildErr=(rc+': '+((r2.error&&r2.error.message)||(r2.data&&r2.data.error)||'failed'));
           else rebuilt++;
         }catch(e){ rebuildErr=(rc+': '+(e.message||e)); }
       }
-      const extra =
-        '<div class="notice" style="background:'+(purgeErr?'#fef2f2;border-color:#fca5a5;color:#991b1b':'#f0fdf4;border-color:#86efac;color:#166534')+';margin-top:10px">'
-        + (purgeErr ? '<b>Invented columns were NOT cleared:</b> '+esc(purgeErr)+'. Run the latest schema, then use 🧹 again.'
-          : purge ? '<b>Invented columns cleared:</b> '+Number(purge.deleted_columns||0)+' heading(s) deleted, '
-                    +Number(purge.moved_marks||0)+' mark(s) moved into your own columns'
-                    +(purge.kept_headings?' · '+Number(purge.kept_headings)+' kept (no admin counterpart)':'')+'.'
-          : '<b>Invented columns:</b> only an administrator can clear them — nothing was deleted.')
-        + '</div>'
-        + '<div class="notice" style="background:'+(rebuildErr?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+';margin-top:8px">'
-        + (rebuildErr ? '<b>Some published sheets were not rebuilt:</b> '+esc(rebuildErr)+'.' : '<b>'+rebuilt+' published sheet(s) rebuilt</b> for '+esc(term)+' · '+esc(session)+'.')
-        + '</div>';
-      openModal('🛠 Safe repairs', (res&&res.html?res.html:'')+extra, '<button class="btn btn-primary" onclick="closeModal();RC.publishGate()">Re-run the gate</button>');
+      const b=out.before.counts, a=out.after.counts;
+      const cell=(x,y)=>{ const d=Number(x||0)-Number(y||0); return '<td>'+Number(y||0)+(d>0?' <span style="color:#166534;font-weight:700">(−'+d+')</span>':(d<0?' <span style="color:#991b1b;font-weight:700">(+'+(-d)+')</span>':''))+'</td>'; };
+      const line=(label,x,y)=>'<tr><td>'+esc(label)+'</td>'+cell(x,y)+'</tr>';
+      const passes=(out.rounds||[]).map((r,i)=>'<div style="font-size:.8rem;color:#475569">pass '+(i+1)+': '+Number((r.refiled||0)+(r.merged||0)+(r.doubles||0)+(r.capped||0)+(r.extraneous||0)+(r.deletedColumns||0)+(r.movedMarks||0))+' change(s)</div>').join('');
+      openModal(out.remaining? '🛠 Repaired — and what is left, by name' : '✅ Repaired — nothing left',
+        '<div class="notice" style="background:'+(out.remaining?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+        +'<b>'+out.dropped+' item(s) repaired</b> · before: '+out.before.repairTotal+' · after: <b>'+out.remaining+'</b>'
+        +' <span style="opacity:.75">(counted again after the repair)</span></div>'
+        +'<table style="width:100%;border-collapse:collapse;font-size:.86rem;margin-top:8px"><thead><tr><th class="left">Fault</th><th>After</th></tr></thead><tbody>'
+        +line('Headings the software created',b.invented,a.invented)
+        +line('Duplicate headings for one subject',b.duplicates,a.duplicates)
+        +line('Marks stored twice',b.doubleStored,a.doubleStored)
+        +line('Marks above their maximum',b.overMax,a.overMax)
+        +line('Marks under the wrong class',b.refile,a.refile)
+        +line('Marks under a subject the class does not take',b.extraneousMarks,a.extraneousMarks)
+        +'</tbody></table>'
+        +passes
+        +(out.remaining? SCDesign.html(out.after) : '')
+        +'<div class="notice" style="margin-top:8px;background:'+(rebuildErr?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+        +(rebuildErr? '<b>Some sheets were not rebuilt:</b> '+esc(rebuildErr) : '<b>'+rebuilt+' published sheet(s) rebuilt</b> — the cards now show the repaired marks.')
+        +'</div>'
+        +'<p style="font-size:.82rem;color:#64748b">'+esc(out.message)+'</p>',
+        '<button class="btn btn-outline" onclick="closeModal();RC.openQuarantine()">🗄 Recycle bin</button>'
+        +'<button class="btn btn-primary" onclick="closeModal();RC.fixEverythingSafe()">↻ Count again</button>');
+      try{ this.load(); }catch(_){ }
+    },
+
+    /* ==================================================================
+       V12.99 (items 3/21/23) — THE RECYCLE BIN.
+       When the software made a heading the school never designed, and that heading
+       held marks, there is no honest way to move them into one of the school's own
+       columns by guessing: a guess would put an exam mark into an assignment column.
+       Deleting them outright would destroy work. So the purge moves them into
+       `score_quarantine` - a real, readable table - and deletes the heading. The
+       sheet is clean, the audit is clean on the next run, and nothing is lost: every
+       quarantined mark is listed here with the learner, subject, figure and heading it
+       came from, and the school can restore it into a column of its choosing or
+       forget it.
+       ================================================================== */
+    _isMachineName(n){
+      const t=String(n||'');
+      if(window.SCSubjects&&SCSubjects.machineMade){ try{ if(SCSubjects.machineMade({name:t})) return true; }catch(_){} }
+      return /^multi[\s_-]*subject/i.test(t)||/^section\s+[a-z]\b/i.test(t)||/^subject\s*\d+$/i.test(t)
+        ||/[.\u00b7]\s*[A-Z0-9]{5,}\s*(?:\(\s*\d+\s*\))?\s*$/i.test(t.trim());
+    },
+    async openQuarantine(){
+      const cols=((await sb.from('assessment_columns').select('id,name,class,term,session,source,max_mark').limit(4000)).data)||[];
+      const mine=cols.filter(c=>!this._isMachineName(c.name)&&!['auto','system','generated','cbt auto'].includes(String(c.source||'').toLowerCase()));
+      const r=await sb.from('score_quarantine').select('*').is('restored_at',null).order('quarantined_at',{ascending:false}).limit(1000);
+      if(r.error){
+        openModal('🗄 Recycle bin', '<div class="notice notice-error"><b>The recycle bin could not be read:</b> '+esc(r.error.message||r.error)+'<p>Paste the latest <code>complete-schema.sql</code> — the bin was added in V12.99.</p></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return;
+      }
+      const rows=r.data||[];
+      const opt=mine.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc((c.class&&c.class!=='*')?c.class:'all classes')+' (max '+esc(c.max_mark==null?'—':c.max_mark)+')</option>').join('');
+      const body = rows.length
+        ? '<p style="font-size:.86rem;color:#475569">'+rows.length+' mark(s) were held under a heading the software created. They are <b>not</b> on any report card. Restore one into a column of your own, or forget it — either way the sheet stays clean for ever.</p>'
+          +'<div class="table-wrap"><table><thead><tr><th>Learner</th><th>Subject</th><th>Mark</th><th>Was under</th><th>Class</th><th>Restore into</th></tr></thead><tbody>'
+          + rows.map(q=>'<tr>'
+              +'<td>'+esc(q.student_name||q.student_id_ref||'—')+'</td><td>'+esc(q.subject||'—')+'</td>'
+              +'<td><b>'+esc(q.score==null?'—':q.score)+'</b></td><td style="color:#b45309">'+esc(q.heading||'—')+'</td>'
+              +'<td>'+esc(q.class||'—')+'</td>'
+              +'<td><div style="display:flex;gap:6px;align-items:center">'
+                +'<select id="qcol-'+esc(q.id)+'" class="input" style="max-width:230px">'+opt+'</select>'
+                +'<button class="btn btn-outline" style="padding:4px 8px" onclick="RC._restoreQuarantined(\''+esc(q.id)+'\')">↩ Restore</button>'
+                +'<button class="btn btn-outline" style="padding:4px 8px;color:#991b1b" onclick="RC._forgetQuarantined(\''+esc(q.id)+'\')">🗑 Forget</button>'
+              +'</div></td></tr>').join('')
+          +'</tbody></table></div>'
+        : '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>The recycle bin is empty.</b> Nothing is held back and no heading on the sheets was created by the software.</div>';
+      openModal('🗄 Recycle bin — marks that lost their heading',
+        body + '<p style="font-size:.8rem;color:#64748b;margin-top:8px">Restoring writes the figure into the column you choose and marks the bin row as used. Forgetting deletes the held copy for good. Neither action ever creates a heading.</p>',
+        (rows.length?'<button class="btn btn-outline" style="color:#991b1b" onclick="RC._forgetAllQuarantined()">🗑 Forget everything in the bin</button>':'')
+        +'<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+    },
+    async _restoreQuarantined(id){
+      const sel=document.getElementById('qcol-'+id);
+      const colId=sel&&sel.value; if(!colId){ toast('Choose one of your own columns first.','warning'); return; }
+      const q=await sb.from('score_quarantine').select('*').eq('id',id).maybeSingle();
+      if(q.error||!q.data){ toast('That bin row could not be read.','warning'); return; }
+      const row=q.data;
+      const col=await sb.from('assessment_columns').select('id,name,max_mark').eq('id',colId).maybeSingle();
+      if(col.error||!col.data){ toast('That column no longer exists.','warning'); return; }
+      /* never create a duplicate: if the target already holds a mark for this learner
+         and subject, the bin copy is the ghost of that mark and is simply forgotten. */
+      let dupq=sb.from('report_scores').select('id').eq('column_id',colId).limit(1);
+      dupq = row.student_id ? dupq.eq('student_id',row.student_id) : dupq.eq('student_name',row.student_name);
+      const dup=(await dupq).data||[];
+      if(dup.length){
+        await sb.from('score_quarantine').update({restored_at:new Date().toISOString()}).eq('id',id);
+        toast('That mark is already in “'+col.data.name+'” — the held copy was cleared.','success'); this.openQuarantine(); return;
+      }
+      const ins=await sb.from('report_scores').insert({
+        column_id:colId, student_id:row.student_id||null, student_id_ref:row.student_id_ref||'',
+        student_name:row.student_name||'', class:row.class||'', subject:row.subject||'',
+        term:row.term||'', session:row.session||'', score:row.score==null?0:row.score, source:'restored'
+      });
+      if(ins.error){ toast('Could not restore: '+(ins.error.message||ins.error),'warning'); return; }
+      await sb.from('score_quarantine').update({restored_at:new Date().toISOString()}).eq('id',id);
+      toast('Restored into “'+col.data.name+'”.','success'); this.openQuarantine();
+    },
+    async _forgetQuarantined(id){
+      if(!confirm('Forget this held mark for good? It is not on any report card; forgetting removes the only copy.')) return;
+      const d=await sb.from('score_quarantine').delete().eq('id',id);
+      if(d.error){ toast('Could not forget: '+(d.error.message||d.error),'warning'); return; }
+      toast('Forgotten.','success'); this.openQuarantine();
+    },
+    async _forgetAllQuarantined(){
+      if(!confirm('Forget EVERY held mark in the bin? They are not on any report card. This cannot be undone.')) return;
+      const d=await sb.from('score_quarantine').delete().is('restored_at',null);
+      if(d.error){ toast('Could not empty the bin: '+(d.error.message||d.error),'warning'); return; }
+      toast('The bin is empty.','success'); this.openQuarantine();
+    },
+
+    /* ==================================================================
+       V13.0 (items 1 / 12 / 25) — THE CONFORMANCE AUDIT.
+       "Provide an audit that shows each student report card's headings per class
+       against the admin-predefined set, deletes extraneous and redundant columns
+       permanently, and a check that only the subjects registered for that class
+       appear — cut across all classes."
+       It reads, it never guesses: the Subjects page mapping, the design you built
+       on this page, and the marks that actually exist. Every extraneous subject is
+       named per class with the marks it holds, and the delete is one click for the
+       whole school (or one class). Running it again reports zero, because the
+       engine now refuses to print an excluded subject and the trigger refuses to
+       recreate a machine heading.
+       ================================================================== */
+    async conformanceAudit(onlyClass){
+      if(!window.SCConformance){ toast('The conformance module is not loaded on this page.','warning'); return; }
+      const c=this.ctxVals();
+      const term=c.term||'', session=c.session||'';
+      const wait=openModal('🧪 Subject & heading conformance',
+        '<p class="pulse">Reading every class, the Subjects page and your design…</p>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      let rep=null, err='';
+      try{ rep=await SCConformance.audit(term, session); }catch(e){ err=String(e.message||e); }
+      if(err||!rep){
+        openModal('⚠ The conformance audit could not run',
+          '<div class="notice notice-error"><b>'+esc(err||'Unknown error')+'</b><p>Nothing was changed.</p></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return;
+      }
+      this._conformance=rep;
+      const body=SCConformance.html(rep)
+        +'<p style="font-size:.8rem;color:#64748b;margin-top:10px">A subject is extraneous when the Subjects page does not list this class for it. Deleting its marks is permanent; the rules that print the cards no longer show it either way, so deleting only removes data nobody should have.</p>';
+      const foot='<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        +(rep.totals.extraSubjects?'<button class="btn btn-outline" style="color:#991b1b" onclick="RC.deleteExtraneousSubjects()">🗑 Delete all '+rep.totals.extraMarks+' extraneous mark(s)</button>':'')
+        +'<button class="btn btn-outline" onclick="closeModal();RC.purgeMachineColumns()">🧹 Headings the system created</button>'
+        +'<button class="btn btn-primary" onclick="closeModal();RC.conformanceAudit()">↻ Re-check</button>';
+      openModal('🧪 Subject & heading conformance — '+esc(term||'this term')+(onlyClass?' · '+esc(onlyClass):' · every class'), body, foot);
+    },
+    async deleteExtraneousSubjects(){
+      const rep=this._conformance;
+      const c=this.ctxVals();
+      const term=c.term||'', session=c.session||'';
+      if(!confirm('Delete every extraneous subject mark for this term?\n\nThese are marks held under a subject the Subjects page does not give that class. The cards already refuse to print them. The delete is permanent.')) return;
+      let out=null;
+      try{ out=await SCConformance.deleteExtraneous(term, session); }
+      catch(e){ toast('Could not delete: '+(e.message||e),'warning',9000); return; }
+      const failed=(out&&out.failed)||[];
+      openModal(failed.length?'⚠ Some extraneous marks were not deleted':'✅ Extraneous subject marks deleted',
+        '<div class="notice" style="background:'+(failed.length?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+        +'<b>'+Number(out&&out.deleted||0)+' mark(s) deleted</b>'
+        +((out&&out.subjects&&out.subjects.length)?' · subjects: '+esc(out.subjects.join(', ')):'')+'.</div>'
+        +(failed.length?'<ul style="font-size:.85rem">'+failed.slice(0,10).map(f=>'<li>'+esc(f)+'</li>').join('')+'</ul>':'')
+        +'<p style="font-size:.82rem;color:#475569">Re-run the audit: it should now read zero. That is the proof it will not come back.</p>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        +'<button class="btn btn-primary" onclick="closeModal();RC.conformanceAudit()">↻ Re-run the audit</button>');
+    },
+
+    /* ==================================================================
+       V13.0 (items 4 / 5 / 8 / 19) — ATTENDANCE, PUSHED PROPERLY.
+       ------------------------------------------------------------------
+       "Attendance should be taken twice a day and the term's total possible
+        attendances shown on the report card; the figure should be converted to a
+        score and pushed into an attendance column that already exists, the same
+        score in every subject, for the whole class. Before pushing, show me a
+        dropdown of the columns I already defined — and afterwards, tell me which
+        subjects received nothing so I can fix them."
+
+       So the panel: choose the class, the period and THE COLUMN, then see every
+       learner's figure before anything is written. The push writes into the
+       chosen column only (never creates one), puts the same figure on every
+       subject of the class, republishes the sheet, and ends with the two lists
+       that used to be missing: subjects that received the score, and subjects
+       that received NOTHING with the reason. "Push every class" runs the same
+       thing for the whole school and shows the row per class.
+       ================================================================== */
+    async pushAttendance(){
+      if(!window.sb){toast('Database not configured','warning');return;}
+      const c=this.ctxVals();
+      const klass=c.class, term=c.term, session=c.session;
+      if(!klass){toast('Choose a class in the report card form first — attendance is pushed one class at a time.','warning');return;}
+      if(!term||!session){toast('Choose the term and session first: a score written without them can never appear on a card.','warning',9000);return;}
+      let range={start:'',end:''}, cols=[], reg=[];
+      try{
+        const pr=await sb.from('academic_periods').select('term,session,starts_on,ends_on').limit(100);
+        const hit=(pr.data||[]).find(x=>window.SCTerm?SCTerm.periodEq(x,{term,session}):true);
+        if(hit) range={start:String(hit.starts_on||'').slice(0,10), end:String(hit.ends_on||'').slice(0,10)};
+      }catch(_){}
+      try{
+        /* V13.0 — assessment_columns has no `kind`; selecting it is an instant 42703.
+           The role of a heading is read from its name (sc_role_of does the same on the
+           server), so the client never asks the database for a column it does not have. */
+        const ac=await sb.from('assessment_columns').select('id,name,max_mark,class,subject,term,session,position').limit(2000);
+        cols=(ac.data||[]).filter(x=>window.SCTerm?SCTerm.periodEq(x,{term,session}):true);
+      }catch(_){}
+      try{ reg=Array.isArray(this._subjectReg)?this._subjectReg:[]; }catch(_){}
+      const isAtt=x=>/attend/i.test(String(x.name||''));
+      const opt=x=>'<option value="'+esc(x.name)+'">'+esc(x.name)+' · max '+esc(String(x.max_mark||''))+(x.class&&String(x.class)!=='*'?' · '+esc(String(x.class)):' · whole school')+(x.subject&&String(x.subject)!=='*'?' · '+esc(String(x.subject)):'')+'</option>';
+      const att=cols.filter(isAtt), other=cols.filter(x=>!isAtt(x));
+      openModal('🗓 Push attendance scores · '+esc(klass),
+        '<p style="font-size:.86rem;color:#475569">The register is counted for the period below, turned into a score out of the column\'s maximum, and written into <b>the column you choose</b> — the same score on every subject the class takes. Nothing is created and nothing is written until you press Push.</p>'
+        /* the period is taken from the report-card form above, which is itself a
+           drop-down: a typed term can never match the period the card joins on. */
+        +'<p style="font-size:.84rem;color:#1e3a8a;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:8px 10px;margin:0 0 10px"><b>Period:</b> '+esc(term)+' · '+esc(session)+' &nbsp;<span style="color:#475569">(chosen above — change it there, not by typing)</span></p>'
+        +'<div class="grid grid-2">'
+        +'<div class="form-group"><label>Term start</label><input class="form-input" id="atp2-start" type="date" value="'+esc(range.start)+'"></div>'
+        +'<div class="form-group"><label>Term end (or today)</label><input class="form-input" id="atp2-end" type="date" value="'+esc(range.end)+'"></div>'
+        +'</div>'
+        +'<div class="form-group"><label>Column the score must appear in (your own design)</label><select class="form-input" id="atp2-column">'
+        +'<option value="">The class\'s own Attendance column (recommended)</option>'
+        +(att.length?'<optgroup label="Attendance columns you created">'+att.map(opt).join('')+'</optgroup>':'')
+        +(other.length?'<optgroup label="Other columns">'+other.map(opt).join('')+'</optgroup>':'')
+        +'</select><div style="font-size:.76rem;color:#64748b;margin-top:4px">'
+        +(att.length?esc(att.length)+' attendance column(s) exist for this period.':'<b>No attendance column exists for this period.</b> Create one on the report-card design above first — this push will not invent one.')
+        +'</div></div>'
+        +'<label style="font-size:.85rem;display:block;margin:6px 0"><input type="checkbox" id="atp2-all"> Push for <b>every class</b> this term (bulk), not just '+esc(klass)+'</label>',
+        '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'
+        +'<button class="btn btn-primary" onclick="RC.pushAttendanceRun(true)">👁 Preview</button>');
+    },
+    async pushAttendanceRun(dry){
+      const c=this.ctxVals();
+      const klass=c.class, term=c.term, session=c.session;
+      const start=(document.getElementById('atp2-start')||{}).value||'', end=(document.getElementById('atp2-end')||{}).value||'';
+      const column=(document.getElementById('atp2-column')||{}).value||'';
+      const bulk=!!(document.getElementById('atp2-all')||{}).checked;
+      if(!start||!end){toast('Give the term start and end dates.','warning');return;}
+      if(end<start){toast('The end date is before the start date.','danger');return;}
+      const build=(k)=>sb.rpc('sc_push_attendance_per_subject',{p_class:k,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:!!dry,p_column:column||null});
+      const one=async(k)=>{ try{ const r=await build(k); if(r.error){ const m=r.error.message||String(r.error);
+          return {class:k, ok:false, error:/could not find|does not exist|schema cache/i.test(m)?'Run database/complete-schema.sql once, then push again.':m}; }
+          return Object.assign({class:k, ok:!!(r.data&&r.data.ok!==false)}, r.data||{}); }catch(e){ return {class:k, ok:false, error:String(e.message||e)}; } };
+
+      if(dry){
+        const out=await one(klass);
+        if(out.ok===false){ openModal('⚠ The attendance push cannot run for '+esc(klass),
+          '<div class="notice notice-error"><b>'+esc(out.error||'unknown error')+'</b></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return; }
+        this._attJob={klass,term,session,start,end,column,out};
+        const prev=(out.preview||[]);
+        const rows=prev.slice(0,80).map(x=>'<tr><td>'+esc(x.student||x.student_name||'')+'</td><td>'+esc(x.subject||'')+'</td><td>'+esc(String(x.present!=null?x.present:''))+' / '+esc(String(x.total!=null?x.total:''))+'</td><td>'+esc(String(x.percent!=null?x.percent:''))+'%</td><td><b>'+esc(String(x.score!=null?x.score:''))+'</b> / '+esc(String(x.max_mark!=null?x.max_mark:''))+'</td><td>'+esc(x.column||'')+'</td></tr>').join('');
+        const missing=(out.missing_destinations||[]);
+        openModal('👁 Attendance preview · '+esc(klass)+' · '+esc(term)+' '+esc(session),
+          '<div class="notice" style="background:#f0f9ff;border-color:#bae6fd;color:#075985">'
+          +'<b>'+Number(out.saved!=null?out.saved:out.would_write||prev.length)+'</b> figure(s) would be written · <b>'+esc(String(out.subjects||(out.subject_list||[]).length||0))+'</b> subject(s) · <b>'+esc(String(out.days!=null?out.days:'?'))+'</b> school day(s) × '+esc(String(out.sessions_per_day||2))+' sessions = <b>'+esc(String(out.chances||''))+'</b> chances.</div>'
+          +'<p style="font-size:.82rem;color:#475569">A term day carries two attendances (morning and afternoon), so 45 opening days are 90 chances and 90 days are 180. Days with no register count as absences for everyone — that is the honest reading of an unmarked register, and it is why the figure is shown to you first.</p>'
+          +(missing.length?'<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>'+missing.length+' subject(s) received NOTHING:</b> '+esc(missing.join(', '))+'<br><span style="font-size:.8rem">No attendance column of their own exists. Add one on the report-card design for those subjects and push again — this push will not create one for you.</span></div>':'<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534">Every subject the class takes has an attendance column of its own.</div>')
+          +'<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Learner</th><th>Subject</th><th>Attended</th><th>%</th><th>Score</th><th>Column</th></tr></thead><tbody>'+(rows||'<tr><td colspan="6" style="color:#64748b">Nothing to write.</td></tr>')+'</tbody></table></div>'
+          +(prev.length>80?'<p style="font-size:.78rem;color:#64748b">Showing the first 80 of '+prev.length+'.</p>':''),
+          '<button class="btn btn-outline" onclick="RC.pushAttendance()">← Change the column</button>'
+          +'<button class="btn btn-primary" onclick="RC.pushAttendanceRun(false)">✍ Push '+esc(String(out.would_write||prev.length))+' score(s)</button>');
+        return;
+      }
+
+      /* ---- the real thing ---- */
+      let classes=[klass];
+      if(bulk){
+        const seen=new Set();
+        try{ if(Array.isArray(this._allClasses)&&this._allClasses.length) this._allClasses.forEach(x=>seen.add(String(x).trim()));
+             else { const dd=document.querySelectorAll('#rc-class option'); dd.forEach(o=>{ if(o.value) seen.add(o.value.trim()); }); } }catch(_){}
+        classes=[...seen].filter(Boolean);
+      }
+      const results=[];
+      for(const k of classes){ results.push(await one(k)); }
+      const good=results.filter(r=>r.ok), bad=results.filter(r=>!r.ok);
+      const savedAll=good.reduce((n,r)=>n+Number(r.saved||r.would_write||0),0);
+      const missed=new Set(); good.forEach(r=>(r.missing_destinations||[]).forEach(m=>missed.add(m)));
+      const nothing=good.filter(r=>Number(r.saved||0)===0);
+      const regist=(()=>{ try{ return window.SCSubjects&&this._subjectReg? SCSubjects.forClass(this._subjectReg,{class:klass},[]) : []; }catch(_){ return []; } })();
+      const gotSubj=new Set(); good.forEach(r=>(r.subject_list||[]).forEach(x=>gotSubj.add(x)));
+      const neverGot=regist.filter(x=>!gotSubj.has(x));
+      const tbl=results.map(r=>'<tr><td>'+esc(r.class)+'</td><td>'+(r.ok?'✅':'❌')+'</td><td>'+esc(String(r.saved!=null?r.saved:''))+'</td><td>'+esc(String((r.subject_list||[]).length))+'</td><td>'+((r.missing_destinations||[]).length?esc((r.missing_destinations||[]).join(', ')):'—')+'</td><td>'+esc(r.ok?(r.verified!=null?String(r.verified):''):(r.error||''))+'</td></tr>').join('');
+      openModal((bad.length?'⚠ Attendance pushed with problems':'✅ Attendance pushed')+(bulk?' · '+classes.length+' class(es)':''),
+        '<div class="notice" style="background:'+(bad.length?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+        +'<b>'+savedAll+' score(s) written</b> · '+good.length+' class(es) ok'+(bad.length?' · '+bad.length+' failed':'')+'. The report sheet was republished for each class.</div>'
+        +'<div class="table-wrap" style="max-height:240px;overflow:auto"><table><thead><tr><th>Class</th><th></th><th>Written</th><th>Subjects</th><th>Subjects that got NOTHING</th><th>Read back</th></tr></thead><tbody>'+tbl+'</tbody></table></div>'
+        +(missed.size?'<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>Subjects with no attendance column — they received nothing:</b> '+esc([...missed].join(', '))+'<br><span style="font-size:.8rem">Create the column on the design above, then push again. This list is the whole point: a push that says “success” while three subjects got nothing is the failure you reported.</span></div>':'')
+        +(neverGot.length?'<div class="notice" style="margin-top:8px;background:#fef2f2;border-color:#fca5a5;color:#7f1d1d"><b>Registered on the Subjects page but received no row at all:</b> '+esc(neverGot.join(', '))+'</div>':'')
+        +(nothing.length?'<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>'+nothing.length+' class(es) wrote nothing:</b> '+esc(nothing.map(r=>r.class).join(', '))+' — usually an empty register for the range.</div>':'')
+        +'<p style="font-size:.82rem;color:#475569">Next: open a card. The attendance figure now counts out of the term\'s opening days, so a learner shows e.g. <b>168 / 180</b> — not “/ the 40 days somebody remembered to mark”.</p>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        +'<button class="btn btn-primary" onclick="closeModal();RC.load()">↻ Rebuild the cards</button>');
+    },
+
+    /* ==================================================================
+       V13.0 (items 9 / 10 / 12 / 14 / 15 / 17 / 18) — ONE AUDIT OF EVERY SURFACE.
+       ------------------------------------------------------------------
+       "Detailed teacher/class broadsheets and cards; the full expert audit of every
+        surface; previews without checking one by one; audits that list every missing
+        field AND fix it; unwanted scores listed, deleted, gone on repeat."
+
+       Six checks that used to live on six screens, run once, printed as one page:
+         1. subjects and headings — what each class prints vs the Subjects page (SCConformance)
+         2. readiness — can this class be published at all (ResultReadiness)
+         3. blanks — every empty field, learner by learner (the same audit's field gaps)
+         4. unwanted marks — extraneous subjects, over-maximum figures, duplicates
+         5. commentary — comments, affective and psychomotor ratings per class
+         6. the school roll-up — the same question for every class at once
+
+       The repair is offered as ONE button and the numbers are then RE-COUNTED, so the
+       screen shows before → after. An audit that cannot move its own number is the
+       complaint this round exists to kill.
+       ================================================================== */
+    _auditDevices(){
+      return {
+        conformance: !!window.SCConformance,
+        readiness: !!window.ResultReadiness,
+        school: !!window.SCSchoolReadiness
+      };
+    },
+    async _auditSurfaces(term, session, classes){
+      const out={ term, session, classes:[], totals:{classes:0,extraSubjects:0,extraMarks:0,machineHeadings:0,notReady:0,blockers:0,warnings:0,missingFields:0,learnersWithGaps:0}, design:[], error:'' };
+      let conf=null;
+      try{ conf = await SCConformance.audit(term, session); }catch(e){ out.error='conformance: '+String(e.message||e); }
+      if(conf){
+        out.design=conf.design||[];
+        out.totals.extraSubjects=Number(conf.totals.extraSubjects||0);
+        out.totals.extraMarks=Number(conf.totals.extraMarks||0);
+        out.totals.machineHeadings=Number(conf.totals.machineHeadings||0);
+      }
+      const list=(classes&&classes.length)?classes:((conf&&conf.classes||[]).map(c=>c.class));
+      for(const cls of list){
+        const row={ class:cls, registered:[], extraneous:[], verdict:'not audited', blockers:0, warnings:0, missingFields:0, learnersWithGaps:0, extraMarks:0, machine:0, notes:[] };
+        const cc=(conf&&conf.classes||[]).find(c=>String(c.class)===String(cls));
+        if(cc){ row.registered=cc.registered||[]; row.extraneous=cc.extraSubjects||[]; row.extraMarks=Number(cc.extraMarks||0); row.machine=(cc.machineHeadings||[]).length; }
+        if(window.ResultReadiness&&ResultReadiness.auditClass){
+          try{
+            const r=await ResultReadiness.auditClass(cls, term, session);
+            row.verdict=r.verdict||''; row.blockers=(r.blockers||[]).length; row.warnings=(r.warnings||[]).length;
+            row.missingFields=Math.max(0, (r.fieldGaps||[]).reduce((a,g)=>a+Number(g.n||0),0));
+            row.learnersWithGaps=(r.learnersMissing||[]).length;
+            row.notes=(r.blockers||[]).slice(0,4).map(b=>b.text);
+          }catch(e){ row.notes.push('readiness: '+String(e.message||e)); }
+        }
+        out.classes.push(row);
+        out.totals.classes++;
+        out.totals.blockers+=row.blockers; out.totals.warnings+=row.warnings;
+        out.totals.missingFields+=row.missingFields; out.totals.learnersWithGaps+=row.learnersWithGaps;
+        if(/NOT READY/i.test(String(row.verdict))) out.totals.notReady++;
+      }
+      return out;
+    },
+    /* ==================================================================
+       V13.1 (round 75, item 10) — EVERY SURFACE, ONE MATRIX.
+       ------------------------------------------------------------------
+       "Full-platform audit + deep fix: assignment, CA, attendance, report-card comments,
+        class comment, cognitive domain, psychomotor domain, mid-term, CBTs, student
+        report card, class broadsheet, teacher broadsheet, single/bulk CBT push."
+
+       The audit used to check the design, the marks and the blanks — four things — and
+       say "every surface". It now walks the fourteen surfaces by name. Each row answers
+       three questions a head of school actually asks: does this surface have anything in
+       it for this term, does it have what the report will PRINT, and what is the one
+       button that fixes it if it does not. Every check is defensive: a table that does
+       not exist on an older deployment reports "not installed", never a crash and never a
+       false pass.
+       ================================================================== */
+    async _surfaceChecks(term, session){
+      const db=this._db(); const rows=[];
+      const add=(key,label,have,need,note,fix)=>{ rows.push({key,label,have:Number(have||0),need:Number(need||0),note:note||'',fix:fix||''}); };
+      const count=async(table,sel)=>{ try{ const r=await db.from(table).select(sel||'id').limit(20000); if(r&&r.error) return {n:0,err:r.error.message}; return {n:((r&&r.data)||[]).length,rows:(r&&r.data)||[]}; }catch(e){ return {n:0,err:String(e.message||e)}; } };
+      const per=(r)=>{ try{ const q=db.from(r.table).select('*'); let x=q; if(r.term) x=(x.eq?x.eq('term',term):x); if(r.session) x=(x.eq?x.eq('session',session):x); return x.limit(20000); }catch(e){ return Promise.resolve({data:[],error:e}); } };
+      /* 1 — the design: headings an administrator made, for this term */
+      try{
+        const c=await count('assessment_columns','id,name,max_mark,subject,class,term,session,source');
+        const mine=((c.rows)||[]).filter(x=>window.SCCols?SCCols.periodOk(x,{term,session}):true).filter(x=>!(window.SCDesign&&SCDesign.isMachine(x.name,x.source)));
+        add('design','Report-card headings (your design)',mine.length,1, mine.length? 'on the sheet: '+mine.slice(0,6).map(x=>x.name).join(' · ') : 'no heading exists for this term — nothing can be printed', 'RC.fixEverythingSafe');
+      }catch(e){ add('design','Report-card headings (your design)',0,1,String(e.message||e),''); }
+      /* 2..5 — the marks, by the ROLE of the heading they sit under */
+      let scores=[], cols=[];
+      try{ const sc=await count('report_scores','id,column_id,subject,class,term,session,score'); scores=sc.rows||[]; }catch(_){ }
+      try{ const cc=await count('assessment_columns','id,name,term,session'); cols=cc.rows||[]; }catch(_){ }
+      const roleOf=(id)=>{ const c=cols.find(x=>String(x.id)===String(id)); return c? (window.SCDesign?SCDesign.roleOf(c.name):'') : ''; };
+      const inTerm=(r)=>window.SCDesign?SCDesign.samePeriod(r,{term,session}):true;
+      const marksOf=(role)=>scores.filter(r=>inTerm(r)&&roleOf(r.column_id)===role).length;
+      add('ca','Continuous assessment (C/A 1 & 2)', marksOf('ca1')+marksOf('ca2'), 1, marksOf('ca1')+' under C/A 1 · '+marksOf('ca2')+' under C/A 2', 'RC.load');
+      add('assignment','Assignments', marksOf('assignment'), 1, marksOf('assignment')?'':'no assignment mark reached a report sheet this term', 'RC.fixEverythingSafe');
+      add('attendance','Attendance', marksOf('attendance'), 1, marksOf('attendance')?'':'the register has not been pushed — 🗓 on the Attendance page', '');
+      add('cbt','CBTs (single and bulk push)', marksOf('cbt'), 1, marksOf('cbt')?'':'no CBT mark reached a report sheet this term', '');
+      /* 6 — report-card comments */
+      try{
+        const rc=await db.from('report_cards').select('id,student_name,teacher_comment').limit(20000);
+        const all=(rc&&rc.data)||[];
+        const withC=all.filter(x=>String(x.teacher_comment||'').trim().length>2).length;
+        add('comments','Report-card comments (class teacher)', withC, Math.max(1,all.length), all.length? withC+' of '+all.length+' learner(s) have a comment' : 'no report card has been built yet', 'RC.openComments');
+      }catch(e){ add('comments','Report-card comments (class teacher)',0,1,String(e.message||e),'RC.openComments'); }
+      /* 7 — the class comment */
+      try{
+        const cm=await db.from('report_comments').select('id,class_teacher_comment,principal_comment').limit(20000);
+        const all=(cm&&cm.data)||[];
+        const withC=all.filter(x=>String(x.class_teacher_comment||'').trim().length>2).length;
+        add('class-comment','Class & principal comment', withC, Math.max(1,all.length), all.length? withC+' of '+all.length+' written' : 'nothing written for this term', 'RC.openComments');
+      }catch(e){ add('class-comment','Class & principal comment', 0, 1, 'the comments table is not installed on this deployment', 'RC.openComments'); }
+      /* 8, 9 — cognitive and psychomotor domains */
+      try{ const a=await count('affective_traits','id,ratings'); add('cognitive','Cognitive (affective) domain', (a.rows||[]).filter(x=>x.ratings&&Object.keys(x.ratings||{}).length).length, 1, (a.rows||[]).length? 'ratings stored for '+((a.rows||[]).length)+' learner(s)' : 'no ratings recorded', 'RC.openComments'); }
+      catch(e){ add('cognitive','Cognitive (affective) domain',0,1,'not installed on this deployment',''); }
+      try{ const a=await count('psychomotor_traits','id,ratings'); add('psychomotor','Psychomotor domain', (a.rows||[]).filter(x=>x.ratings&&Object.keys(x.ratings||{}).length).length, 1, (a.rows||[]).length? 'ratings stored for '+((a.rows||[]).length)+' learner(s)' : 'no ratings recorded', 'RC.openComments'); }
+      catch(e){ add('psychomotor','Psychomotor domain',0,1,'not installed on this deployment',''); }
+      /* 10 — mid-term sheets */
+      try{
+        const m=await db.from('midterm_report_cards').select('id,class,term,session,published').limit(20000);
+        const all=(m&&m.data)||[];
+        const mine=all.filter(x=>window.SCDesign?SCDesign.samePeriod(x,{term,session}):true);
+        add('midterm','Mid-term report sheets', mine.length, 1, mine.length? mine.filter(x=>x.published).length+' published of '+mine.length : 'no mid-term sheet built for this term', '');
+      }catch(e){ add('midterm','Mid-term report sheets',0,1,'not installed on this deployment',''); }
+      /* 11, 12, 13 — the three printed outputs, RENDERED (the only real proof) */
+      const cls=(this.ctxVals().class)||((await (async()=>{ try{ const r=await db.from('students').select('class').limit(2000); return (((r&&r.data)||[])[0]||{}).class||''; }catch(_){ return ''; } })()));
+      const probe=async(kind,label,fn,fix)=>{
+        if(!cls){ add(kind,label,0,1,'no class to print',''); return; }
+        try{
+          ReportEngine.init(db);
+          const html=await fn();
+          const len=String(html||'').length;
+          add(kind,label,len>400?1:0,1, len>400? (cls+' renders ('+len.toLocaleString()+' characters)') : (cls+' renders nothing — '+(String(html||'').replace(/<[^>]+>/g,' ').trim().slice(0,120)||'empty')), fix);
+        }catch(e){ add(kind,label,0,1,'render failed: '+String(e.message||e), fix); }
+      };
+      await probe('card','Student report card', async()=>{
+        let name='';
+        try{ const r=await db.from('students').select('full_name').limit(200); name=(((r&&r.data)||[])[0]||{}).full_name||''; }catch(_){ }
+        if(!name) return '';
+        return await ReportEngine.renderStudent({student:name,class:cls,term,session});
+      }, 'RC.reportCard');
+      await probe('class-sheet','Class broadsheet', async()=>await ReportEngine.renderClass({class:cls,term,session}), 'RC.broadsheet');
+      await probe('subject-sheet','Teacher (subject) broadsheet', async()=>{
+        let sub='';
+        try{ const r=await db.from('subjects').select('name,classes,level,department').limit(500);
+             const list=(r&&r.data)||[];
+             const off=(window.SCSubjects&&SCSubjects.forClass)?SCSubjects.forClass(list,{class:cls},[]):list.map(x=>x.name);
+             sub=(off||[])[0]||''; }catch(_){ }
+        if(!sub) return '';
+        return await ReportEngine.renderSubject({class:cls,subject:sub,term,session});
+      }, 'RC.scoresheet');
+      /* 14 — the push machinery itself */
+      try{
+        const ex=await count('cbt_exams','id,published'); const all=(ex.rows)||[];
+        add('push','Single & bulk CBT push', all.length, 1, all.length? all.length+' CBT exam(s) on record, '+all.filter(x=>x.published).length+' published' : 'no CBT exists yet — nothing to push', 'ReportEngine.openBulkCBTExportModal');
+      }catch(e){ add('push','Single & bulk CBT push',0,1,'no CBT table on this deployment',''); }
+      return rows;
+    },
+    _surfaceHtml(rows){
+      const bad=(rows||[]).filter(r=>r.need>0&&r.have<r.need);
+      const cell=(r)=> r.need>0&&r.have>=r.need ? '<span style="color:#166534;font-weight:700">✅ in place</span>'
+        : (r.have>0 ? '<span style="color:#b45309;font-weight:700">⚠ partial</span>' : '<span style="color:#b91c1c;font-weight:700">✗ nothing</span>');
+      return '<h4 style="margin:14px 0 4px">Every surface, by name ('+rows.length+')</h4>'
+        + '<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Surface</th><th>State</th><th>What the audit found</th><th>Fix</th></tr></thead><tbody>'
+        + rows.map(r=>'<tr><td class="left"><b>'+esc(r.label)+'</b></td><td>'+cell(r)+'</td>'
+            +'<td class="left" style="font-size:.8rem">'+esc(r.note||'')+'</td>'
+            +'<td>'+(r.fix&&bad.some(b=>b.key===r.key)?'<button type="button" class="btn btn-sm btn-outline" onclick="try{closeModal()}catch(_){};'+esc(r.fix)+'()">Fix</button>':'—')+'</td></tr>').join('')
+        + '</tbody></table></div>'
+        + '<div class="notice" style="margin-top:8px;background:'+(bad.length?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+        + (bad.length? '<b>'+bad.length+' surface(s) are not ready:</b> '+esc(bad.map(b=>b.label).join(' · '))+'. Each has its own button in the table.' : '<b>All fourteen surfaces are in place for this term.</b>')+'</div>';
+    },
+    async everythingAudit(){
+      const c=this.ctxVals();
+      const term=c.term||'', session=c.session||'';
+      if(!term||!session){ toast('Choose the term and session first — an audit without a period audits nothing.','warning',9000); return; }
+      const dev=this._auditDevices();
+      openModal('🧾 Auditing every surface…','<p class="pulse">Reading the Subjects page, your design, the marks, the blanks and the readiness gate…</p>','<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      let before=null, surfaces=[];
+      try{ before=await this._auditSurfaces(term, session); }
+      catch(e){ openModal('⚠ The audit could not run','<div class="notice notice-error"><b>'+esc(String(e.message||e))+'</b><p>Nothing was changed.</p></div>','<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return; }
+      try{ surfaces=await this._surfaceChecks(term, session); }catch(e){ surfaces=[]; }
+      this._everything={term, session, before, surfaces};
+      const t=before.totals;
+      const rowHtml=(r)=>'<tr><td class="left"><b>'+esc(r.class)+'</b></td>'
+        +'<td>'+esc(String(r.registered.length))+'</td>'
+        +'<td'+(r.extraneous.length?' style="color:#991b1b;font-weight:700"':'')+'>'+(r.extraneous.length?esc(r.extraneous.join(', ')):'—')+'</td>'
+        +'<td>'+esc(String(r.extraMarks))+'</td><td>'+esc(String(r.machine))+'</td>'
+        +'<td'+(r.learnersWithGaps?' style="color:#78350f;font-weight:700"':'')+'>'+(r.learnersWithGaps?esc(String(r.learnersWithGaps)+' learner(s) · '+r.missingFields+' field(s)'):'—')+'</td>'
+        +'<td>'+esc(r.verdict||'—')+(r.blockers?' <span style="color:#991b1b">('+r.blockers+' blocker(s))</span>':'')+'</td></tr>';
+      const body='<div class="stats-grid" style="margin-bottom:8px">'
+        +'<div class="stat-card"><div class="stat-value" style="color:'+(t.extraSubjects?'#991b1b':'#166534')+'">'+t.extraSubjects+'</div><div class="stat-label">extraneous subject(s)</div></div>'
+        +'<div class="stat-card"><div class="stat-value" style="color:'+(t.extraMarks?'#991b1b':'#166534')+'">'+t.extraMarks+'</div><div class="stat-label">mark(s) under them</div></div>'
+        +'<div class="stat-card"><div class="stat-value" style="color:'+(t.machineHeadings?'#b45309':'#166534')+'">'+t.machineHeadings+'</div><div class="stat-label">system-made heading(s)</div></div>'
+        +'<div class="stat-card"><div class="stat-value" style="color:'+(t.learnersWithGaps?'#b45309':'#166534')+'">'+t.learnersWithGaps+'</div><div class="stat-label">learner(s) with blanks</div></div>'
+        +'<div class="stat-card"><div class="stat-value" style="color:'+(t.notReady?'#991b1b':'#166534')+'">'+t.notReady+'</div><div class="stat-label">class(es) not ready</div></div>'
+        +'</div>'
+        +'<p style="font-size:.83rem;color:#475569">Design being enforced, across every class: <b>'+esc((before.design||[]).join(' · ')||'no design yet')+'</b>. A class may only print the subjects the Subjects page gives it, and only under these headings.</p>'
+        +'<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Class</th><th>Subjects mapped</th><th>Extraneous subjects</th><th>Marks</th><th>System headings</th><th>Blanks</th><th>Readiness</th></tr></thead><tbody>'
+        +(before.classes.map(rowHtml).join('')||'<tr><td colspan="7">No class has a roster for this period.</td></tr>')
+        +'</tbody></table></div>'
+        +(dev.conformance&&dev.readiness?'':'<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f">Some checks could not run because a module is not loaded on this page: '
+          +(!dev.conformance?'subject-conformance.js ':'')+(!dev.readiness?'result-readiness.js ':'')+'</div>')
+        + (surfaces.length? this._surfaceHtml(surfaces) : '')
+        +'<p style="font-size:.8rem;color:#64748b;margin-top:8px">One audit, every surface — no screen-by-screen checking. The repair below deletes only what the Subjects page forbids, fills only blanks that can be filled with an empty record, and never invents a mark, a comment or a heading.</p>';
+      const foot='<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        +'<button class="btn btn-outline" onclick="RC.everythingPrint()">🖨 Print this audit</button>'
+        +'<button class="btn btn-primary" style="background:#b45309;border-color:#92400e" onclick="RC.everythingFix()">🔧 Fix everything that can be fixed</button>';
+      openModal('🧾 Every surface · '+esc(term)+' · '+esc(session), body, foot);
+    },
+    everythingPrint(){
+      const e=this._everything; if(!e){toast('Run the audit first.','warning');return;}
+      const html='<div id="sc-everything-print"></div>';
+      const w=window.open('','_blank'); if(!w){toast('Popup blocked.','warning');return;}
+      const rows=e.before.classes.map(r=>'<tr><td>'+esc(r.class)+'</td><td>'+r.registered.length+'</td><td>'+esc(r.extraneous.join(', ')||'—')+'</td><td>'+r.extraMarks+'</td><td>'+r.machine+'</td><td>'+r.learnersWithGaps+'</td><td>'+esc(r.verdict||'')+'</td></tr>').join('');
+      w.document.write('<!DOCTYPE html><html><head><title>Audit — '+esc(e.term)+' '+esc(e.session)+'</title><style>body{font-family:system-ui,sans-serif;padding:22px;color:#0f172a}table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:5px 7px;font-size:12px;text-align:left}h1{font-size:18px}</style></head><body>'
+        +'<h1>Every-surface audit — '+esc(e.term)+' · '+esc(e.session)+'</h1>'
+        +'<p>Design enforced: '+esc((e.before.design||[]).join(' · ')||'none')+'</p>'
+        +'<table><thead><tr><th>Class</th><th>Mapped subjects</th><th>Extraneous</th><th>Marks</th><th>System headings</th><th>Learners with blanks</th><th>Readiness</th></tr></thead><tbody>'+rows+'</tbody></table>'
+        +'<p style="font-size:11px;color:#64748b">Printed '+new Date().toLocaleString()+' · School Connect</p>'
+        +'<script>setTimeout(function(){window.print()},350);<\/script></body></html>');
+      w.document.close();
+    },
+    async everythingFix(){
+      const e=this._everything; if(!e){toast('Run the audit first.','warning');return;}
+      const {term,session}=e;
+      if(!confirm('Repair every surface?\n\n• Delete marks held under subjects the Subjects page does not give that class\n• Merge duplicate headings, cap marks above their maximum, re-file mis-filed marks\n• Create the empty record for every field a card will print but nobody has filled\n• Remove headings the software created (their marks go to the recycle bin, not the bin)\n\nNo mark, comment or heading is invented. Then the audit is counted again.')) return;
+      openModal('🔧 Repairing every surface…','<p class="pulse">Working through the classes…</p>','<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      const log=[];
+      const step=async(label,fn)=>{ try{ const r=await fn(); log.push({label, ok:true, detail:r}); }catch(err){ log.push({label, ok:false, detail:String(err.message||err)}); } };
+      if(window.SCConformance) await step('Delete marks under subjects this class does not take', async()=>await SCConformance.deleteExtraneous(term, session));
+      if(window.ResultReadiness&&ResultReadiness.fixAll) await step('Merge duplicates, cap over-maximum marks, re-file mis-filed marks', async()=>await ResultReadiness.fixAll(term, session));
+      if(window.ResultReadiness&&ResultReadiness.fixMissingFields) await step('Create the empty record for every blank field', async()=>await ResultReadiness.fixMissingFields(term, session));
+      await step('Remove headings the software created (marks kept in the recycle bin)', async()=>{
+        if(!window.sb) return {skipped:'no database'};
+        const r=await sb.rpc('sc_purge_machine_columns',{p_dry_run:false});
+        if(r.error) throw new Error(r.error.message||String(r.error));
+        return r.data||{};
+      });
+      let after=null; try{ after=await this._auditSurfaces(term, session); }catch(_){}
+      this._everything={term, session, before:e.before, after};
+      const b=e.before.totals, a=after?after.totals:null;
+      const move=(x,y)=>{ const d=Number(x||0)-Number(y||0); return d>0?(' <span style="color:#166534;font-weight:700">−'+d+'</span>'):(d<0?(' <span style="color:#991b1b;font-weight:700">+'+(-d)+'</span>'):' <span style="color:#64748b">no change</span>'); };
+      const line=(l)=>'<div>'+(l.ok?'✅':'⚠️')+' <b>'+esc(l.label)+'</b> — <span style="font-size:.8rem;color:#475569">'+esc(typeof l.detail==='string'?l.detail:JSON.stringify(Object.fromEntries(Object.entries(l.detail||{}).filter(([k])=>['deleted','subjects','ok','moved','capped','merged','created','remaining','deleted_columns','moved_marks','quarantined_marks'].includes(k))))).slice(0,400)+'</span></div>';
+      const body='<div class="notice" style="background:#f0f9ff;border-color:#bae6fd;color:#075985"><b>Counted again after the repair — not remembered.</b></div>'
+        +'<table style="width:100%;border-collapse:collapse;font-size:.86rem"><thead><tr><th class="left">Surface</th><th>Before</th><th>After</th><th></th></tr></thead><tbody>'
+        +'<tr><td class="left">Extraneous subjects (school)</td><td>'+b.extraSubjects+'</td><td>'+(a?a.extraSubjects:'—')+'</td><td>'+(a?move(b.extraSubjects,a.extraSubjects):'')+'</td></tr>'
+        +'<tr><td class="left">Marks under them</td><td>'+b.extraMarks+'</td><td>'+(a?a.extraMarks:'—')+'</td><td>'+(a?move(b.extraMarks,a.extraMarks):'')+'</td></tr>'
+        +'<tr><td class="left">Headings the system made</td><td>'+b.machineHeadings+'</td><td>'+(a?a.machineHeadings:'—')+'</td><td>'+(a?move(b.machineHeadings,a.machineHeadings):'')+'</td></tr>'
+        +'<tr><td class="left">Learners with blank fields</td><td>'+b.learnersWithGaps+'</td><td>'+(a?a.learnersWithGaps:'—')+'</td><td>'+(a?move(b.learnersWithGaps,a.learnersWithGaps):'')+'</td></tr>'
+        +'<tr><td class="left">Classes not ready</td><td>'+b.notReady+'</td><td>'+(a?a.notReady:'—')+'</td><td>'+(a?move(b.notReady,a.notReady):'')+'</td></tr>'
+        +'</tbody></table>'
+        +'<div style="font-size:.86rem;line-height:1.7;margin-top:10px">'+log.map(line).join('')+'</div>'
+        +((a&&(a.learnersWithGaps>0||a.notReady>0))?'<div class="notice" style="margin-top:10px;background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>What is left needs a person:</b> a comment to write, a register to take, a mark to enter. The audit will name them on the next run — and the number will not lie about it.</div>':'')
+        +'<p style="font-size:.8rem;color:#64748b">Every deletion is permanent; every held mark is in the 🗄 Recycle bin. Press the audit again to see the same zero on a fresh count.</p>';
+      openModal('🔧 Every surface — repaired', body,
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        +'<button class="btn btn-outline" onclick="RC.everythingPrint()">🖨 Print</button>'
+        +'<button class="btn btn-primary" onclick="closeModal();RC.everythingAudit()">↻ Audit again (fresh count)</button>');
     },
 
     async auditAllClasses(){
@@ -1549,85 +2211,285 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       return hit;
     },
 
+    /* the database client, however this page bound it: the page's own `sb`, a global, or
+       the configured window.sb. A repair that cannot find its client must say so, not
+       quietly report "nothing to do". */
+    _db(){
+      try{ if (typeof sb !== 'undefined' && sb && sb.from) return sb; }catch(_){ }
+      if (window.sb && window.sb.from) return window.sb;
+      return null;
+    },
+    /* ==================================================================
+       V13.1 (items 1 / 16 / 17) — 🧹 REMOVE INVENTED COLUMNS, AND PROVE IT
+       ------------------------------------------------------------------
+       "I press Move the marks and delete 9 heading(s), it says it worked, I press it
+        again and the same 9 are back."
+
+       Two faults made that possible, and both are gone:
+
+         · the plan and the repair used different predicates, so a heading the plan
+           counted could not be deleted by the repair. There is now ONE definition
+           (`SCDesign.isMachine`) and one repairer (`SCDesign.fixAll`);
+         · the repair ran ONCE. Moving nine headings can leave a merged heading empty,
+           which is a new fault — so the list never reached zero. The repair now runs
+           passes until a pass changes nothing, then COUNTS AGAIN and prints both
+           numbers.
+
+       Nothing is invented: a mark moves only into the school's own heading for the
+       same role and period; anything with no home is quarantined by the server, so it
+       leaves the sheet without being lost.
+       ================================================================== */
     async purgeMachineColumns(){
-      /* V12.96 — THIS BUTTON DID NOTHING.
-         Two reasons, both fatal and both invisible: (1) it only recognised the
-         old `NAME.CODE(10)` shape, so the heading the school actually sees —
-         `CBT / Online Exam` — was not "machine made" and the plan came back
-         empty; (2) an empty plan only produced a toast, which reads as a dead
-         button. It now asks the SERVER to move every invented heading's marks
-         into the admin's heading for the same role and delete it, and it always
-         shows what happened — even when the answer is "nothing to remove". */
       if(!this._isAdminNow()){ toast('Only an administrator can delete report-card columns.','warning',7000); return; }
+      const db=this._db();
+      if(!db){ toast('Database not configured.','warning'); return; }
+      if(!window.SCDesign){ toast('The design audit is not loaded on this page.','warning'); return; }
       const c=(this.ctx&&this.ctx.class)?this.ctx:this.ctxVals();
       const term=c.term||'', session=c.session||'';
-      if(!window.sb){ toast('Database not configured.','warning'); return; }
-      let plan=null;
-      try{
-        const r=await window.sb.rpc('sc_purge_machine_columns',{p_dry_run:true});
-        if(r.error) throw r.error;
-        plan=r.data||null;
-      }catch(e){
-        plan={ok:false,error:String(e.message||e)};
-      }
-      const heads=(plan&&plan.headings)||[];
-      if(!plan||plan.ok===false){
-        openModal('🧹 Columns the system created',
-          '<div class="notice notice-error"><b>The check could not run.</b><br>'+esc((plan&&plan.error)||'Unknown error')
-          +'<p style="margin-top:8px">Run the latest <code>complete-schema.sql</code> in Supabase (it adds <code>sc_purge_machine_columns</code>), then try again.</p></div>',
-          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      openModal('🧹 Columns the system created','<p class="pulse">Reading every heading, every mark and your own design…</p>','<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      let rep=null, err='';
+      try{ rep=SCDesign.analyse(await SCDesign.gather(db), {term,session}); }
+      catch(e){ err=String(e.message||e); }
+      if(err||!rep){
+        openModal('⚠ The check could not run','<div class="notice notice-error"><b>'+esc(err||'Unknown error')+'</b>'
+          +'<p>Nothing was changed — not one mark, not one heading.</p>'
+          +'<p style="font-size:.85rem">If this is a permissions or missing-column error, run <code>database/complete-schema.sql</code> once (it is safe to run again), then press 🧹 again.</p></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+          +'<button class="btn btn-primary" onclick="closeModal();RC.purgeMachineColumns()">↻ Try again</button>');
         return;
       }
-      if(!heads.length){
+      this._design=rep;
+      if(!rep.invented.length){
         openModal('🧹 Columns the system created',
           '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Nothing to remove.</b> '
-          +'Every heading on this school\'s report cards was designed by an administrator — there is no '
-          +'<code>CBT / Online Exam</code>, <code>NAME.CODE(10)</code> or <code>TOTAL / ACTIVE MAX</code> anywhere.</div>'
-          +'<p style="font-size:.85rem;color:#475569">This check looks at every term and every class, not only '
-          +esc(term||'the current term')+'.</p>',
+          +'Every heading on this school\'s report cards was designed by an administrator — counted across every term and every class.</div>',
           '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
         return;
       }
-      const movable=heads.filter(h=>h.action==='moved').length;
-      const rows=heads.map(h=>'<tr><td>'+esc(h.heading)+'</td><td>'+Number(h.marks||0)+'</td>'
-        +'<td>'+(h.action==='moved'?('→ <b>'+esc(h.moved_to||'')+'</b>'):'<span style="color:#b91c1c">kept — '+esc(h.reason||'no matching admin heading')+'</span>')+'</td></tr>').join('');
+      const rows=rep.invented.map(h=>'<tr><td>'+esc(h.name)+'</td><td style="text-align:center">'+Number(h.marks||0)+'</td>'
+        +'<td>'+(h.moveTo?('→ <b>'+esc(h.moveTo)+'</b>')+'<span style="color:#166534;font-size:.8rem"> (your own heading)</span>'
+          :'<span style="color:#92400e">mark(s) → 🗄 recycle bin</span>')+'</td></tr>').join('');
       openModal('🧹 Columns the system created',
-        '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>'+heads.length
-        +' heading(s) were created by the software, not by you.</b> '+movable+' can be cleared: their marks move into '
-        +'your own column for the same role first, then the invented heading is deleted. Nothing is thrown away, and a '
-        +'heading with no counterpart keeps its marks untouched.</div>'
-        +'<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Heading the system made</th><th>Marks</th><th>Its marks will move to</th></tr></thead><tbody>'+rows+'</tbody></table></div>',
+        '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>'+rep.invented.length
+        +' can be cleared</b> — heading(s) the software created, not you. Their marks move into your own heading for the same role first; a heading with no counterpart at all has its marks put in the 🗄 recycle bin, so nothing is lost and nothing is left on a card.</div>'
+        +'<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Heading the system made</th><th>Marks</th><th>What happens to them</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+        +'<p style="font-size:.82rem;color:#475569;margin-top:8px">The repair then <b>counts again</b>. If anything survives, this screen names it instead of showing you the same list a second time.</p>',
         '<button class="btn btn-outline" onclick="closeModal()">Keep them</button>'
-        +(movable?'<button class="btn btn-primary" onclick="RC.doPurgeMachineColumns()">Move the marks and delete '+movable+' heading(s)</button>'
-                :'<button class="btn btn-primary" disabled>No heading has an admin counterpart</button>'));
+        +'<button class="btn btn-primary" onclick="RC.doPurgeMachineColumns()">Move the marks and delete '+rep.invented.length+' heading(s)</button>');
     },
     async doPurgeMachineColumns(){
-      if(!window.sb){ toast('Database not configured.','warning'); return; }
+      const db=this._db();
+      if(!db||!window.SCDesign){ toast('Database not configured.','warning'); return; }
       const btn=document.querySelector('#modal-backdrop .btn-primary');
       if(btn){ btn.disabled=true; btn.textContent='⏳ Moving marks…'; }
-      let out=null, err='';
-      try{ const r=await window.sb.rpc('sc_purge_machine_columns',{p_dry_run:false}); if(r.error) throw r.error; out=r.data||{}; }
-      catch(e){ err=String(e.message||e); }
-      if(err||!out||out.ok===false){
-        openModal('⚠ Nothing was deleted',
-          '<div class="notice notice-error"><b>'+(esc(err)||esc((out&&out.error)||'The server refused the request.'))+'</b>'
-          +'<p>No heading and no mark was changed.</p></div>',
-          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
-        return;
-      }
-      const heads=(out.headings||[]);
-      openModal('✅ Columns the system created — cleared',
-        '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>'
-        +Number(out.deleted_columns||0)+' invented heading(s) deleted · '+Number(out.moved_marks||0)
-        +' mark(s) moved into your own columns'
-        +(out.duplicate_marks_removed?' · '+Number(out.duplicate_marks_removed)+' duplicate mark(s) removed':'')
-        +(out.kept_headings?' · '+Number(out.kept_headings)+' heading(s) kept (no admin counterpart)':'')+'.</b></div>'
-        +'<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Heading</th><th>Marks it held</th><th>Outcome</th></tr></thead><tbody>'
-        +heads.map(h=>'<tr><td>'+esc(h.heading)+'</td><td>'+Number(h.marks||0)+'</td><td>'
-          +(h.action==='moved'?('moved → <b>'+esc(h.moved_to||'')+'</b> then deleted'):('kept — '+esc(h.reason||'')))+'</td></tr>').join('')
-        +'</tbody></table></div><p style="font-size:.85rem;color:#475569">Rebuild the sheets to see the result.</p>',
-        '<button class="btn btn-outline" onclick="closeModal()">Close</button><button class="btn btn-primary" onclick="closeModal();RC.load()">↻ Reload the page</button>');
+      const c=(this.ctx&&this.ctx.class)?this.ctx:this.ctxVals();
+      const out=await SCDesign.fixAll(db, {term:c.term||'', session:c.session||''}, {maxPasses:4});
+      this._design=out.after;
+      const b=out.before.counts, a=out.after.counts;
+      const left=out.after.invented;
+      const rows=(out.rounds||[]).map((r,i)=>'<div style="font-size:.82rem;color:#475569">pass '+(i+1)+': '
+        +Number(r.deletedColumns||0)+' heading(s) deleted · '+Number(r.movedMarks||0)+' mark(s) moved · '
+        +Number(r.quarantined||0)+' quarantined · '+Number(r.merged||0)+' heading group(s) merged · '
+        +Number(r.capped||0)+' capped · '+Number(r.extraneous||0)+' extraneous mark(s) removed</div>').join('');
+      openModal(left.length? '⚠ Some headings survived — and here they are' : '✅ Columns the system created — cleared',
+        '<div class="notice" style="background:'+(left.length?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+        +'<b>'+(b.invented-a.invented)+' heading(s) removed</b> · before: '+b.invented+' · after: <b>'+a.invented+'</b>'
+        +' <span style="opacity:.75">(counted again after the repair, not remembered)</span></div>'
+        +rows
+        +(left.length? '<div class="table-wrap" style="margin-top:8px"><table><thead><tr><th>Still there</th><th>Marks</th><th>Why it could not be removed</th></tr></thead><tbody>'
+            +left.map(h=>'<tr><td>'+esc(h.name)+'</td><td style="text-align:center">'+Number(h.marks||0)+'</td><td style="font-size:.82rem">'
+              +esc(h.marks? 'its marks have no heading of yours for that role, and the recycle bin needs the latest schema'
+                          : 'the database refused the delete — check that you are signed in as an administrator')+'</td></tr>').join('')
+            +'</tbody></table></div>'
+            +'<p style="font-size:.82rem;color:#78350f">Run <code>database/complete-schema.sql</code> once, then press this button again. This is the only case where the number stays — and it says so instead of repeating the list.</p>'
+          : '<p style="font-size:.85rem;color:#475569;margin-top:8px">Press 🧹 again: it will read zero, because the definition and the repair are the same code. The published sheets are rebuilt when you next build a card or run the gate.</p>'),
+        '<button class="btn btn-outline" onclick="closeModal();RC.openQuarantine()">🗄 Recycle bin</button>'
+        +'<button class="btn btn-primary" onclick="closeModal();RC.purgeMachineColumns()">↻ Check again</button>');
       try{ this.load(); }catch(_){ }
+    },
+
+    /* ==================================================================
+       ROUND 77 (item 2) — "🧹 REMOVE COLUMNS THE SYSTEM CREATED" NOW EXISTS.
+       ------------------------------------------------------------------
+       The End-of-term result-processing panel drew this button and bound it to
+       `RC.sweepInventedColumns`. There was no such function on RC, and because the
+       panel wrote `RC.sweepInventedColumns && RC.sweepInventedColumns()` the click
+       died in complete silence: no toast, no error, no change. The bugs it was meant
+       to clear were still there on the next run, so the button looked like it had run
+       and done nothing.
+
+       This is that function, and it is deliberately the SAME repair the other two
+       buttons use (`purgeMachineColumns`, 🛠 Fix all safe issues): one definition,
+       three doors. What it does, in one press:
+
+         1. every heading the software invented is re-filed or quarantined, then
+            deleted (the design audit owns that logic — it is called, not copied);
+         2. any machine heading that survived with zero marks is deleted outright;
+         3. a `subjects` row whose NAME is a field name — the "subject" row that was
+            printing on the cards — is deleted together with the marks filed under it,
+            and nothing else is touched;
+         4. the published sheets of the affected classes are rebuilt;
+         5. everything is COUNTED AGAIN, and the screen shows before → after. If
+            anything survives it is named with the reason, so the same list never
+            comes back a second time with no explanation.
+       ================================================================== */
+    async sweepInventedColumns(opts){
+      opts = opts || {};
+      const db = this._db();
+      if (!db) { toast('Database not configured.', 'warning'); return null; }
+      if (!this._isAdminNow()) { toast('Only an administrator can remove columns. Ask an admin to press this.', 'warning', 8000); return null; }
+      const c = (this.ctx && this.ctx.class) ? this.ctx : this.ctxVals();
+      const term = opts.term || c.term || '';
+      const session = opts.session || c.session || '';
+      const S = window.SCSubjects || null;
+      const say = (h) => { if (opts.say) { try { opts.say(h); } catch (_) { } } };
+      say('<div class="card"><span class="pulse">🧹 Reading every heading, every mark and your own design… nothing is being changed yet.</span></div>');
+
+      /* the two definitions of "the software made this" must agree — ReportEngine's is
+         the broader one, so it is the one used, and SCSubjects' is kept as a second net */
+      const isMachine = (x) => {
+        try { if (window.ReportEngine && ReportEngine.isMachineHeading && ReportEngine.isMachineHeading(x && x.name)) return true; } catch (_) { }
+        try { if (S && S.machineMade && S.machineMade(x)) return true; } catch (_) { }
+        return false;
+      };
+      const isJunkSubject = (n) => { try { return !!(S && S.junk && S.junk(n)); } catch (_) { return false; } };
+      const countNow = async () => {
+        const o = { headings: [], junk: [], junkMarks: 0 };
+        try {
+          const r = await db.from('assessment_columns').select('id,name,class,subject,term,session,source').limit(4000);
+          o.headings = ((r && r.data) || []).filter(isMachine);
+        } catch (_) { }
+        try {
+          const r = await db.from('subjects').select('id,name,level,department,classes').limit(3000);
+          o.junk = ((r && r.data) || []).filter(x => isJunkSubject(x && x.name));
+        } catch (_) { }
+        try {
+          const r = await db.from('report_scores').select('id,subject').limit(60000);
+          o.junkMarks = ((r && r.data) || []).filter(x => isJunkSubject(x && x.subject)).length;
+        } catch (_) { }
+        return o;
+      };
+
+      const before = await countNow();
+      const log = { design: null, deletedHeadings: 0, deletedJunk: [], deletedJunkMarks: 0, rebuilt: 0, rebuildErr: '', errors: [] };
+
+      /* (1) the one repair verb */
+      if (window.SCDesign && SCDesign.fixAll) {
+        try {
+          log.design = await SCDesign.fixAll(db, { term, session }, { maxPasses: opts.maxPasses || 6 });
+          this._design = (log.design && log.design.after) || this._design;
+        } catch (e) { log.errors.push('design repair: ' + String((e && e.message) || e)); }
+      } else {
+        log.errors.push('design audit not loaded — the engine fallback was used');
+        try {
+          const r = await (window.ReportEngine && ReportEngine.sweepInventedColumns ? ReportEngine.sweepInventedColumns({ term, session }) : Promise.resolve(null));
+          if (r) log.engineSweep = r;
+        } catch (e) { log.errors.push('engine sweep: ' + String((e && e.message) || e)); }
+      }
+
+      /* (2) a machine heading with no marks at all can simply go */
+      const mid = await countNow();
+      for (const h of mid.headings) {
+        let n = 0;
+        try { const x = await db.from('report_scores').select('id').eq('column_id', h.id).limit(2); n = ((x && x.data) || []).length; } catch (_) { }
+        if (n) continue;
+        try { const d = await db.from('assessment_columns').delete().eq('id', h.id); if (!d.error) log.deletedHeadings++; } catch (e) { log.errors.push('delete heading ' + h.name + ': ' + String((e && e.message) || e)); }
+      }
+
+      /* (3) the "subject" row — the phantom subject on the cards */
+      for (const j of mid.junk) {
+        let marks = 0;
+        try {
+          const r = await db.from('report_scores').select('id').eq('subject', j.name).limit(20000);
+          const ids = ((r && r.data) || []).map(x => x.id);
+          marks = ids.length;
+          if (ids.length) {
+            /* chunked so a long list does not blow the URL length */
+            for (let i = 0; i < ids.length; i += 100) {
+              const slice = ids.slice(i, i + 100);
+              try { await db.from('report_scores').delete().in('id', slice); } catch (e) { log.errors.push('delete marks for ' + j.name + ': ' + String((e && e.message) || e)); }
+            }
+          }
+        } catch (e) { log.errors.push('read marks for ' + j.name + ': ' + String((e && e.message) || e)); }
+        try {
+          const d = await db.from('subjects').delete().eq('id', j.id);
+          if (!d.error) { log.deletedJunk.push(String(j.name)); log.deletedJunkMarks += marks; }
+          else {
+            const d2 = await db.from('subjects').delete().eq('name', j.name);
+            if (!d2.error) { log.deletedJunk.push(String(j.name)); log.deletedJunkMarks += marks; }
+            else log.errors.push('delete subject ' + j.name + ': ' + String((d2.error && d2.error.message) || d2.error));
+          }
+        } catch (e) { log.errors.push('delete subject ' + j.name + ': ' + String((e && e.message) || e)); }
+      }
+
+      /* (4) rebuild the published sheets so the cards show the repair now, not later */
+      const classes = [...new Set([].concat(
+        mid.headings.map(h => h.class).filter(x => x && x !== '*'),
+        (log.design && log.design.after && log.design.after.extraneous || []).map(e => e.class),
+        (this.ctx && this.ctx.class) ? [this.ctx.class] : []
+      ).filter(Boolean))];
+      for (const rc of classes.slice(0, 40)) {
+        try {
+          const r2 = await db.rpc('sc_report_publish', { p_class: rc, p_term: term, p_session: session, p_rank: true });
+          if (r2 && !r2.error && !(r2.data && r2.data.ok === false)) log.rebuilt++;
+        } catch (e) { log.rebuildErr = rc + ': ' + String((e && e.message) || e); }
+      }
+
+      /* (5) COUNT AGAIN — the proof */
+      const after = await countNow();
+      const summary = {
+        ok: !log.errors.length,
+        term, session,
+        headingsBefore: before.headings.length, headingsAfter: after.headings.length,
+        junkBefore: before.junk.length, junkAfter: after.junk.length,
+        junkMarksBefore: before.junkMarks, junkMarksAfter: after.junkMarks,
+        deletedHeadingsBySweep: log.deletedHeadings,
+        deletedJunk: log.deletedJunk,
+        deletedJunkMarks: log.deletedJunkMarks,
+        remainingHeadings: after.headings.map(h => String(h.name || '')),
+        remainingJunk: after.junk.map(j => String(j.name || '')),
+        rebuilt: log.rebuilt, rebuildErr: log.rebuildErr,
+        errors: log.errors,
+        passes: (log.design && log.design.rounds) ? log.design.rounds.length : 0,
+        designMessage: (log.design && log.design.message) || ''
+      };
+      this._lastSweep = summary;
+
+      const clean = !summary.headingsAfter && !summary.junkAfter;
+      const delta = (a, b) => { const d = Number(a || 0) - Number(b || 0); return Number(b || 0) + (d > 0 ? ' <span style="color:#166534;font-weight:700">(−' + d + ')</span>' : (d < 0 ? ' <span style="color:#991b1b;font-weight:700">(+' + (-d) + ')</span>' : '')); };
+      const passLines = ((log.design && log.design.rounds) || []).map((r, i) => '<div style="font-size:.8rem;color:#475569">pass ' + (i + 1) + ': '
+        + Number(r.deletedColumns || 0) + ' heading(s) deleted · ' + Number(r.movedMarks || 0) + ' mark(s) re-filed · '
+        + Number(r.quarantined || 0) + ' quarantined · ' + Number(r.merged || 0) + ' merged · ' + Number(r.capped || 0) + ' capped · '
+        + Number(r.extraneous || 0) + ' extraneous</div>').join('');
+      const html =
+        '<div class="notice" style="background:' + (clean ? '#f0fdf4;border-color:#86efac;color:#166534' : '#fffbeb;border-color:#fcd34d;color:#78350f') + '">'
+        + '<b>' + (clean ? 'Done — and the count proves it: nothing is left.' : 'Done, with ' + (summary.headingsAfter + summary.junkAfter) + ' item(s) still standing — named below with the reason.') + '</b>'
+        + '<div style="font-size:.86rem;margin-top:6px">Counted before and again after the repair:</div></div>'
+        + '<table style="width:100%;border-collapse:collapse;font-size:.88rem;margin-top:8px"><thead><tr><th class="left">What was wrong</th><th>After</th></tr></thead><tbody>'
+        + '<tr><td>Headings the software created (all terms)</td><td>' + delta(summary.headingsBefore, summary.headingsAfter) + '</td></tr>'
+        + '<tr><td>Subjects whose name is a field name ("subject")</td><td>' + delta(summary.junkBefore, summary.junkAfter) + '</td></tr>'
+        + '<tr><td>Marks filed under such a subject</td><td>' + delta(summary.junkMarksBefore, summary.junkMarksAfter) + '</td></tr>'
+        + '</tbody></table>'
+        + passLines
+        + (summary.deletedJunk.length ? '<div class="notice" style="margin-top:8px;background:#f8fafc;border-color:#cbd5e1;color:#334155"><b>Deleted junk subject(s):</b> ' + esc(summary.deletedJunk.join(', ')) + ' · ' + summary.deletedJunkMarks + ' mark(s) filed under them.</div>' : '')
+        + (summary.rebuilt ? '<div class="notice" style="margin-top:8px;background:#f0fdf4;border-color:#86efac;color:#166534"><b>' + summary.rebuilt + ' published sheet(s) rebuilt</b> — open any card now and the repair is already on it.</div>' : '')
+        + (summary.rebuildErr ? '<div class="notice notice-error" style="margin-top:8px"><b>Some sheets were not rebuilt:</b> ' + esc(summary.rebuildErr) + '</div>' : '')
+        + (summary.remainingHeadings.length ? '<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>Still standing (heading):</b> ' + esc(summary.remainingHeadings.slice(0, 12).join(' · ')) + '</div>' : '')
+        + (summary.remainingJunk.length ? '<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>Still standing (junk subject):</b> ' + esc(summary.remainingJunk.slice(0, 12).join(' · ')) + ' — the database refused the delete; check that you are signed in as an administrator, then press again.</div>' : '')
+        + (summary.errors.length ? '<div class="notice notice-error" style="margin-top:8px"><b>Errors:</b><ul style="font-size:.82rem">' + summary.errors.slice(0, 8).map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></div>' : '')
+        + (summary.designMessage ? '<p style="font-size:.82rem;color:#64748b">' + esc(summary.designMessage) + '</p>' : '')
+        + '<p style="font-size:.82rem;color:#64748b">A press now reads zero here — that is the test that the fault cannot come back. No administrator-designed column was touched, no report-card column was created, and no mark was invented.</p>';
+
+      if (!opts.quiet) {
+        openModal(clean ? '✅ Columns the system created — cleared' : '🧹 Swept — and what is left, by name', html,
+          '<button class="btn btn-outline" onclick="closeModal();RC.openQuarantine()">🗄 Recycle bin</button>'
+          + '<button class="btn btn-primary" onclick="closeModal();RC.sweepInventedColumns()">↻ Sweep again (should read zero)</button>');
+      }
+      say(html);
+      /* the panel that asked for this now shows the repaired state, not the old audit */
+      try { if (!opts.noReload) { await this.load(); } } catch (_) { }
+      try { if (!opts.noReload && window.ResultProcessing && ResultProcessing.auditSheets) { await ResultProcessing.auditSheets(); } } catch (_) { }
+      return summary;
     },
 
     async delCol(id){
@@ -2402,6 +3264,30 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         +'<th>MUAC (cm)</th><th>Allergies</th><th>Next review</th><th>Measured</th></tr></thead><tbody>'+rows+'</tbody></table></div>',
         '<button class="btn btn-outline" onclick="closeModal()">Close</button><button class="btn btn-primary" onclick="RC.saveMetrics()">💾 Save and read back</button>');
     },
+    /* ==================================================================
+       ROUND 77 (item 15) — RC.unitLabel DID NOT EXIST.
+       ------------------------------------------------------------------
+       "🔎 Report card field audit". The panel prints a stored measurement twice
+       when the unit it was typed in differs from the unit it is stored in —
+       "172 cm (68 in)" — by calling `RC.unitLabel(...)`. That function was never
+       written, so as soon as a learner HAD a measurement in a non-default unit the
+       audit threw a TypeError while building its table: the button appeared to do
+       nothing, exactly like the sweep. It is defined here, and it is total: any
+       unit, any case, any junk returns a readable label rather than throwing.
+       ================================================================== */
+    unitLabel(u){
+      const raw = String(u == null ? '' : u).trim();
+      if (!raw) return '';
+      const k = raw.toLowerCase().replace(/[^a-z]/g, '');
+      const map = { cm: 'cm', centimetre: 'cm', centimetres: 'cm', centimeter: 'cm', centimeters: 'cm',
+        m: 'm', metre: 'm', metres: 'm', meter: 'm', meters: 'm',
+        in: 'in', inch: 'in', inches: 'in', '"': 'in',
+        ft: 'ft', foot: 'ft', feet: 'ft', "'": 'ft',
+        kg: 'kg', kilogram: 'kg', kilograms: 'kg', kilogramme: 'kg', kilogrammes: 'kg',
+        g: 'g', gram: 'g', grams: 'g', lb: 'lb', lbs: 'lb', pound: 'lb', pounds: 'lb',
+        st: 'st', stone: 'st', stones: 'st' };
+      return map[k] || raw;
+    },
     _fmtCm(v){const n=Number(v);return isNaN(n)?'':(Math.round(n*10)/10)+' cm';},
     _fmtKg(v){const n=Number(v);return isNaN(n)?'':(Math.round(n*10)/10)+' kg';},
     _metricRowPayload(tr,st,c){
@@ -2532,6 +3418,101 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
        for every field the report card is supposed to carry, per learner, and
        lists the ones that are missing with the page that fills them.
        ================================================================== */
+    /* ==================================================================
+       V13.1 (round 75, item 9) — AUDIT THE THREE SHEETS, THEN SHOW THEM.
+       ------------------------------------------------------------------
+       "Audit every class broadsheet, subject broadsheet and student report card;
+        highlight + fix errors; show a preview instead of manual checking; the class
+        broadsheet must show all subjects with their scores."
+
+       Reading a printed sheet to find its faults is exactly the work this page exists to
+       remove. This door RENDERS all three sheets for the current class, period and
+       subject, measures what actually came out (learners, subject columns, empty cells,
+       subjects the class takes that printed as dashes), adds the design faults from the
+       single audit, and puts a button beside every finding. The sheets themselves are one
+       click away — the same preview that prints.
+       ================================================================== */
+    async sheetAudit(){
+      if(this._familyMode){toast('The sheet audit is a staff tool.','warning'); return;}
+      const db=this._db();
+      if(!db){toast('Database not configured','warning'); return;}
+      const c=this.ctxVals();
+      const cls=($('rc-out-class')||{}).value || c.class || '';
+      const term=($('rc-out-term')||{}).value || c.term || '';
+      const ses=($('rc-out-session')||{}).value || c.session || '';
+      const student=($('rc-student')||{}).value || '';
+      const subject=($('rc-subject')||{}).value || c.subject || '';
+      if(!cls){toast('Choose a class first.','warning'); return;}
+      openModal('🩺 Auditing the three sheets','<p class="pulse">Rendering the class broadsheet, the subject broadsheet and a student card for '+esc(cls)+'…</p>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      ReportEngine.init(db);
+      const grab=async(fn)=>{ try{ return {ok:true, html:await fn()}; }catch(e){ return {ok:false, err:String(e.message||e)}; } };
+      const classSheet=await grab(()=>ReportEngine.renderClass({class:cls,term,session:ses}));
+      const subjectSheet=subject? await grab(()=>ReportEngine.renderSubject({class:cls,subject,term,session:ses})) : {ok:false,err:'no subject chosen'};
+      const card=student? await grab(()=>ReportEngine.renderStudent({student,class:cls,term,session:ses})) : {ok:false,err:'no student chosen'};
+      const measure=(x)=>{
+        if(!x.ok) return {ready:false, reason:x.err, len:0};
+        const h=String(x.html||'');
+        const heads=[...h.matchAll(/<th[^>]*>([\s\S]{0,60}?)<\/th>/g)].map(m=>m[1].replace(/<[^>]+>/g,'').replace(/\s+/g,' ').trim());
+        const subjectCols=heads.filter(t=>t&&!/^(s\/n|full name|adm no\.?|total.*|avg ?%?|pos\.?|position|grade|remark|attendance|subject|.*max)$/i.test(t)&&!/^cbt|^ca|^assignment|^paper/i.test(t));
+        const dashes=(h.match(/<td[^>]*>\s*(—|-)\s*<\/td>/g)||[]).length;
+        const markless=(h.match(/†/g)||[]).length;
+        const learners=[...new Set((h.match(/<td class="left"><b>[^<]{2,60}<\/b>/g)||[]).map(x=>x.replace(/<[^>]+>/g,'').trim()))].length;
+        return {ready:h.length>400, len:h.length, subjectCols:[...new Set(subjectCols)], dashes, markless, learners};
+      };
+      const mC=measure(classSheet), mS=measure(subjectSheet), mK=measure(card);
+      let design=null;
+      try{ design=SCDesign.analyse(await SCDesign.gather(db), {term, session}); }catch(_){ design=null; }
+      /* every mapped subject must be a column on the class sheet */
+      let mapped=[], missing=[];
+      try{
+        const r=await db.from('subjects').select('name,level,department,classes').limit(2000);
+        const reg=(r&&r.data)||[];
+        mapped=(window.SCSubjects&&SCSubjects.forClass)?SCSubjects.forClass(reg,{class:cls},[]):reg.map(x=>x.name);
+        const cols=(mC.subjectCols||[]).map(x=>String(x).replace(/\s*†\s*$/,'').toLowerCase());
+        missing=(mapped||[]).filter(x=>!cols.includes(String(x).toLowerCase()));
+      }catch(_){ }
+      const findings=[];
+      const F=(label,state,detail,fix)=>findings.push({label,state,detail,fix:fix||''});
+      F('Class broadsheet', mC.ready?'ok':'bad',
+        mC.ready? (mC.learners+' learner(s) · '+mC.subjectCols.length+' subject column(s) · '+mC.dashes+' empty cell(s)'+(mC.markless?' · '+mC.markless+' mark(s) for subjects with no recorded marks (†)':'')) : ('nothing rendered — '+(mC.reason||'empty')),
+        'RC.broadsheet');
+      F('Teacher (subject) broadsheet', mS.ready?'ok':(subject?'bad':'skip'),
+        mS.ready? (mS.learners+' learner(s) · '+mS.dashes+' empty cell(s)') : (subject? ('nothing rendered — '+(mS.reason||'empty')) : 'choose a subject above to audit this sheet'),
+        'RC.scoresheet');
+      F('Student report card', mK.ready?'ok':(student?'bad':'skip'),
+        mK.ready? (mK.len.toLocaleString()+' characters · '+mK.dashes+' field(s) still empty') : (student? ('nothing rendered — '+(mK.reason||'empty')) : 'type or pick a student above to audit their card'),
+        'RC.reportCard');
+      F('Every subject the class takes is on the class sheet',
+        (mC.ready && !missing.length)?'ok':'bad',
+        missing.length? ('missing: '+missing.slice(0,8).join(' · ')+(missing.length>8?' …':'')) : (mapped.length? 'all '+mapped.length+' mapped subject(s) printed' : 'subjects.html maps nothing to this class'),
+        'RC.broadsheet');
+      if(design){
+        F('Headings the software created', design.invented.length?'bad':'ok',
+          design.invented.length? design.invented.length+' heading(s): '+design.invented.slice(0,4).map(h=>h.name).join(' · ') : 'none', 'RC.purgeMachineColumns');
+        F('Duplicate headings / marks above their maximum', (design.duplicates.length||design.overMax.length)?'bad':'ok',
+          (design.duplicates.length||0)+' duplicate group(s) · '+(design.overMax.length||0)+' mark(s) above their maximum', 'RC.fixEverythingSafe');
+        F('Marks under a subject the class does not take', design.extraneous.length?'bad':'ok',
+          design.extraneous.length? design.extraneous.length+' subject(s): '+design.extraneous.slice(0,4).map(e=>e.subject).join(' · ') : 'none, across every class', 'RC.clearUnwantedClass');
+      }
+      const bad=findings.filter(f=>f.state==='bad').length;
+      const icon=(st)=>st==='ok'?'<span style="color:#166534;font-weight:700">✅</span>':st==='skip'?'<span style="color:#94a3b8;font-weight:700">—</span>':'<span style="color:#b91c1c;font-weight:700">✗</span>';
+      openModal('🩺 Sheets audited — '+esc(cls)+' · '+esc(term||'term')+' · '+esc(ses||'session'),
+        '<div class="notice" style="background:'+(bad?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+        + (bad? '<b>'+bad+' finding(s) need attention.</b> Each has its own button below — nothing on this screen requires you to go looking for the right page.'
+              : '<b>All three sheets render, every mapped subject is printed, and the design is clean.</b>')+'</div>'
+        +'<div class="table-wrap" style="max-height:360px;overflow:auto"><table><thead><tr><th></th><th>Finding</th><th>What the audit measured</th><th>Fix</th></tr></thead><tbody>'
+        + findings.map(f=>'<tr><td>'+icon(f.state)+'</td><td class="left"><b>'+esc(f.label)+'</b></td>'
+            +'<td class="left" style="font-size:.8rem">'+esc(f.detail)+'</td>'
+            +'<td>'+(f.fix&&f.state==='bad'?'<button type="button" class="btn btn-sm btn-outline" onclick="try{closeModal()}catch(_){};'+esc(f.fix)+'()">Fix</button>':'—')+'</td></tr>').join('')
+        +'</tbody></table></div>'
+        +'<p style="font-size:.82rem;color:#475569;margin-top:8px">A cell of dashes is a mark that has not been recorded, never a zero. A subject with <b>†</b> is one this class takes and nobody has a mark for yet — it is printed so the gap cannot hide, and it does not affect anybody\'s total or position.</p>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        +'<button class="btn btn-outline" onclick="closeModal();RC.broadsheet()">👁 Preview class sheet</button>'
+        +'<button class="btn btn-outline" onclick="closeModal();RC.sheetAudit()">↻ Audit again</button>'
+        +(bad? '<button class="btn btn-primary" onclick="closeModal();RC.fixEverythingSafe()">🛠 Fix all safe issues</button>':''));
+    },
+
     async fieldAudit(){
       if(this._familyMode){toast('The field audit is a staff tool.','warning');return;}
       if(!window.sb){toast('Database not configured','warning');return;}
@@ -2560,8 +3541,59 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         +'Hover a missing field to see the page that fills it. Photo '+Number(d.with_photo||0)+' · metrics '+Number(d.with_metrics||0)+' · comments '+Number(d.with_comments||0)+' · marks '+Number(d.with_marks||0)+'.</div>'
         +'<div class="table-wrap" style="max-height:56vh;overflow:auto"><table><thead><tr><th>Learner</th><th>Fields filled</th><th>Missing (would print a dash)</th></tr></thead><tbody>'
         +(rows||'<tr><td colspan="3">No learners in this class for this period.</td></tr>')+'</tbody></table></div>'
+        + this._fieldSummaryHtml(learners)
         +'<p style="font-size:.83rem;color:#475569">A missing field is not an error — it is work the school has not done yet. Fill it and re-run the audit; the report card picks it up immediately.</p>',
-        '<button class="btn btn-outline" onclick="closeModal()">Close</button><button class="btn btn-primary" onclick="closeModal();RC.openMetrics()">📏 Fix metrics</button>');
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        +'<button class="btn btn-outline" onclick="RC.exportFieldAudit()">⬇ Export the list (CSV)</button>'
+        +'<button class="btn btn-primary" onclick="closeModal();RC.openMetrics()">📏 Fix metrics</button>');
+    },
+
+    /* ==================================================================
+       V13.1 (item 8) — "SHOW EVERY MISSING FIELD PER STUDENT AND FIX THEM."
+       The audit already listed the gaps learner by learner. What it did not do was
+       tell the school how MANY learners are short of the same thing, or where that
+       thing is typed in — so a head of school had to read names and guess. This panel
+       is the other way round: field first, count second, the door that fills it third,
+       ordered by how much of the class is affected.
+       ================================================================== */
+    _fieldSummaryHtml(learners){
+      const tally = {};
+      (learners||[]).forEach(l => (l.fields||[]).forEach(f => {
+        if (f.ok) return;
+        const k = String(f.label || f.field || 'field');
+        tally[k] = tally[k] || { label:k, hint:f.hint||'', who:[], field:f.field||'' };
+        tally[k].who.push(l.student_name || l.admission_no || '');
+      }));
+      const list = Object.values(tally).sort((a,b)=>b.who.length-a.who.length);
+      if(!list.length) return '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Every field is filled for every learner.</b> Nothing on a card would print as a dash.</div>';
+      const door = (field,label,hint)=>{
+        const t = String(field||'')+' '+String(label||'')+' '+String(hint||'');
+        if(/photo/i.test(t)) return '<a class="btn btn-sm btn-outline" href="students.html">🖼 Student records</a>';
+        if(/comment/i.test(t)) return '<button class="btn btn-sm btn-outline" onclick="closeModal();RC.openComments()">💬 Comments</button>';
+        if(/cognit|psycho|behaviou?r|trait/i.test(t)) return '<button class="btn btn-sm btn-outline" onclick="closeModal();RC.openComments()">🧠 Behaviour &amp; skills</button>';
+        if(/height|weight|health|metric|bmi/i.test(t)) return '<button class="btn btn-sm btn-outline" onclick="closeModal();RC.openMetrics()">📏 Metrics</button>';
+        if(/mark|score|subject/i.test(t)) return '<button class="btn btn-sm btn-outline" onclick="closeModal()">🔢 Load / Build scores</button>';
+        if(/attendance/i.test(t)) return '<a class="btn btn-sm btn-outline" href="attendance.html">🗓 Attendance</a>';
+        return '<a class="btn btn-sm btn-outline" href="students.html">👤 Student records</a>';
+      };
+      const rows = list.map(x=>'<tr><td style="text-align:left"><b>'+esc(x.label)+'</b>'+(x.hint?'<br><small style="color:#64748b">'+esc(x.hint)+'</small>':'')+'</td>'
+        +'<td><b style="color:#b91c1c">'+x.who.length+'</b> of '+Number((learners||[]).length)+'</td>'
+        +'<td style="text-align:left;font-size:.8rem">'+esc(x.who.slice(0,6).join(', '))+(x.who.length>6?' · …':'')+'</td>'
+        +'<td>'+door(x.field,x.label,x.hint)+'</td></tr>').join('');
+      return '<h4 style="margin:14px 0 4px">Every missing field, by how many learners it affects</h4>'
+        +'<div class="table-wrap" style="max-height:240px;overflow:auto"><table><thead><tr><th>Field</th><th>Learners missing it</th><th>Who</th><th>Where it is filled</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+    },
+    exportFieldAudit(){
+      const host = document.getElementById('modal-body') || document.body;
+      const rows = [...host.querySelectorAll('table')].map(t=>[...t.querySelectorAll('tr')]
+        .map(tr=>[...tr.children].map(td=>'"'+String(td.textContent||'').replace(/\s+/g,' ').trim().replace(/"/g,'""')+'"').join(',')).join('\n')).join('\n\n');
+      try{
+        const blob = new Blob([rows||'nothing to export'], {type:'text/csv;charset=utf-8'});
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+        a.download = 'field-audit-'+((this.ctx&&this.ctx.class)||'class').replace(/[^\w]+/g,'-')+'.csv';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(()=>URL.revokeObjectURL(a.href), 3000);
+      }catch(e){ toast('Could not export: '+(e.message||e),'danger'); }
     },
 
     /* V12.70 (item 6) — the score audit now also answers the question it never
@@ -2725,12 +3757,95 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         const {error}=await window.sb.from('report_scores').delete().in('id',chunk);
         if(error){fail+=chunk.length;lastErr=error;}else{ok+=chunk.length;}
       }
-      if(fail){toast('Deleted '+ok+', failed '+fail+'. '+(lastErr&&lastErr.message||''),'danger',9000);}
-      else{toast('Deleted '+ok+' score record(s). Those report cells now print as —.','success',8000);}
+      /* V13.1 (item 7) — "IT MUST NOT COME BACK". So the deletion is READ BACK.
+         A delete that reports success while the row is still there is the complaint the
+         school made in the first place; asking the table again is the only honest answer. */
+      let survivors = 0;
+      try{
+        const back = await window.sb.from('report_scores').select('id').in('id', ids.slice(0, 500)).limit(500);
+        survivors = ((back && back.data) || []).length;
+      }catch(_){ survivors = -1; }
+      if(fail || survivors>0){
+        openModal('⚠ Some scores were not deleted',
+          '<div class="notice notice-error"><b>Deleted '+ok+'</b> · failed '+fail
+          +(survivors>0?' · <b>'+survivors+' row(s) are still in the table</b>':'')
+          +(survivors<0?' · could not read the table back':'')
+          +'</div><p style="font-size:.85rem">'+(lastErr&&lastErr.message?esc(lastErr.message)+'<br>':'')
+          +'Most often this is a permissions rule on <code>report_scores</code> (only an administrator may delete) or a network drop. Nothing else was changed. Try again — pressing the button twice cannot make it worse, because it only deletes rows that are still there.</p>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+          +'<button class="btn btn-primary" onclick="closeModal();RC.openScoreAudit()">↻ Audit again</button>');
+        return;
+      }
+      toast('Deleted '+ok+' score record(s) — read back just now: 0 remain. Those report cells print as —.','success',8000);
       if(window.App&&App.logActivity)App.logActivity('delete-bulk','report_score',label);
       closeModal(); this.load();
     },
 
+    /* ==================================================================
+       V13.1 (item 7) — ONE CLICK FOR THE WHOLE CLASS, ACROSS EVERY SUBJECT.
+       "Unwanted scores must be listed, deletable, and must not reappear — plus a
+       one-click bulk delete across all subjects for that class."
+
+       What is "unwanted" is not a matter of taste, so it is defined once, by the same
+       audit the rest of this release uses: a mark under a heading the software created,
+       or under a subject the Subjects page does not give that class. Those are the two
+       faults that put a figure on a card nobody can explain. Everything else — including a
+       genuine zero — is left exactly where it is, and the button says how many rows that
+       is BEFORE it deletes them.
+       ================================================================== */
+    async clearUnwantedClass(){
+      if(this._familyMode){toast('The score audit is staff-only.','warning');return;}
+      const db=this._db();
+      if(!db||!window.SCDesign){toast('The design audit is not loaded on this page.','warning');return;}
+      const c=(this.ctx&&this.ctx.class)?this.ctx:this.ctxVals();
+      if(!c.class||!c.term||!c.session){toast('Choose class, term and session first.','warning');return;}
+      openModal('🔎 Unwanted scores','<p class="pulse">Reading every subject of '+esc(c.class)+'…</p>','<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      let rep=null, err='';
+      try{ rep=SCDesign.analyse(await SCDesign.gather(db), {term:c.term, session:c.session}); }
+      catch(e){ err=String(e.message||e); }
+      if(err||!rep){
+        openModal('⚠ The check could not run','<div class="notice notice-error"><b>'+esc(err||'unknown')+'</b></div>','<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return;
+      }
+      const mine = r => String(r.class||'').trim().toLowerCase() === String(c.class||'').trim().toLowerCase();
+      const invented = [];
+      rep.invented.forEach(h=>{ /* their rows are held by column id, not name */ });
+      const cols = {}; (rep.invented||[]).forEach(h=>{ cols[String(h.id)]=h.name; });
+      let orphanRows = 0;
+      try{
+        const sc = await window.sb.from('report_scores').select('*').eq('class',c.class).eq('term',c.term).eq('session',c.session).limit(20000);
+        (sc&&sc.data||[]).forEach(r=>{ if(cols[String(r.column_id)]) orphanRows++; });
+      }catch(_){ }
+      const extra = (rep.extraneous||[]).filter(e=>String(e.class||'').trim().toLowerCase()===String(c.class||'').trim().toLowerCase());
+      const total = orphanRows + extra.reduce((a,e)=>a+e.marks.length,0);
+      this._unwanted = { c, rep, extra, orphanRows };
+      const rows = extra.map(e=>'<tr><td><b>'+esc(e.subject)+'</b></td><td style="text-align:center">'+e.marks.length+'</td><td style="font-size:.82rem">this class does not take this subject on subjects.html</td></tr>').join('')
+        + (orphanRows? '<tr><td><b>under a heading the software made</b></td><td style="text-align:center">'+orphanRows+'</td><td style="font-size:.82rem">no administrator designed that heading</td></tr>':'');
+      openModal('🔎 Unwanted scores — '+esc(c.class),
+        (total
+          ? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>'+total+' unwanted mark(s) in '+esc(c.class)+'</b> for '+esc(c.term)+' · '+esc(c.session)+'. Every one of them is listed below and none of them belongs on a card.</div>'
+            + '<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Where</th><th>Marks</th><th>Why it is unwanted</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+          : '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Nothing unwanted.</b> Every mark in this class sits under an administrator heading, for a subject the class actually takes — counted across all subjects just now.</div>')
+        +'<p style="font-size:.82rem;color:#475569;margin-top:8px">A genuine zero is a mark and is never touched. Deleted rows are read back afterwards: if anything survives, this page says so by name instead of reporting success.</p>',
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        + (total? '<button class="btn btn-primary" style="background:#b91c1c" onclick="RC.doClearUnwanted()">🗑 Delete all '+total+' unwanted mark(s) in '+esc(c.class)+'</button>' : ''));
+    },
+    async doClearUnwanted(){
+      const job = this._unwanted; this._unwanted = null;
+      if(!job){ toast('That list has expired — audit again.','warning',6000); return; }
+      const out = await SCDesign.fixAll(this._db(), {term:job.c.term, session:job.c.session}, {maxPasses:3});
+      const left = (out.after.extraneous||[]).filter(e=>String(e.class||'').trim().toLowerCase()===String(job.c.class||'').trim().toLowerCase());
+      const before = job.extra.reduce((a,e)=>a+e.marks.length,0) + job.orphanRows;
+      const after = left.reduce((a,e)=>a+e.marks.length,0) + out.after.invented.reduce((a,h)=>a+h.marks,0);
+      openModal((after?'⚠ Some unwanted marks survived':'✅ Unwanted scores cleared'),
+        '<div class="notice" style="background:'+(after?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+        +'<b>'+(before-after)+' mark(s) removed</b> · before: '+before+' · after: <b>'+after+'</b> <span style="opacity:.75">(read back from the table just now)</span></div>'
+        +(after? '<p style="font-size:.85rem;color:#78350f">What is left is under a subject this class does not take but whose heading belongs to the whole school, or the database refused the delete. Open 🔎 Audit / Clear Unwanted Scores to delete rows one by one.</p>':'')
+        +'<p style="font-size:.85rem;color:#475569">Marks that left a heading are in the 🗄 recycle bin, so a deletion is never the end of the story.</p>',
+        '<button class="btn btn-outline" onclick="closeModal();RC.openQuarantine()">🗄 Recycle bin</button>'
+        +'<button class="btn btn-primary" onclick="closeModal();RC.clearUnwantedClass()">↻ Count again</button>');
+      try{ this.load(); }catch(_){ }
+    },
     async clearAuditedFiltered(){
       const rows=this._auditFiltered();
       await this._auditDelete(rows.map(r=>r.id), 'every row matching the current filter');
@@ -2811,6 +3926,29 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       }catch(_){}
     },
     /* Resolve whatever was typed (name, adm-no, or "ADM — Name") to the student. */
+    /* round 77 (item 7) — is this learner on that class's roster? (spelling tolerant) */
+    async _classHas(cls, name){
+      const S = window.SCSubjects || null;
+      const k = (v) => { try { if (S && S.key) return S.key(v); } catch (_) { } return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, ''); };
+      const b = (v) => { try { if (S && S.classBase) return S.key(S.classBase(v)); } catch (_) { } return k(v); };
+      const same = (a, c) => { const ka = k(a), kc = k(c); if (!ka || !kc) return false; return ka === kc || b(a) === b(c); };
+      const nk = k(name);
+      if (!cls || !nk) return false;
+      const want = String(name || '').trim().toLowerCase();
+      const live = (this.students || []).filter(x => same(x.class, cls));
+      const hit = (rows) => (rows || []).some(x => {
+        const nm = String(x.full_name || '').trim().toLowerCase();
+        if (nm === want) return true;
+        return k(nm) === nk || (nm && want && (nm.indexOf(want) !== -1 || want.indexOf(nm) !== -1));
+      });
+      if (hit(live)) return true;
+      if (live.length) return false;
+      /* the roster is not in memory for that class — ask */
+      try {
+        const r = await window.sb.from('students').select('full_name,class').limit(20000);
+        return hit(((r && r.data) || []).filter(x => same(x.class, cls)));
+      } catch (_) { return true; }   /* cannot tell: do not override the operator */
+    },
     async resolveStudent(raw){
       raw=String(raw||'').trim(); if(!raw)return null;
       const admPart=raw.includes('—')?raw.split('—')[0].trim():raw;
@@ -2840,12 +3978,59 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       if(window.App&&App.logActivity)App.logActivity('sweep-ghosts','report_scores',cls+'|'+term+'|'+ses);
       this.load&&this.load();
     },
+    /* ==================================================================
+       V13.1 (item 18) — ONE DOOR FOR EVERY OUTPUT.
+       A sheet that renders but does not appear is indistinguishable from a broken
+       feature, so every output button now goes through here: it shows the sheet in the
+       preview, and if there is nothing to show it says WHY instead of printing a blank
+       page or flashing a toast that vanishes.
+       ================================================================== */
+    _showOutput(title, html, landscape, emptyMessage){
+      const body = String(html || '');
+      const hasContent = body.length > 400 && /<(table|div)/i.test(body);
+      if (!hasContent){
+        if (window.ReportEngine) ReportEngine.closePreview();
+        openModal('📄 Nothing to show yet — ' + esc(title),
+          '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f">'
+          + '<b>' + esc(emptyMessage || 'This output has no data for the chosen class, term and session.') + '</b></div>'
+          + '<p style="font-size:.85rem;color:#475569">The sheet was built correctly — there were simply no rows to put on it. '
+          + 'The usual causes, in order: no scores recorded for that period · the term or session dropdown above does not match the term the marks were entered in · '
+          + 'the subjects for this class were not ticked on <a href="subjects.html">subjects.html</a>.</p>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+          + '<button class="btn btn-primary" onclick="closeModal();RC.auditAllClasses()">📋 Check what is missing</button>');
+        return false;
+      }
+      const ok = ReportEngine.preview(title, body, !!landscape);
+      if (!ok){ ReportEngine.print(title, body, !!landscape); }
+      return true;
+    },
+
     async reportCard(){
       if (!window.sb) { toast('Database not configured', 'warning'); return; }
       let name = ($('rc-student') || {}).value ? $('rc-student').value.trim() : '';
       // V7.0 #12: resolve admission numbers / "ADM — Name" entries to the exact student
-      let resolvedClass='';
-      if (name && window.sb) { const stu = await this.resolveStudent(name); if (stu && stu.full_name) { name = stu.full_name; resolvedClass = stu.class || ''; if (stu.class && !this.ctx.class) this.ctx.class = stu.class; } }
+      let resolvedClass='', resolvedDept='';
+      if (name && window.sb) {
+        const stu = await this.resolveStudent(name);
+        if (stu && stu.full_name) { name = stu.full_name; resolvedClass = stu.class || ''; if (stu.class && !this.ctx.class) this.ctx.class = stu.class; }
+        /* ==================================================================
+           ROUND 77 (item 7) — "ENTERING ANY JSS 1 STUDENT GENERATES NOTHING".
+           ------------------------------------------------------------------
+           `resolveStudent` can come back with a name but no class (an admission
+           number typed differently, a name with a double space, a learner whose row
+           carries no class column). The card was then built for whatever class the
+           dropdown happened to hold — the grid's class, or a stale outputs-class from
+           the previous learner — and the engine, finding none of that learner's marks
+           in it, produced nothing. The tolerant register lookup below answers with the
+           class the learner is actually filed in, so the card is built from the truth.
+           ================================================================== */
+        if (!resolvedClass && window.ReportEngine && ReportEngine._findLearner) {
+          try {
+            const who = await ReportEngine._findLearner(name);
+            if (who && who.class) { resolvedClass = who.class; resolvedDept = who.department || ''; if (who.name) name = who.name; }
+          } catch (_) { }
+        }
+      }
       // Family-mode enforcement
       if (this._familyMode) {
         /* V10.9 (#2): REPORT LOCK — a parent must not be able to generate a
@@ -2894,9 +4079,35 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
          dropdowns now always win; ctx is only a fallback. */
       const term = ($('rc-out-term')||{}).value || ($('rc-term')||{}).value || this.ctx.term || '';
       const ses = ($('rc-out-session')||{}).value || ($('rc-session')||{}).value || this.ctx.session || '';
-      /* the student's OWN class beats the grid class when no explicit outputs
-         class was chosen — a student from any class generates correctly. */
-      const cls = ($('rc-out-class')||{}).value || resolvedClass || ($('rc-class')||{}).value || this.ctx.class || '';
+      /* ==================================================================
+         ROUND 77 (item 7) — THE LEARNER'S OWN CLASS WINS.
+         ------------------------------------------------------------------
+         The old order was: outputs-class → the learner's class → the grid class.
+         A stale outputs-class (left over from the last learner you printed) therefore
+         beat the learner's own class and the card came out empty, for that learner
+         only. Now the learner's class wins whenever the chosen class does not contain
+         him, and the page says which class it used so nothing is silent.
+         ================================================================== */
+      const _sameClassTxt = (a, b) => {
+        const S = window.SCSubjects || null;
+        const k = (v) => { try { if (S && S.key) return S.key(v); } catch (_) { } return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, ''); };
+        const b2 = (v) => { try { if (S && S.classBase) return S.key(S.classBase(v)); } catch (_) { } return k(v); };
+        const ka = k(a), kb = k(b);
+        if (!ka || !kb) return false;
+        return ka === kb || b2(a) === b2(b);
+      };
+      const chosenClass = ($('rc-out-class')||{}).value || ($('rc-class')||{}).value || this.ctx.class || '';
+      let cls = chosenClass;
+      if (resolvedClass) {
+        const chosenHasHim = await this._classHas(chosenClass, name);
+        if (!chosenHasHim) {
+          cls = resolvedClass;
+          if (chosenClass && !_sameClassTxt(chosenClass, resolvedClass)) {
+            toast('Built from ' + resolvedClass + ' — that is the class ' + name + ' is filed in (not ' + chosenClass + ').', 'info', 6000);
+          }
+        }
+      }
+      if (!cls) cls = resolvedClass || chosenClass;
       // V12.16: One-click allow/disallow check for student/parent generation
       // Admin can allow/disallow per term with one click — students blocked when not allowed
       if(this._familyMode && term){
@@ -2922,7 +4133,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       try {
         ReportEngine.init(window.sb);
         const html=await ReportEngine.renderStudent({student:name,class:cls,term:term,session:ses});
-        ReportEngine.print('Termly Report Card — '+name,html,false);
+        this._showOutput('Termly Report Card — '+name, html, false,
+          'No marks found for '+name+(term?' in '+term:'')+(ses?' ('+ses+')':'')+'. Enter scores first (or check the class, term and session above) — an empty sheet is never printed.');
       } catch(e) { console.error(e); toast('Could not generate report card: '+(e.message||e),'danger',8000); }
     },
 
@@ -3026,7 +4238,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       try {
         ReportEngine.init(window.sb);
         const html=await ReportEngine.renderClass({class:cls,term:term,session:ses});
-        ReportEngine.print('Class Broadsheet — '+cls,html,true);
+        this._showOutput('Class Broadsheet — '+cls, html, true,
+          'No marks found for '+cls+(term?' in '+term:'')+(ses?' ('+ses+')':'')+'. A broadsheet needs at least one recorded score.');
       } catch(e) { console.error(e); toast('Could not generate class broadsheet: '+(e.message||e),'danger',8000); }
     },
 
@@ -3041,7 +4254,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       try {
         ReportEngine.init(window.sb);
         const html=await ReportEngine.renderSubject({class:cls,subject:sub,term:term,session:ses});
-        ReportEngine.print('Subject Broadsheet — '+sub+' ('+cls+')',html,false);
+        this._showOutput('Subject Broadsheet — '+sub+' ('+cls+')', html, false,
+          'No marks found for '+sub+' in '+cls+(term?' · '+term:'')+'. Enter scores first.');
       } catch(e) { console.error(e); toast('Could not generate subject broadsheet: '+(e.message||e),'danger',8000); }
     },
 

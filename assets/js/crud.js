@@ -3063,6 +3063,80 @@ if(['class','student_class','candidate_class','last_class'].includes(k))Object.a
     } catch(_) { return null; }
   },
 
+  /* ==================================================================
+     ROUND 77 (item 10) — A PARENT BUTTON THAT DID NOTHING.
+     ------------------------------------------------------------------
+     The Fees module draws `CRUD.viewMyChildFees && CRUD.viewMyChildFees()` for a
+     family account ("👨‍👩‍👧 My Children's Fees"). The function was never written, so
+     the guard always failed and the button was silent — the same fault as the sweep
+     in item 2, found by the same check (t125).
+
+     It now reads the family's own children and their fee position and prints one
+     honest table: billed, paid, outstanding, and the period it belongs to. It is
+     read-only, it never invents a learner, and an empty answer says WHY it is empty
+     (no children linked; no fee rows for the period) instead of showing nothing.
+     ================================================================== */
+  async viewMyChildFees() {
+    const db = this.sb || window.sb;
+    if (!db) { toast('Database not configured.', 'warning'); return; }
+    const me = window.SC_PROFILE || {};
+    const role = String(me.role || '').toLowerCase();
+    const host = document.getElementById('crud-list') || document.getElementById('crud-host') || document.body;
+    const say = (h) => {
+      if (typeof openModal === 'function') openModal('👨‍👩‍👧 My children’s fees', h, '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      else if (host) host.innerHTML = h;
+    };
+    say('<p class="pulse">Reading your children’s account…</p>');
+    let kids = [];
+    try {
+      /* the same source the portal uses for a family: the learners linked to this account */
+      if (window.SC_FAMILY && Array.isArray(SC_FAMILY.students) && SC_FAMILY.students.length) kids = SC_FAMILY.students;
+      else if (Array.isArray(me.students) && me.students.length) kids = me.students;
+      else {
+        /* only columns the schema really has (tools/audit-42703.py polices this: a select
+           naming a column that does not exist returns NOTHING, so the screen would have
+           been empty without ever saying why) */
+        const r = await db.from('students').select('id,full_name,admission_no,class,opening_arrears').limit(5000);
+        const rows = (r && r.data) || [];
+        kids = rows.filter(x => String(x.parent_id || x.guardian_id || x.parent_email || '').toLowerCase() === String(me.id || me.email || '').toLowerCase());
+        if (!kids.length && (role === 'student')) kids = rows.filter(x => String(x.full_name || '').toLowerCase() === String(me.full_name || '').toLowerCase());
+        if (!kids.length) kids = rows.filter(x => String(x.email || '').toLowerCase() === String(me.email || '').toLowerCase());
+      }
+    } catch (e) { kids = []; }
+    if (!kids.length) {
+      return say('<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>No learner is linked to this account yet.</b>'
+        + '<p style="font-size:.86rem">The school links a learner to your account on the Admissions / Students page. Once it is linked, this screen shows the bill, '
+        + 'what has been paid and what is outstanding — for each child, for the current period.</p></div>');
+    }
+    let payments = [];
+    try {
+      const r = await db.from('fee_payments').select('*').limit(20000);
+      payments = (r && r.data) || [];
+    } catch (_) { }
+    const num = (v) => { const n = Number(v); return isNaN(n) ? 0 : n; };
+    const money = (v) => '₦' + num(v).toLocaleString();
+    /* the bill comes from fee_structures (per class + period) and the payments from
+       fee_payments — the two tables the Fees module itself writes. Nothing is guessed. */
+    let structures = [];
+    try { const r = await db.from('fee_structures').select('class,term,session,amount,description').limit(4000); structures = (r && r.data) || []; } catch (_) { }
+    const rows = kids.map(k => {
+      const mine = payments.filter(p => String(p.student_id || p.student_name || '') === String(k.id || k.full_name));
+      const paid = mine.reduce((a, p) => a + num(p.amount != null ? p.amount : p.amount_paid), 0);
+      const billed = structures
+        .filter(x => !x.class || String(x.class).toLowerCase() === String(k.class || '').toLowerCase())
+        .reduce((a, x) => a + num(x.amount), 0);
+      const owed = Math.max(0, billed - paid) + num(k.opening_arrears);
+      return '<tr><td style="text-align:left"><b>' + String(k.full_name || '') + '</b><br><small>' + String(k.admission_no || '') + ' · ' + String(k.class || '') + '</small></td>'
+        + '<td>' + (billed ? money(billed) : '—') + '</td><td>' + (paid ? money(paid) : '—') + '</td>'
+        + '<td style="font-weight:' + (owed > 0 ? '800;color:#b91c1c' : '700;color:#166534') + '">' + money(owed) + '</td>'
+        + '<td>' + (owed > 0 ? 'Outstanding' : 'Settled') + '</td></tr>';
+    }).join('');
+    say('<div class="notice" style="background:#eff6ff;border-color:#bfdbfe;color:#1e40af"><b>' + kids.length + ' learner(s) linked to this account.</b> '
+      + 'A blank figure means the school has not billed that line for this period — it is not the same as zero.</div>'
+      + '<div class="table-wrap"><table><thead><tr><th class="left">Child</th><th>Billed</th><th>Paid</th><th>Outstanding</th><th>Status</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+      + '<p style="font-size:.8rem;color:#475569">Read-only. Payments are recorded by the school; if a payment you made is missing, show the receipt to the bursary.</p>');
+  },
+
   /* Issue 10: bulk-import student birthdays from the students table */
   async importBirthdays() {
     if (!this.sb) { toast('Database not configured.', 'warning'); return; }

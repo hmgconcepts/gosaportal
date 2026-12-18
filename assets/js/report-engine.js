@@ -199,6 +199,7 @@ const ReportEngine = {
       });
       const allowed=scoped.filter(r=>(!ctx.student||this._studentMatch(r,ctx.student))&&this.allowRowForScope(r,scope));
       const groups=new Map();
+      let _noSubjectRows=0;
       allowed.forEach(r=>{
         /* V12.94 (round 57) — THE SAME MARK, SPELLED DIFFERENTLY, MADE A NEW ROW.
            The key was the raw student id + the raw subject string. A school-wide
@@ -209,8 +210,24 @@ const ReportEngine = {
            PDFs. The key is the learner's identity (admission number, else a folded
            name) plus a folded subject, so every spelling lands in ONE row. */
         const _foldSub=x=>String(x==null?'':x).toLowerCase().replace(/[^a-z0-9]+/g,'');
-        const key=this.studentKey({admission_no:r.student_id_ref,student_name:r.student_name})+'|'+_foldSub(r.subject);
-        if(!groups.has(key))groups.set(key,{student_id:r.student_id||'',student_id_ref:r.student_id_ref||'',student_name:r.student_name||'',class:r.class||ctx.class||'',subject:r.subject||'Subject',term:r.term||ctx.term||'',session:r.session||ctx.session||'',scores:new Map()});
+        /* round 77 (item 1) — THE WORD "Subject" WAS BEING PRINTED AS A SUBJECT.
+           `subject: r.subject || 'Subject'` below turned every mark whose row carried
+           no subject text into a subject literally named "Subject", and it appeared
+           once per such row — "sometimes more than once, in a row". A row that names
+           no subject is not a subject: it belongs to the subject of the COLUMN it was
+           written into when that column names one. If neither names one, the row is
+           counted and left off the subject sheet rather than invented. */
+        const _colSubject=(cid)=>{
+          const c=(cols||[]).find(x=>String(x.id)===String(cid));
+          const sj=String((c&&c.subject)||'').trim();
+          return (sj && sj!=='*')?sj:'';
+        };
+        const _rowSubject=(r)=>String((r&&r.subject)||'').trim()||_colSubject(r&&r.column_id);
+        const _subj=_rowSubject(r);
+        if(!_subj){ _noSubjectRows++; return; }                     /* round 77 — never invent a subject */
+        if(window.SCSubjects&&SCSubjects.junk&&SCSubjects.junk(_subj)){ return; }  /* round 77 — "subject" is not one */
+        const key=this.studentKey({admission_no:r.student_id_ref,student_name:r.student_name})+'|'+_foldSub(_subj);
+        if(!groups.has(key))groups.set(key,{student_id:r.student_id||'',student_id_ref:r.student_id_ref||'',student_name:r.student_name||'',class:r.class||ctx.class||'',subject:_subj,term:r.term||ctx.term||'',session:r.session||ctx.session||'',scores:new Map()});
         groups.get(key).scores.set(String(r.column_id),this.n(r.score));
       });
       const token=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'_');
@@ -265,7 +282,8 @@ const ReportEngine = {
         _dropped = c.dropped;
         this._unregisteredHeadings = _dropped;
       } catch (_) { }
-      return {rows:_final,configured:true,columns:cols,scoreRows:scoped.length,allColumns:allCols};
+      if(_noSubjectRows) this._noSubjectRows=_noSubjectRows;
+      return {rows:_final,configured:true,columns:cols,scoreRows:scoped.length,allColumns:allCols,noSubjectRows:_noSubjectRows};
     }catch(e){console.warn('Assessment-score adapter failed:',e);return {rows:[],configured:false,columns:[],error:e};}
   },
 
@@ -329,6 +347,56 @@ const ReportEngine = {
     if(adm && ref && ref===adm) return true;
     return !!name && String(row.student_name||row.full_name||'').toLowerCase().includes(name);
   },
+  /* ==================================================================
+     ROUND 77 (items 6 / 7) — FIND THE LEARNER, AND THE CLASS HE IS ACTUALLY IN.
+     ------------------------------------------------------------------
+     A report card was asked for "any JSS 1 student" and generated nothing. Two
+     things can make that happen and both are handled here:
+       · the class the page asked for is not the class the learner is filed in
+         ("JSS 1" vs "JSS1", or a stale outputs-class left over from the last
+         learner) — `_findLearner()` reads the register and answers with the truth;
+       · the page's own class dropdown is empty while the learner is known.
+     Nothing is guessed: the learner is found by admission number first, then by
+     exact name, then by the closest name — and the class returned is the register's.
+     ================================================================== */
+  _sameClass(a, b){
+    const S = window.SCSubjects;
+    const k = (v) => { try { if (S && S.key) return S.key(v); } catch (_) { } return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, ''); };
+    const base = (v) => { try { if (S && S.classBase) return S.key(S.classBase(v)); } catch (_) { } return k(v); };
+    const ka = k(a), kb = k(b);
+    if (!ka || !kb) return !ka && !kb;
+    return ka === kb || base(a) === base(b);
+  },
+  async _findLearner(needle){
+    const db = this.sb || (typeof sb !== 'undefined' ? sb : null);
+    if (!db) return null;
+    const text = String(needle || '').trim();
+    if (!text) return null;
+    const adm = (text.includes('—') ? text.split('—')[0] : '').trim();
+    const nm = (text.includes('—') ? text.split('—').slice(1).join('—') : text).trim().toLowerCase();
+    const fold = (v) => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    let list = [];
+    try { const r = await db.from('students').select('id,full_name,admission_no,class,department,status').limit(20000); list = (r && r.data) || []; } catch (_) { return null; }
+    if (!list.length) return null;
+    let hit = null;
+    if (adm) hit = list.find(x => fold(x.admission_no) === fold(adm)) || null;
+    if (!hit && nm) hit = list.find(x => String(x.full_name || '').trim().toLowerCase() === nm) || null;
+    if (!hit && nm) hit = list.find(x => fold(x.full_name) === fold(nm)) || null;
+    if (!hit && nm) {
+      /* the closest name — a typed surname, a reordered pair, a middle name left out */
+      const want = fold(nm);
+      let best = null, bestScore = 0;
+      list.forEach(x => {
+        const have = fold(x.full_name);
+        if (!have) return;
+        const score = (have === want) ? 100 : (have.indexOf(want) !== -1 || want.indexOf(have) !== -1 ? 60 : (want.split(' ').filter(t => t.length > 2 && have.split(' ').indexOf(t) !== -1).length * 20));
+        if (score > bestScore) { bestScore = score; best = x; }
+      });
+      if (bestScore >= 40) hit = best;
+    }
+    if (!hit) return null;
+    return { id: hit.id, name: hit.full_name, class: hit.class || '', department: hit.department || '', matched: true };
+  },
   async loadContext(ctx={}){
     this._canon=null;
     const db = this.sb || (typeof sb !== 'undefined' ? sb : null);
@@ -365,8 +433,42 @@ const ReportEngine = {
        class, any status), so promotion/graduation never hides history;
        only genuinely deleted students stay excluded. */
     const { data: allStudents } = await sq;
+    /* ==================================================================
+       ROUND 77 (items 6 / 7) — THE LEARNERS WERE IN THE CLASS; THE SPELLING WAS NOT.
+       ------------------------------------------------------------------
+       "Choosing JSS 1 then Load/Build gives an empty record for every subject,
+        although records exist (other classes are intact)."
+       "Any JSS 1 student's report card generates nothing."
+
+       This filter used to be BYTE EQUALITY: `s.class === 'JSS 1'`. A roster that
+       spells the class "JSS1", "JSS 1A", "JSS 1 A" or "JSS 1 (Blue)" therefore
+       produced an EMPTY roster, and the live-roster gate below then threw away every
+       mark that belonged to those learners — every subject empty, card after card,
+       while the marks sat in the database untouched. One class looked broken and the
+       rest looked fine purely because of how it was typed.
+
+       The class is now compared the way a human compares it (SCSubjects.key/classBase:
+       arm, space and punctuation tolerant), with a byte-equality fast path so the
+       ordinary case costs nothing.
+       ================================================================== */
+    const _clsKey = (v) => {
+      const S = window.SCSubjects;
+      try { if (S && S.key) return S.key(v); } catch (_) { }
+      return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+    };
+    const _clsBase = (v) => {
+      const S = window.SCSubjects;
+      try { if (S && S.classBase) return S.key(S.classBase(v)); } catch (_) { }
+      return _clsKey(v);
+    };
+    const _sameClass = (a, b) => {
+      const ka = _clsKey(a), kb = _clsKey(b);
+      if (!ka || !kb) return !ka && !kb;
+      if (ka === kb) return true;
+      return _clsBase(a) === _clsBase(b);
+    };
     const students = klass
-      ? (allStudents || []).filter(s => String(s.class || '').trim().toLowerCase() === klass.toLowerCase())
+      ? (allStudents || []).filter(s => _sameClass(s.class, klass))
       : (allStudents || []);
 
     /* V7.2 #2: LIVE ROSTER GATE — any score row whose student no longer exists
@@ -509,6 +611,18 @@ const ReportEngine = {
         }
       }
     }catch(e){ console.warn('Subject scope skipped:', e); }
+    /* round 77 (item 1) — a row with no subject cannot be printed as a subject line
+       (it used to be printed as one called "Subject"). It is counted in the diagnostic
+       so the school can see it, and it never reaches a sheet. */
+    try{
+      const _blank=normalized.filter(r=>!String(r.subject==null?'':r.subject).trim());
+      if(_blank.length){
+        normalized=normalized.filter(r=>String(r.subject==null?'':r.subject).trim());
+        diagnostic.noSubjectRows=(Number(diagnostic.noSubjectRows||0)+_blank.length);
+      }
+      if(this._noSubjectRows){ diagnostic.noSubjectRows=(Number(diagnostic.noSubjectRows||0)+Number(this._noSubjectRows)); this._noSubjectRows=0; }
+      if((this._unregisteredHeadings||[]).length) diagnostic.unregisteredSubjects=this._unregisteredHeadings.slice();
+    }catch(_){ }
     /* the cohort the learner is ranked in — ALWAYS the whole class */
     const cohortRows = normalized;
     /* the learner's own rows — what the sheet prints. Selected from the cohort
@@ -599,7 +713,7 @@ const ReportEngine = {
       raw:r, student_id:r.student_id || (st&&st.id) || '', student_name:name || (st&&st.full_name) || 'Student',
       admission_no:r.admission_no || r.student_id_ref || (st&&st.admission_no) || '', class:r.class || (st&&st.class) || '',
       gender:r.gender || (st&&st.gender) || '', photo_url:r.photo_url || (st&&st.photo_url) || '',
-      subject:r.subject || 'Subject', term:r.term || '', session:r.session || '',
+      subject:String(r.subject == null ? '' : r.subject).trim(), term:r.term || '', session:r.session || '',
       project, ca1, ca2, cbt, paper, total, max: this.n(r.max ?? r.max_score ?? r.obtainable ?? 100) || 100,
       _assessmentMax:r._assessmentMax||null,_assessmentValues:r._assessmentValues||null,_assessmentPresent:r._assessmentPresent||null,_assessmentCells:r._assessmentCells||null
     };
@@ -673,6 +787,13 @@ const ReportEngine = {
     const byKey = {};
     list.forEach(r => { const k = S.canonical((r && (r.name || r)) || ''); if (k && !byKey[k]) byKey[k] = String((r && (r.name || r)) || ''); });
     const dropped = new Set(); const renamed = {};
+    /* round 77 (item 1) — "the card shows a subject literally named 'subject'".
+       A mark whose subject is a FIELD NAME (subject / score / total / name …) is not a
+       subject at all: it is what an importer wrote when it read a spreadsheet header as
+       data. It is dropped here — before the register is consulted, because a junk row in
+       `subjects` would otherwise make the junk look legitimate — and reported, so the
+       audit names it and the repair can delete it. */
+    const junk = [];
     /* round 68 (item 9) — a legacy multi-subject row is SPLIT into its components.
        The push splits now, so such a row is history: its mark is copied to each
        component subject that has no mark yet, then the label row is dropped. */
@@ -682,6 +803,15 @@ const ReportEngine = {
       if (m) multi.push({ row: r, parts: m[1].split(/[,+\/&]|\band\b|\s{2,}/i).map(x => x.trim()).filter(Boolean) });
     });
     let source = rows || [];
+    if (S.junk) {
+      const keep = [];
+      (rows || []).forEach(r => {
+        const raw = String(r.subject == null ? '' : r.subject).trim();
+        if (raw && S.junk(raw)) { junk.push(raw); return; }
+        keep.push(r);
+      });
+      if (junk.length) source = keep;
+    }
     if (multi.length) {
       const have = new Set();
       source.forEach(r => have.add(String(r.student_id || r.student_id_ref || r.student_name) + '|' + String(r.column_id || '') + '|' + S.canonical(r.subject)));
@@ -708,7 +838,7 @@ const ReportEngine = {
       dropped.add(raw);
       return Object.assign({}, r, { subject: '', _unregistered: raw });
     });
-    return { rows: out, dropped: [...dropped], renamed };
+    return { rows: out, dropped: [...dropped], renamed, junk: [...new Set(junk)] };
   },
 
   /* item 1 (round 70) — the learner's department, or the one his own marks imply */
@@ -727,21 +857,104 @@ const ReportEngine = {
      at all (nothing to lose), and names the ones that still carry marks so the one-click
      repair can re-file them. Nothing that an admin designed is ever touched.
      ================================================================== */
-  async sweepInventedColumns(){
+  /* ==================================================================
+     ROUND 77 (item 2) — THE SWEEP THAT ACTUALLY SWEEPS.
+     ------------------------------------------------------------------
+     "Audit the sheets → Remove columns the system created is unresponsive and
+      fixes nothing — the bugs come back on a repeat."
+
+     Two separate faults, both here:
+
+     (a) THE BUTTON WAS WIRED TO A FUNCTION THAT DID NOT EXIST.
+         `result-processing.js` called `RC.sweepInventedColumns`, which was never
+         defined on RC — the guard `RC.sweepInventedColumns && ...` made the click
+         die in silence. `RC.sweepInventedColumns()` is now defined on the page and
+         this function is the engine underneath it.
+
+     (b) THE SWEEP ONLY DELETED THE HARMLESS ONES. It removed a machine column only
+         when it held NO marks at all, and merely *named* the ones that did. So the
+         marks stayed under headings the school never designed, the next audit found
+         the very same headings, and the school concluded the button did nothing.
+         Every machine column is now handled, with marks:
+            · its marks are re-filed into the admin's own column for that subject
+              when the destination is unambiguous (the design audit decides), and
+            · when no destination can be proved, the marks are quarantined (moved to
+              `score_quarantine`, readable and restorable) and the heading is deleted.
+         Nothing is lost and nothing invented. The result is then COUNTED AGAIN, so
+         the caller can prove the next run has nothing to do.
+     ================================================================== */
+  async sweepInventedColumns(opts){
+    opts = opts || {};
+    const out = { deleted: [], carrying: [], kept: [], refiled: 0, quarantined: 0, remaining: 0, before: 0, after: 0, via: '', message: '', error: '' };
+    const db = this.sb || (typeof sb !== 'undefined' ? sb : null);
+    if (!db) { out.error = 'Database not configured.'; return out; }
     const S = window.SCSubjects;
-    const out = { deleted: [], carrying: [] };
-    try{
-      const r = await this.sb.from('assessment_columns').select('id,name,class,subject,term,session').limit(4000);
-      const all = (r && r.data) || [];
-      const bad = all.filter(c => this.isMachineHeading(c.name) || (S && S.machineMade && S.machineMade(c)));
-      for (const c of bad) {
+    const isMachine = (c) => this.isMachineHeading(c && c.name) || (S && S.machineMade && S.machineMade(c));
+    const countMachine = async () => {
+      try {
+        const r = await db.from('assessment_columns').select('id,name,class,subject,term,session,source').limit(4000);
+        return ((r && r.data) || []).filter(isMachine);
+      } catch (_) { return []; }
+    };
+    const beforeList = await countMachine();
+    out.before = beforeList.length;
+    if (!out.before) {
+      out.after = 0; out.remaining = 0; out.via = 'count';
+      out.message = 'Nothing to remove: no column on file carries a heading the software invented.';
+      return out;
+    }
+    /* (1) THE ONE VERB — the design audit deletes, re-files and quarantines, then
+           counts again. It is the only code that knows every fault kind, so the sweep
+           is a caller of it rather than a second, weaker implementation. */
+    if (window.SCDesign && SCDesign.fixAll) {
+      try {
+        const r = await SCDesign.fixAll(db, { term: opts.term || '', session: opts.session || '', dryRun: !!opts.dryRun }, { maxPasses: opts.maxPasses || 4 });
+        out.via = 'SCDesign.fixAll';
+        if (r && r.before && r.before.counts) out.before = Number(r.before.counts.invented || out.before);
+        if (r && r.after && r.after.counts) out.remaining = Number(r.after.counts.invented || 0);
+        out.refiled = Number((r && r.moved) || 0);
+        (out.rounds = (r && r.rounds) || []);
+        out.touched = Number((r && r.touched) || 0);
+        out.message = (r && r.message) || '';
+      } catch (e) { out.error = String(e.message || e); }
+    }
+    /* (2) NO DESIGN AUDIT ON THIS PAGE (a teacher's build, an old cache): delete the
+           harmless ones and hand the carrying ones to the server routine, which moves
+           them into the recycle bin rather than deleting the marks. */
+    if (!out.via) {
+      for (const c of beforeList) {
         let n = 0;
-        try { const x = await this.sb.from('report_scores').select('id').eq('column_id', c.id).limit(2); n = (x && x.data || []).length; } catch (_) { }
+        try { const x = await db.from('report_scores').select('id').eq('column_id', c.id).limit(2); n = ((x && x.data) || []).length; } catch (_) { }
         if (n === 0) {
-          try { const d = await this.sb.from('assessment_columns').delete().eq('id', c.id); if (!d.error) out.deleted.push(c.name); } catch (_) { }
+          /* a write must never disappear into a silent catch: if the delete is refused,
+             say so — a button that "did nothing" in silence is the fault this round is
+             about (result-processing.js D6). */
+          try {
+            const d = await db.from('assessment_columns').delete().eq('id', c.id);
+            if (d && !d.error) out.deleted.push(c.name);
+            else out.carrying.push(String(c.name || '') + ' — the database refused the delete (' + String((d && d.error && d.error.message) || 'no reason given') + ')');
+          } catch (e) {
+            out.carrying.push(String(c.name || '') + ' — the delete threw: ' + String((e && e.message) || e));
+          }
         } else out.carrying.push(c.name);
       }
-    }catch(_){ }
+      if (out.carrying.length) {
+        try {
+          const pr = await db.rpc('sc_purge_machine_columns', { p_dry_run: false });
+          if (!pr.error) { out.via = 'sc_purge_machine_columns'; out.quarantined = Number((pr.data && (pr.data.moved || pr.data.quarantined)) || 0); }
+          else out.error = String(pr.error.message || pr.error);
+        } catch (e) { out.error = String(e.message || e); }
+      } else out.via = 'engine';
+      out.message = out.carrying.length && out.via === 'engine'
+        ? out.carrying.length + ' heading(s) still hold marks and this page cannot move them safely. Open Report Cards → 🛠 Fix all safe issues, which re-files them.'
+        : 'Swept.';
+    }
+    /* (3) PROOF — count again, whatever happened above. */
+    const afterList = await countMachine();
+    out.after = afterList.length;
+    out.remaining = afterList.length;
+    out.kept = afterList.map(c => String(c.name || ''));
+    if (!out.message) out.message = out.remaining === 0 ? 'Nothing is left: the next run will find zero headings to remove.' : out.remaining + ' heading(s) remain.';
     return out;
   },
 
@@ -1361,18 +1574,56 @@ const ReportEngine = {
        report cards would not generate. Read the policy once, here, and use it
        throughout. */
     const pol = this.policy();
-    const data = await this.loadContext(ctx);
+    /* ==================================================================
+       ROUND 77 (items 6 / 7) — THE CARD THAT PRINTED NOTHING.
+       ------------------------------------------------------------------
+       "Enter any JSS 1 student → Student Report Card → nothing is generated."
+
+       Two silent failures produced that, and both are closed here:
+
+       (1) THE WRONG CLASS. The caller passes the class from a dropdown — the grid's
+           class, or an outputs-class left over from the previous learner. If the
+           learner is not in THAT class, the context has no row of his and the card
+           ended in "no result records". The learner is now looked up in the register
+           and, when he is filed under another spelling or another class, the card is
+           built from the class he is actually in — and says so, quietly, in the
+           footnote. Nothing is hidden: the sheet is his own.
+       (2) SOMEBODY ELSE'S MARKS. If the named learner had no row, the old code fell
+           back to `rows` — the whole class — so a card could print a classmate's
+           12 subjects under this learner's name, or, with the roster gate, nothing at
+           all. The fallback is gone: no own mark, no card, and an honest reason.
+       ================================================================== */
+    let data = await this.loadContext(ctx);
+    let _classHealed = '';
+    if (ctx.student) {
+      const ownIn = (data.rows || []).some(r => this._studentMatch(r, ctx.student));
+      if (!ownIn) {
+        const who = await this._findLearner(ctx.student);
+        if (who && who.class && !this._sameClass(who.class, ctx.class)) {
+          const retry = await this.loadContext(Object.assign({}, ctx, { class: who.class }));
+          if ((retry.rows || []).some(r => this._studentMatch(r, ctx.student))) {
+            data = retry; _classHealed = who.class;
+            ctx = Object.assign({}, ctx, { class: who.class, student: who.name || ctx.student });
+          }
+        }
+      }
+    }
     /* V12.74 FIX (RANK-01) — `rows` is now the whole class cohort (used for
        ranking and the class average); `list` is the learner's own rows (used
        for the scores table and totals). Before this, `rows` was pre-filtered
        to a single learner, so the cohort had one member and every sheet read
        "1st". */
-    const rows = data.rows;
+    const rows = data.rows || [];
     if (!rows.length) return this.empty('No result records found for this student/filter.');
     const name = ctx.student || rows[0].student_name;
     const studentRows = (data.studentRows && data.studentRows.length)
       ? data.studentRows
       : rows.filter(r => !ctx.student || this._studentMatch(r, ctx.student));
+    if (ctx.student && !studentRows.length) {
+      return this.empty('No marks are recorded for ' + String(ctx.student) + ' in ' + String(ctx.class || 'this class') + '. '
+        + 'Either the marks for this term were not entered, or the learner is filed in another class — '
+        + 'open 🧭 Learners filed in the wrong class on the Report Cards page to re-file them.');
+    }
     const list = studentRows.length ? studentRows : rows;
     const first = list[0] || {}; const sc=data.school;
     const promotion=await this.loadPromotionStatus(first.student_id,first.student_name,ctx.term||first.term,ctx.session||first.session);

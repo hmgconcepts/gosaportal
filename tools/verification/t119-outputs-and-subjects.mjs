@@ -160,7 +160,12 @@ const subs = await page.evaluate(() => {
   return {
     noDept: SCSubjects.forClass(reg, { class: 'SSS 2A' }, []),
     science: SCSubjects.forClass(reg, { class: 'SSS 2A' }, ['Science']),
-    arts: SCSubjects.forClass(reg, { class: 'SSS 2A' }, ['Arts']),
+    /* round 77 (item 8) — a DEPARTMENT narrows ONE LEARNER'S card, never the class's
+       list: the build-a-report-card dropdown must offer every subject mapped to the
+       class, whatever department this term's roster happens to hold. */
+    artsClass: SCSubjects.forClass(reg, { class: 'SSS 2A' }, ['Arts']),
+    arts: SCSubjects.offerings(reg, { class: 'SSS 2A', department: 'Arts' }),
+    scienceLearner: SCSubjects.offerings(reg, { class: 'SSS 2A', department: 'Science' }),
     jss: SCSubjects.forClass(reg, { class: 'JSS 1' }, []),
     arm: SCSubjects.forClass(reg, { class: 'SSS 2A (Blue)' }, []),
     unmapped: SCSubjects.forClass(reg, { class: 'SSS 9Z' }, [])
@@ -170,8 +175,10 @@ ok(subs.noDept.length === 4, 'a class with four mapped subjects offers four — 
 ok(subs.noDept.includes('Physics') && subs.noDept.includes('Chemistry'), 'including the departmental ones that used to vanish', subs.noDept);
 ok(!subs.noDept.includes('Further Mathematics'), 'and NOT a subject mapped to another class (item 6)', subs.noDept);
 ok(!subs.noDept.includes('Business Studies'), 'nor a subject from another level', subs.noDept);
-ok(subs.science.includes('Physics') && subs.science.includes('English Language'), 'a known Science department keeps Science + general subjects', subs.science);
-ok(!subs.arts.includes('Physics'), 'an Arts learner is not offered Physics', subs.arts);
+ok(subs.science.includes('Physics') && subs.science.includes('English Language') && subs.science.includes('Coding & Robotics'), 'a known Science department keeps Science + general subjects', subs.science);
+ok(!subs.arts.includes('Physics'), 'an Arts LEARNER is not offered Physics', subs.arts);
+ok(subs.artsClass.includes('Physics') && subs.artsClass.includes('Chemistry'), 'but the CLASS list still offers every mapped subject (item 8)', subs.artsClass);
+ok(subs.scienceLearner.includes('Physics') && !subs.scienceLearner.includes('Further Mathematics'), 'a Science learner keeps his own subjects and never another class\'s', subs.scienceLearner);
 ok(subs.arts.includes('Coding & Robotics'), 'but is offered the general subjects', subs.arts);
 ok(subs.jss.length === 1 && subs.jss[0] === 'Business Studies', 'a junior class gets its own mapped subjects, departmental or not', subs.jss);
 ok(subs.arm.includes('Physics'), 'an arm name ("SSS 2A (Blue)") still finds the class base mapping', subs.arm);

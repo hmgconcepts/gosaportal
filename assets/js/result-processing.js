@@ -553,11 +553,68 @@
         + '<p style="font-size:.84rem;color:#475569">' + sheet.stats.learners + ' row(s) · ' + sheet.stats.subjects + ' subject column(s) · ' + sheet.stats.blanks + ' blank cell(s) · class average ' + (sheet.stats.classAverage == null ? '—' : sheet.stats.classAverage + '%') + ' · ' + sum.blockers.length + ' blocker(s), ' + sum.warnings.length + ' warning(s)</p>'
         + (all.length ? '<div class="table-wrap"><table><thead><tr><th>Document</th><th>Severity</th><th>Finding</th><th>Learner</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
           : '<div class="notice notice-success">Nothing found. The documents match the data.</div>')
-        + '<div style="margin-top:8px"><button class="btn btn-outline" onclick="RC.sweepInventedColumns&&RC.sweepInventedColumns()">🧹 Remove columns the system created</button> '
-        + '<button class="btn btn-outline" onclick="RC.fixEverythingSafe&&RC.fixEverythingSafe()">🛠 Fix all safe issues</button> '
+        + '<div style="margin-top:8px"><button class="btn btn-outline" id="rp-sweep-btn">🧹 Remove columns the system created</button> '
+        + '<button class="btn btn-outline" id="rp-fixall-btn">🛠 Fix all safe issues</button> '
         + '<button class="btn btn-outline" onclick="ResultProcessing.pushSheetsCsv()">⬇ Export findings (CSV)</button></div>'
         + '<p style="font-size:.78rem;color:#64748b;margin-top:8px">Read-only. The audit renders the sheet the school would print and checks it; no mark was changed.</p>');
       global._lastSheetAudit = all;
+      /* ==================================================================
+         ROUND 77 (item 2) — THE BUTTON THAT DID NOTHING.
+         ------------------------------------------------------------------
+         These two buttons were written as
+             onclick="RC.sweepInventedColumns&&RC.sweepInventedColumns()"
+         and `RC.sweepInventedColumns` did not exist on RC. The `&&` guard meant the
+         click produced NO error, NO toast and NO change — the panel looked alive and
+         the sheets kept their faults, so the school pressed it again and again.
+
+         They are now bound here, in one place, with a fallback chain and a visible
+         result every time: whatever runs, the panel is re-audited afterwards and the
+         before → after counts are printed. If nothing can run, the panel says exactly
+         which script is missing instead of being silent.
+         ================================================================== */
+      const bind = (id, text, fn) => {
+        const b = document.getElementById(id);
+        if (!b) return;
+        b.onclick = async () => {
+          const was = b.textContent;
+          b.disabled = true; b.textContent = '⏳ ' + text + '…';
+          const slot = document.createElement('div');
+          slot.id = 'rp-repair-out';
+          if (body) { body.insertBefore(slot, body.firstChild); }
+          let summary = null, err = '';
+          try { summary = await fn(slot); } catch (e) { err = String((e && e.message) || e); }
+          b.disabled = false; b.textContent = was;
+          if (err) {
+            if (slot) slot.innerHTML = '<div class="notice notice-error" style="margin:10px 0"><b>' + esc(text) + ' could not run:</b> ' + esc(err) + '<br><span style="font-size:.84rem">Nothing was changed. If this says a script is missing, reload with Ctrl+Shift+R.</span></div>';
+            return;
+          }
+          /* the panel must show the repaired state, not the audit that provoked the repair */
+          try { await this.auditSheets(); } catch (_) { }
+          if (summary && !summary.__painted && slot) {
+            slot.innerHTML = '<div class="notice" style="margin:10px 0;background:#f0fdf4;border-color:#86efac;color:#166534"><b>' + esc(text) + ' — done.</b> '
+              + 'Headings the software created: ' + Number(summary.headingsBefore || 0) + ' → <b>' + Number(summary.headingsAfter || 0) + '</b> · '
+              + 'junk subjects: ' + Number(summary.junkBefore || 0) + ' → <b>' + Number(summary.junkAfter || 0) + '</b>. '
+              + 'The audit above is the re-read.</div>';
+          }
+        };
+      };
+      bind('rp-sweep-btn', 'Sweep', async (slot) => {
+        const say = (h) => { if (slot) slot.innerHTML = h; };
+        if (global.RC && typeof RC.sweepInventedColumns === 'function') {
+          const out = await RC.sweepInventedColumns({ term, session, quiet: true, say, noReload: true });
+          if (out) out.__painted = (slot && slot.innerHTML) ? true : false;
+          return out || {};
+        }
+        if (global.ReportEngine && typeof ReportEngine.sweepInventedColumns === 'function') {
+          const out = await ReportEngine.sweepInventedColumns({ term, session });
+          return { headingsBefore: out.before, headingsAfter: out.remaining, junkBefore: 0, junkAfter: 0, __painted: false };
+        }
+        throw new Error('the repair is not loaded on this page (RC / ReportEngine)');
+      });
+      bind('rp-fixall-btn', 'Repair', async (slot) => {
+        if (global.RC && typeof RC.fixEverythingSafe === 'function') { await RC.fixEverythingSafe(); return { __painted: true, headingsBefore: 0, headingsAfter: 0, junkBefore: 0, junkAfter: 0 }; }
+        throw new Error('the safe repair is not loaded on this page (RC)');
+      });
     },
 
     pushSheetsCsv() {

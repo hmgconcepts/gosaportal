@@ -54,6 +54,89 @@
   var GENERAL = ['', 'general', 'all', 'common', 'core', 'none'];
 
   /* ==================================================================
+     ROUND 77 (items 1 / 4 / 5 / 10) — WORDS THAT ARE NOT A SUBJECT.
+     ------------------------------------------------------------------
+     "The report card shows an extraneous subject literally named 'subject' —
+      sometimes more than once, in a row."
+
+     That row is real: something wrote a `subjects` row (or a mark) whose NAME is
+     the column header, not a subject. The importer that reads a spreadsheet takes
+     row 1 as data when the sheet has no header flag, and a push that split a
+     multi-subject column wrote the word back. Once such a row exists, every part of
+     the software treats it as a legitimate subject: the dropdown offers it, the
+     broadsheet prints it as a column, the card prints it as a line, and it counts
+     towards the learner's total — 200 obtainable instead of 150.
+
+     The list below is the vocabulary a *field* has and a subject never has. A name
+     on it is never printed, never offered, never counted, and it is named in the
+     audit so the school can delete the row itself. Nothing else is guessed at: a
+     real subject called "Data Processing" or "Computer Science" is untouched.
+     ================================================================== */
+  var JUNK_NAMES = ['subject', 'subjects', 'subject name', 'subjectname', 'subject title',
+    'score', 'scores', 'mark', 'marks', 'result', 'results', 'total', 'totals', 'total score',
+    'ca', 'c a', 'exam', 'test', 'assignment', 'class score', 'grade', 'grades', 'position',
+    'student', 'students', 'name', 'names', 'class', 'classes', 'department', 'level',
+    'term', 'session', 'column', 'columns', 'row', 'rows', 'value', 'values', 'data',
+    'record', 'records', 'table', 'header', 'heading', 'max', 'max mark', 'remark', 'remarks',
+    'undefined', 'null', 'nan', 'n a', 'na', 'none', 'nil', 'no subject', 'unnamed',
+    'untitled', 'demo', 'sample', 'dummy', 'test subject', 'sample subject'];
+  function isJunkName(name) {
+    var n = norm(name);
+    if (!n) return true;                                   /* blank is never a subject */
+    if (JUNK_NAMES.indexOf(n) !== -1) return true;
+    if (/^[^a-z0-9]+$/.test(n)) return true;               /* punctuation only: "-", "—", "." */
+    if (/^(test|demo|sample|dummy)\b/.test(n)) return true;  /* "test 1", "demo subject" */
+    if (/^subject\s*\d+$/.test(n)) return true;            /* "subject 1" — a machine heading */
+    return false;
+  }
+
+  /* ==================================================================
+     ROUND 77 (item 8) — A DEPARTMENT MAY NARROW. IT MAY NOT ERASE. (again)
+     ------------------------------------------------------------------
+     "JSS 1-3 load the correct subjects, but SSS 1-3 load only 'Coding and
+      Robotics' instead of all mapped subjects."
+
+     Round 74 removed two lines above and left one:
+
+        if (!general && lvl === 'SSS' && dept && sd && sd !== dept) return;
+
+     It compares two pieces of free text with ===. A school types "Science" on the
+     roster and "Sciences" (or "Physical Science", or "science ") on the Subjects
+     page and every departmental subject disappears; the only survivor is the one
+     subject with a blank department — Coding & Robotics. That is the symptom,
+     word for word.
+
+     Two rules replace it:
+       · synonyms are the same department (Science/Sciences/Physical Science …);
+       · a department NARROWS only when the school's own subject list can answer
+         for that department. If not one mapped subject carries a department this
+         learner's department recognises, the vocabulary does not match and the
+         department cannot be trusted to delete anything — so it deletes nothing.
+     ================================================================== */
+  var DEPT_GROUPS = [
+    ['science', 'sciences', 'physical science', 'physical sciences', 'pure science', 'pure sciences', 'sci'],
+    ['art', 'arts', 'humanities', 'humanity', 'liberal arts'],
+    ['commercial', 'commercials', 'business', 'business studies', 'commerce'],
+    ['social science', 'social sciences', 'socialscience', 'social studies']
+  ];
+  function deptGroup(v) {
+    var k = key(v);
+    if (!k) return -1;
+    for (var i = 0; i < DEPT_GROUPS.length; i++) {
+      var g = DEPT_GROUPS[i].map(key);
+      if (g.indexOf(k) !== -1) return i;
+    }
+    return -1;
+  }
+  function sameDept(a, b) {
+    var x = key(a), y = key(b);
+    if (!x || !y) return true;                             /* unknown side narrows nothing */
+    if (x === y) return true;
+    var gx = deptGroup(x), gy = deptGroup(y);
+    return gx !== -1 && gx === gy;
+  }
+
+  /* ==================================================================
      V13.0 (items 1 / 25) — THE SUBJECTS PAGE IS THE SOURCE OF TRUTH.
      ------------------------------------------------------------------
      The school maps subjects to classes on `subjects.html` ("Classes taking it"),
@@ -120,10 +203,12 @@
     ctx = ctx || {};
     var lvl = levelOf(ctx.className || ctx.class);
     var dept = norm(ctx.department);
+    var clsName = ctx.className || ctx.class;
     var out = [];
     (subjects || []).forEach(function (s) {
       var name = String((s && s.name) || '').trim();
       if (!name) return;
+      if (isJunkName(name)) return;                            /* round 77 — "subject" is never a subject */
       var sl = levelOfSubject(s && s.level, name);
       if (lvl && sl && sl !== lvl) return;                       /* wrong level */
       /* ==================================================================
@@ -149,7 +234,21 @@
          ================================================================== */
       var sd = norm(s && s.department);
       var general = GENERAL.indexOf(sd) !== -1;
-      if (!general && lvl === 'SSS' && dept && sd && sd !== dept) return;   /* we know ours, and it is another */
+      /* round 77 (item 8) — A DEPARTMENT NARROWS ONLY WHEN BOTH WORDS ARE ONES WE
+         UNDERSTAND. "Science" vs "Arts" is a real difference and the subject is
+         excluded. "Science" vs "JSS Department" — or any word the school invented —
+         is not a difference we can read, so nothing is deleted on the strength of it.
+         That is the rule that stops one unreadable word emptying a whole class's
+         subject list down to the single subject with no department. */
+      /* round 77 (item 8) — A DEPARTMENT NARROWS ONLY WHEN BOTH WORDS ARE ONES WE
+         UNDERSTAND. "Science" vs "Arts" is a real difference, so the subject is
+         excluded; "Science" vs "Sciences" is the same department (synonyms);
+         "Science" vs any word the school invented for itself is not a difference we
+         can read, so nothing is deleted on the strength of it. That is the rule that
+         stops one unreadable word emptying a class's subject list down to the single
+         subject with no department — which is exactly the symptom reported. */
+      if (!general && sd && lvl === 'SSS' && dept && !sameDept(sd, dept)
+          && deptGroup(sd) !== -1 && deptGroup(dept) !== -1) return;
       /* V13.0 — the Subjects page decides. A mapped subject that does not list this
          class is not offered here, whatever its level or department says. */
       if (mappingSays(s, ctx.className || ctx.class) === false) return;
@@ -159,19 +258,41 @@
   }
 
   /* What the CLASS as a whole can be shown: general + every department present. */
+  /* ==================================================================
+     ROUND 77 (item 8) — THE CLASS LIST IS THE SCHOOL'S MAPPING, NOT ONE LEARNER'S.
+     ------------------------------------------------------------------
+     "JSS 1-3 load the correct subjects, but SSS 1-3 load only 'Coding and Robotics'
+      instead of all mapped subjects."
+
+     `forClass` used to build the list out of the departments of the learners who
+     happen to be on the roster, so the class list narrowed with them: a class whose
+     learners carry one department showed only that department's subjects, and a class
+     whose department words matched nothing showed only the subjects with no department
+     at all. That is what a *build* dropdown did, and it is wrong — a subject mapped to
+     SSS 1 is a subject the class takes, whether or not this term's roster happens to
+     contain a learner of that department yet.
+
+     A department is a property of a LEARNER, and it narrows HIS card (offerings) —
+     never the class's list. `departments` is still accepted, so no caller changes;
+     it is used only when the school has mapped nothing at all.
+     ================================================================== */
   function forClass(subjects, ctx, departments) {
     ctx = ctx || {};
-    var lvl = levelOf(ctx.className || ctx.class);
+    var cls = ctx.className || ctx.class;
+    var mapped = (subjects || []).some(function (s) { return mappingSays(s, cls) !== null; });
+    var seen = {}, out = [];
+    var push = function (n) { var k = key(n); if (!seen[k]) { seen[k] = 1; out.push(n); } };
+    if (mapped) {
+      /* the school has said which subjects this class takes: take it at its word */
+      offerings(subjects, { className: cls, department: '' }).forEach(push);
+      return out.sort();
+    }
+    /* nothing mapped anywhere: fall back to examining the departments actually present */
     var depts = (departments || []).filter(Boolean);
     if (!depts.length) depts = [''];
-    var seen = {}, out = [];
     depts.forEach(function (d) {
-      offerings(subjects, { className: cx(), department: d }).forEach(function (n) {
-        var k = key(n);
-        if (!seen[k]) { seen[k] = 1; out.push(n); }
-      });
+      offerings(subjects, { className: cls, department: d }).forEach(push);
     });
-    function cx() { return ctx.className || ctx.class; }
     return out.sort();
   }
 
@@ -417,12 +538,30 @@
            want.some(function (w) { return has.some(function (d) { return d === w || d.indexOf(w) === 0 || w.indexOf(d) === 0; }); });
   }
 
+  /* round 77 — the register rows that are not subjects, and the mark rows that sit
+     under one. Both are named so the repair can delete them (never the marks of a real
+     subject) and so the audit can show the school exactly what it will remove. */
+  function junkSubjects(register) {
+    return (register || []).filter(function (s) {
+      var n = String((s && (s.name || s)) || '').trim();
+      return isJunkName(n);
+    });
+  }
+  function junkRows(rows) {
+    return (rows || []).filter(function (r) {
+      return isJunkName(String((r && r.subject) || '').trim());
+    });
+  }
+
   var api = { levelOf: levelOf, levelOfSubject: levelOfSubject, offerings: offerings, forClass: forClass,
               classBase: classBase, mappedClasses: mappedClasses, mappingSays: mappingSays,
               offered: offered, gateToRoster: gateToRoster, machineMade: machineMade, purgePlan: purgePlan, norm: norm, key: key,
               canonical: canonical, mergeSubjects: mergeSubjects, resolveSubject: resolveSubject,
               deptTokens: deptTokens, isGeneralDept: isGeneralDept, inferDepartment: inferDepartment, deptOffers: deptOffers,
-              registered: registered, filterRegistered: filterRegistered, dropEmptyColumns: dropEmptyColumns, dropEmptySubjects: dropEmptySubjects };
+              registered: registered, filterRegistered: filterRegistered, dropEmptyColumns: dropEmptyColumns, dropEmptySubjects: dropEmptySubjects,
+              /* round 77 */
+              junk: isJunkName, sameDept: sameDept, deptGroup: deptGroup,
+              junkSubjects: junkSubjects, junkRows: junkRows };
   root.SCSubjects = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
