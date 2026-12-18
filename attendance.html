@@ -4,9 +4,9 @@
 <script>/* School Connect V12.23 pre-paint theme — robust like Fleet Console + Adewale — runs synchronously before CSS to avoid FOUC */(function(){try{var m=null;try{m=localStorage.getItem('sc-theme');}catch(e){}if(!m){try{m=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}catch(e){m='light';}}m=(m==='dark'?'dark':'light');document.documentElement.setAttribute('data-theme',m);document.documentElement.dataset.theme=m;try{var c=JSON.parse(localStorage.getItem('sc-theme-colors')||'null');if(c&&c.primary){var r=document.documentElement.style;r.setProperty('--primary',c.primary);r.setProperty('--sc-primary',c.primary);if(c.accent){r.setProperty('--accent',c.accent);r.setProperty('--sc-accent',c.accent);r.setProperty('--gradient','linear-gradient(135deg,'+c.primary+' 0%,'+c.accent+' 100%)');}}}catch(e){}}catch(e){}})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Attendance • God of Seed Academy</title>
-<meta name="description" content="God of Seed Academy — Attendance. Comprehensive school management platform.">
-<meta name="keywords" content="God of Seed Academy, school management, GoSA, HMG Concepts">
+<title>Attendance • School Connect Demo School</title>
+<meta name="description" content="School Connect Demo School — Attendance. Comprehensive school management platform.">
+<meta name="keywords" content="School Connect Demo School, school management, SCD, HMG Concepts">
 <meta name="theme-color" content="#0506ae">
 <link rel="icon" type="image/png" href="assets/img/logo-512.png">
 <link rel="manifest" href="manifest.json">
@@ -15,8 +15,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 
-<meta property="og:title" content="Attendance • God of Seed Academy">
-<meta property="og:description" content="God of Seed Academy — Free school management by HMG Concepts">
+<meta property="og:title" content="Attendance • School Connect Demo School">
+<meta property="og:description" content="School Connect Demo School — Free school management by HMG Concepts">
 <meta property="og:image" content="assets/img/logo-512.png">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
@@ -62,22 +62,22 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 @media(min-width:901px){.app-topbar .mobile-toggle{display:none}}
 </style>
 
-    <meta name="description" content="God of Seed Academy — Attendance. Comprehensive school management platform.">
-    <meta name="keywords" content="God of Seed Academy, school management, GoSA, HMG Concepts">
+    <meta name="description" content="School Connect Demo School — Attendance. Comprehensive school management platform.">
+    <meta name="keywords" content="School Connect Demo School, school management, SCD, HMG Concepts">
     <meta name="author" content="HMG Concepts">
     <meta name="robots" content="index, follow">
     <link rel="canonical" href="./attendance.html">
-    <meta property="og:title" content="Attendance • God of Seed Academy">
-    <meta property="og:description" content="God of Seed Academy — Attendance. Comprehensive school management platform.">
+    <meta property="og:title" content="Attendance • School Connect Demo School">
+    <meta property="og:description" content="School Connect Demo School — Attendance. Comprehensive school management platform.">
     <meta property="og:url" content="./attendance.html">
     <meta property="og:type" content="website">
-    <meta property="og:site_name" content="School Connect v5 — God of Seed Academy">
+    <meta property="og:site_name" content="School Connect v5 — School Connect Demo School">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Attendance • God of Seed Academy">
-    <meta name="twitter:description" content="God of Seed Academy — Attendance. Comprehensive school management platform.">
+    <meta name="twitter:title" content="Attendance • School Connect Demo School">
+    <meta name="twitter:description" content="School Connect Demo School — Attendance. Comprehensive school management platform.">
     <link rel="alternate" href="https://hmgconcepts.pages.dev/" title="HMG Concepts Ecosystem">
   </head>
-<body data-theme="theme15" data-school="God of Seed Academy" data-font="plusjakarta">
+<body data-theme="theme15" data-school="School Connect Demo School" data-font="plusjakarta">
 
 <div id="notif-bell" class="notif-bell" title="Notifications" data-chatbot>
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
@@ -95,7 +95,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
   <div class="pwa-install-header">
     <img src="assets/img/logo-512.png" alt="" class="pwa-install-icon">
     <div style="flex:1">
-      <div class="pwa-install-title">📲 Install GoSA</div>
+      <div class="pwa-install-title">📲 Install School Connect</div>
       <div class="pwa-install-msg">Get push notifications for messages, broadcasts, polls and result slips — even when the app is closed.</div>
     </div>
     <button class="modal-close" data-pwa-action="dismiss" title="Dismiss">×</button>
@@ -120,10 +120,10 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <div class="app-layout sidebar" data-require-role="super_admin admin principal proprietor head_teacher bursar staff teacher parent student">
   <aside class="app-sidebar" id="app-sidebar">
       <div class="app-brand">
-        <img src="assets/img/logo-512.png" alt="God of Seed Academy" style="object-fit:contain" onerror="this.onerror=null;this.src='assets/img/logo.png'">
+        <img src="assets/img/logo-512.png" alt="School Connect Demo School" style="object-fit:contain" onerror="this.onerror=null;this.src='assets/img/logo.png'">
         <div>
-          <strong>God of Seed Academy</strong>
-          <div style="font-size:0.7rem;color:var(--gray-500)">GoSA</div>
+          <strong>School Connect Demo School</strong>
+          <div style="font-size:0.7rem;color:var(--gray-500)">SCD</div>
         </div>
       </div>
       <nav class="app-nav">
@@ -496,7 +496,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 </div>
     </div>
     <footer style="padding:20px 28px;border-top:1px solid var(--gray-200);font-size:0.82rem;color:var(--gray-500);text-align:center">
-      © 2026 God of Seed Academy · Licensed by <a href="https://hmgtechnologies.pages.dev" target="_blank" rel="noopener">HMG Technologies</a> · <a href="https://whatsapp.com/channel/0029Vb7kGoN2ER6feTzs8q2f" target="_blank" rel="noopener" title="Product news, tips and updates">📢 HMG Channel</a>
+      © 2026 School Connect Demo School · Licensed by <a href="https://hmgtechnologies.pages.dev" target="_blank" rel="noopener">HMG Technologies</a> · <a href="https://whatsapp.com/channel/0029Vb7kGoN2ER6feTzs8q2f" target="_blank" rel="noopener" title="Product news, tips and updates">📢 HMG Channel</a>
     </footer>
   </main>
 </div>
@@ -1119,20 +1119,55 @@ const AT={
     try{
       const CC=window.SCCanon;
       const cols=(this._cols||[]).filter(c=>!CC||!CC.machineMade(c));
-      const rank=c=>{const r=CC?CC.roleOf(c.name):''; return r==='attendance'?0:(r?2:1);};
-      return cols.slice().sort((a,b)=>rank(a)-rank(b)||Number(a.position||0)-Number(b.position||0))
-        .map(c=>{const r=CC?CC.roleOf(c.name):'';
-          return '<option value="'+esc(c.name)+'">'+esc(c.name)+' · max '+esc(String(c.max_mark))
-            +(r?' — '+esc(CC.roleLabel(r)):'')+'</option>';}).join('');
+      if(!cols.length) return '<option value="" disabled>— no admin heading is designed for this term yet —</option>';
+      /* ==================================================================
+         ROUND 79 (item 6) — THE ADMIN'S HEADINGS WERE MISSING FROM THIS LIST.
+         ------------------------------------------------------------------
+         `loadColumnsFor('*')` kept only headings whose class is school-wide, so every
+         heading the school designed while one class was selected — Assignment, C/A 1,
+         C/A 2, CBT Exam, Attendance, Paper Exam — was filtered out here and the drop-down
+         offered a single line: "Each class's own Attendance column". The admin's own
+         design was invisible on the one screen that needs to aim a score at it.
+
+         Every heading of the period is now offered, once per NAME (that is what the push
+         takes), labelled with the classes it covers. A heading used by every class says
+         so; one used by a single class says which, so nobody aims a whole-school push at
+         a heading that only exists for JSS 3.
+         ================================================================== */
+      const byName = new Map();
+      cols.forEach(c => {
+        const name = String(c.name || '').trim();
+        if (!name) return;
+        const key = name.toLowerCase();
+        const cur = byName.get(key) || { name: name, max: 0, role: CC ? CC.roleOf(name) : '', classes: new Set(), schoolWide: false, position: 1e9 };
+        cur.max = Math.max(Number(cur.max || 0), Number(c.max_mark || 0));
+        cur.position = Math.min(Number(cur.position), Number(c.position || 0));
+        const cl = String(c.class == null ? '' : c.class).trim();
+        if (!cl || cl === '*' || /^all( classes)?$/i.test(cl)) cur.schoolWide = true;
+        else cur.classes.add(cl);
+        byName.set(key, cur);
+      });
+      const rank = c => (c.role === 'attendance' ? 0 : (c.role ? 2 : 1));
+      return [...byName.values()]
+        .sort((a, b) => rank(a) - rank(b) || Number(a.position) - Number(b.position) || a.name.localeCompare(b.name))
+        .map(c => {
+          const scope = c.schoolWide ? ' — every class' : (c.classes.size ? ' — ' + [...c.classes].sort().slice(0, 4).join(', ') + (c.classes.size > 4 ? ' …' : '') : '');
+          return '<option value="' + esc(c.name) + '">' + esc(c.name) + ' · max ' + esc(String(c.max))
+            + (c.role ? ' — ' + esc(CC.roleLabel(c.role)) : '') + esc(scope) + '</option>';
+        }).join('');
     }catch(_){ return ''; }
   },
   async loadColumnsFor(cls,term,session){
     try{
       const r=await sb.from('assessment_columns').select('name,max_mark,subject,position,class,term,session,source').limit(4000);
       const t=window.SCCols;
+      /* ROUND 79 (item 6) — `cls === '*'` means "EVERY CLASS" (the whole-school push):
+         every heading of the period is kept, whatever class designed it. */
+      const all = String(cls == null ? '' : cls).trim() === '*';
       this._cols=((r&&r.data)||[]).filter(c=>{
         if(!t) return true;
         if(!t.periodOk(c,{term:term||'',session:session||''})) return false;
+        if(all) return true;
         const rank=t.classRank(c,{class:cls});
         return rank!==2;                     /* this class, or school-wide */
       });

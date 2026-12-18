@@ -504,7 +504,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><span id="score-grid"></span><button class="btn btn-primary" onclick="RC.load()">Load / Build</button><button class="btn btn-outline" onclick="ReportEngine.openBulkCBTExportModal()">🚀 Bulk Push CBT Scores</button><button class="btn btn-outline" onclick="RC.openScoreAudit()">🔎 Audit / Clear Unwanted Scores</button><button class="btn btn-outline" style="color:#b91c1c;border-color:#fca5a5" onclick="RC.clearUnwantedClass()" data-admin-only title="Every mark in this class that sits under a heading the software made, or under a subject this class does not take — listed, then deleted in one click, and read back afterwards">🗑 Clear unwanted scores (whole class)</button>
           <button class="btn btn-outline" style="color:#7c2d12;border-color:#fdba74" onclick="RC.pushAttendance()" data-admin-only title="Turn the register into a score and write it into an Attendance column you already created — the same figure in every subject, for every learner in the class. You choose the column first.">🗓 Push attendance scores</button>
-          <button class="btn btn-outline" style="color:#1d4ed8;border-color:#93c5fd" onclick="RC.everythingAudit()" data-admin-only title="One report over every surface at once — subjects per class, headings, marks, blanks, readiness — with the numbers counted before and after the repair, so nothing has to be checked screen by screen.">🧾 Audit everything (and fix it)</button>
+          <button class="btn btn-outline" style="color:#7c3aed;border-color:#c4b5fd" onclick="RC.contentAudit()" data-staff-only title="Count every content role for the chosen class and period — assignment, C/A, CBT, attendance, exam, teacher comment, head comment, class comment, cognitive and psychomotor ratings — and name each gap with where it is entered.">🧩 Content audit (what is written)</button><button class="btn btn-primary" style="background:var(--gradient);border:none;color:#fff;font-weight:800" onclick="RC.printReadiness()" data-admin-only title="For EVERY class: learners, subjects mapped, subjects with marks, columns with marks, and whether the class broadsheet, a learner card and the teacher sheet were actually RENDERED with the marks — plus the fields each sheet is missing. One line per class, READY or the exact blocker.">🏁 Print readiness — every class</button><button class="btn btn-outline" style="color:#1d4ed8;border-color:#93c5fd" onclick="RC.everythingAudit()" data-admin-only title="One report over every surface at once — subjects per class, headings, marks, blanks, readiness — with the numbers counted before and after the repair, so nothing has to be checked screen by screen.">🧾 Audit everything (and fix it)</button>
           <button class="btn btn-outline" style="color:#0f766e;border-color:#5eead4" onclick="RC.conformanceAudit()" data-admin-only title="Compare every class's cards and sheets with the subjects that class takes on the Subjects page, and with the headings you designed. Nothing here invents or hides anything.">🧪 Subject &amp; heading conformance</button><button class="btn btn-outline" style="color:#b45309;border-color:#f59e0b" onclick="RC.sweepGhosts()" data-admin-only title="Remove leftover report sheets from deleted columns/students">🧹 Sweep Ghost Report Sheets</button><button class="btn btn-outline" style="color:#7c3aed;border-color:#c4b5fd" onclick="RC.repairRanking()" data-admin-only title="Re-measure every terminal report against the class's full expected subject load and re-rank fairly. Use this on any class generated before V12.64, where a student who sat fewer subjects could be placed above one who sat them all.">🏅 Repair percentages &amp; positions</button><button class="btn btn-outline" style="color:#0f766e;border-color:#5eead4" onclick="RC.pushStatus()" data-staff-only title="Which column every subject actually uses, how many marks are in it, and whether the published sheet is behind them">🧭 Where the marks are</button><button class="btn btn-outline" onclick="RC.openMetrics()">📏 Height / Weight / Health Metrics</button><button class="btn btn-outline" style="color:#0f766e;border-color:#5eead4" onclick="RC.sheetAudit()" data-staff-only title="Render the class broadsheet, the subject broadsheet and a student card, measure what actually came out, and put a fix beside every finding">🩺 Audit &amp; preview these sheets</button><button class="btn btn-outline" style="color:#0369a1;border-color:#7dd3fc" onclick="RC.fieldAudit()" data-staff-only title="List, per learner, every field the report card will print — and which ones are still empty">🔎 Report card field audit</button><button class="btn btn-outline" onclick="RC.openComments()">💬 Class comments (whole class)</button></div>
       </div>
 
@@ -1268,6 +1268,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         const { data: _allColsRaw } = await window.sb.from('assessment_columns').select('*').order('position').limit(4000);
         const _allForPeriod = (_allColsRaw || []).filter(c => (window.SCCols ? SCCols.periodOk(c, this.ctx) : true));
         const { data: allCols } = { data: _allForPeriod };
+        this._allColsCache = (_allForPeriod || []).slice();   /* ROUND 79 — every column of this period, by id */
         /* V12.93 (items 4/7/9) — THE GRID HID EVERY SUBJECT COLUMN.
            `this.cols = global.length ? global : specific` meant that as soon as a
            school-wide ('*') template existed — which is the normal install — the
@@ -2736,6 +2737,41 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         let q = window.sb.from('report_scores').select('*').in('column_id', ids).limit(20000);
         const r = await q;
         if (r && r.error) { console.warn('RC scores load failed', r.error); }
+        /* ==================================================================
+           ROUND 79 (item 7) — THE MARK WAS SAVED IN A COLUMN THIS SCREEN DOES NOT LIST.
+           ------------------------------------------------------------------
+           The grid asked the database only for rows whose column_id belongs to the
+           columns this class has on screen. Every other saved mark — a heading the admin
+           designed while another class was selected, a heading whose class is spelled
+           differently, a heading that exists for the subject but not for this class — was
+           never even fetched, so it could not be counted, listed or explained: the cell
+           above it stayed blank and "my records are missing" was the only thing the
+           school could see.
+
+           A second read now fetches every saved mark for this class, whatever column it
+           sits in. The ones that land in a column on this screen are drawn as always; the
+           rest are counted and listed under the grid with their figures, and one button
+           brings their columns onto the screen. Nothing is written, nothing is guessed.
+           ================================================================== */
+        try {
+          const r2 = await window.sb.from('report_scores').select('*').limit(20000);
+          const _T2 = window.SCTerm || null;
+          const _blank2 = v => !String(v == null ? '' : v).trim();
+          const sameCls = x => {
+            const xc = String(x.class == null ? '' : x.class).trim();
+            if (!xc || xc === '*') return true;
+            return _T2 && _T2.classEq ? _T2.classEq(xc, this.ctx.class) : xc.toLowerCase() === String(this.ctx.class || '').toLowerCase();
+          };
+          const perOk2 = x => (_blank2(x.term) && _blank2(x.session)) ? true
+            : _T2 ? _T2.periodEq(x, { term: this.ctx.term, session: this.ctx.session })
+                : String(x.term || '').toLowerCase() === String(this.ctx.term || '').toLowerCase();
+          const seen = new Set((r && r.data || []).map(x => String(x.id || (x.student_id_ref + '|' + x.column_id))));
+          this._outside = ((r2 && r2.data) || []).filter(x => {
+            const k = String(x.id || (x.student_id_ref + '|' + x.column_id));
+            if (seen.has(k)) return false;
+            return sameCls(x) && perOk2(x);
+          });
+        } catch (_) { this._outside = []; }
         const T = window.SCTerm || null;
         const sameSub = (a, b) => a == null ? true : (T ? T.classEq(a, b) : String(a).trim().toLowerCase() === String(b || '').trim().toLowerCase());
         /* ==============================================================
@@ -2853,6 +2889,31 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         html += '<tr><td>' + esc(st.full_name) + (st._history ? ' <span class="badge" style="background:#e0e7ff;color:#3730a3" title="This learner is not on the current roster of this class, but saved scores exist for this term (promoted, transferred or graduated)">🎓 not on this class roster</span>' : '') + '</td>' + cells + '<td><strong>' + tot.toFixed(1) + '</strong></td><td>' + pct + '%</td><td>' + g + '</td></tr>';
       });
       html += '</tbody></table></div>';
+      /* ---------------- ROUND 79 (item 7): the marks that are not in a cell here ------------- */
+      try {
+        const outside = (this._outside || []);
+        if (outside.length) {
+          const cache = this._allColsCache || [];
+          const colOf = {}; cache.forEach(c => { colOf[String(c.id)] = c; });
+          const rowsHtml = outside.slice(0, 40).map(x => {
+            const c = colOf[String(x.column_id)] || {};
+            return '<tr><td class="left">' + esc(String(x.student_name || x.student_id_ref || '\u2014')) + '</td>'
+              + '<td class="left">' + esc(String(x.subject || '(no subject)')) + '</td>'
+              + '<td class="left">' + esc(String(c.name || ('column ' + String(x.column_id).slice(0, 8)))) + '</td>'
+              + '<td><b>' + esc(String(x.score)) + '</b></td></tr>';
+          }).join('');
+          const canAdd = outside.some(x => colOf[String(x.column_id)]);
+          html += '<div class="card" style="margin-top:12px;border:2px solid #f59e0b;background:#fffbeb">'
+            + '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">'
+            + '<h4 style="margin:0;color:#78350f">' + outside.length + ' saved mark(s) are in a column this screen does not list</h4>'
+            + (canAdd ? '<button type="button" class="btn btn-sm" id="rc-show-outside" style="background:#b45309;color:#fff;border:0;font-weight:800">\u2795 Show their columns here</button>' : '')
+            + '</div>'
+            + '<p style="margin:6px 0;font-size:.86rem;color:#92400e">They are <b>saved and safe</b> \u2014 they belong to a heading designed for another class, or whose class is spelled differently. They are listed here so nothing is invisible; one click brings their columns onto this screen.</p>'
+            + '<div class="table-wrap" style="max-height:200px;overflow:auto"><table><thead><tr><th>Learner</th><th>Subject</th><th>Column</th><th>Mark</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>'
+            + (outside.length > 40 ? '<p style="font-size:.8rem;color:#92400e">\u2026 and ' + (outside.length - 40) + ' more.</p>' : '')
+            + '</div>';
+        }
+      } catch (e) { console.warn('outside band failed', e); }
       if (canWrite) {
         html += '<div style="margin-top:12px;text-align:right"><button type="button" class="btn btn-primary" id="rc-save-all-scores-bot" style="background:var(--gradient);border:none;color:white;font-weight:700;padding:10px 24px">💾 Save All Scores</button></div>';
       }
@@ -2860,6 +2921,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       $('rc-grid').innerHTML = html;
       try{ const wb=document.getElementById('rc-why-blank'); if(wb&&!wb._wired){ wb._wired=1; wb.onclick=()=>RC.explainBlank(); } }catch(_){ }
       try{ const pb=document.getElementById('rc-prove-nothing-missing'); if(pb&&!pb._wired){ pb._wired=1; pb.onclick=()=>RC.recordSafety(); } }catch(_){ }
+      try{ const so=document.getElementById('rc-show-outside'); if(so&&!so._wired){ so._wired=1; so.onclick=()=>RC.showOutsideColumns(); } }catch(_){ }
       if (canWrite) {
         $('rc-grid').querySelectorAll('input[data-col]').forEach(inp => {
           /* remember the keystroke (so a re-render, a tab switch or a slow network
@@ -2894,6 +2956,21 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
        Nothing is changed by this button. It is a receipt, not a repair.
        ================================================================== */
     async recountSafety(){ try{ await this.load(); }catch(_){ } return this.recordSafety(); },
+    /* ROUND 79 (item 7) — bring the columns that hold this class's saved marks onto the
+       screen, so every figure is in a cell and not only in the explanation. */
+    showOutsideColumns(){
+      const cache = this._allColsCache || [];
+      const ids = new Set((this._outside || []).map(x => String(x.column_id)));
+      const extra = cache.filter(c => ids.has(String(c.id)) && !(this.cols || []).some(x => String(x.id) === String(c.id)));
+      if (!extra.length) { toast('Those marks belong to columns that no longer exist. They are listed under the grid with their figures \u2014 nothing is lost.', 'warning', 9000); return false; }
+      const normName = v => String(v || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+      this.cols = (this.cols || []).concat(extra.filter(e => !(this.cols || []).some(c => normName(c.name) === normName(e.name) && String(c.subject || '') === String(e.subject || ''))));
+      this._outside = [];
+      this.renderGrid();
+      toast(extra.length + ' column(s) added to this screen \u2014 every saved mark now has its cell.', 'success', 9000);
+      return true;
+    },
+
     async recordSafety(){
       const c = this.ctxVals();
       if (!c.class) { toast('Choose a class first.', 'warning'); return; }
@@ -4256,18 +4333,51 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         return hit(((r && r.data) || []).filter(x => same(x.class, cls)));
       } catch (_) { return true; }   /* cannot tell: do not override the operator */
     },
+    /* ==================================================================
+       ROUND 79 (items 5 & 7) — NEVER HAND BACK A DIFFERENT LEARNER.
+       ------------------------------------------------------------------
+       This used to answer with `r.data[0]` whenever a name matched more than one
+       row. The caller then did `name = stu.full_name`, so the typed learner was
+       silently replaced by whoever the database happened to return first: press
+       “generate” for Bola and Ada's card comes out, or nothing comes out at all
+       because the marks were looked up under the wrong name. Two learners with the
+       same name, a name typed with a stray space, an admission number that also
+       matches a surname — all ended in the same place.
+
+       Now: an exact admission number wins, an exact name wins, a unique partial name
+       wins, and a name shared by several learners is REFUSED with the candidates
+       named (the admission number is the answer). Nothing is ever guessed and no
+       other learner's rows are ever used.
+       ================================================================== */
     async resolveStudent(raw){
-      raw=String(raw||'').trim(); if(!raw)return null;
+      raw=String(raw||'').trim(); if(!raw){ this._ambiguous=null; return null; }
+      this._ambiguous=null;
+      const fold=v=>String(v==null?'':v).toLowerCase().replace(/\s+/g,' ').trim();
       const admPart=raw.includes('—')?raw.split('—')[0].trim():raw;
+      const namePart=(raw.includes('—')?raw.split('—').slice(1).join('—').trim():raw).replace(/\s+/g,' ').trim();
+      const clsHint=(($('rc-class')||{}).value||'').trim();
       try{
-        let r=await window.sb.from('students').select('id,full_name,admission_no,class').eq('admission_no',admPart).maybeSingle();
-        if(r.data)return r.data;
-        const namePart=raw.includes('—')?raw.split('—').slice(1).join('—').trim():raw;
-        r=await window.sb.from('students').select('id,full_name,admission_no,class').ilike('full_name',namePart).limit(2);
-        if(r.data&&r.data.length===1)return r.data[0];
-        if(r.data&&r.data.length>1){toast('⚠ '+r.data.length+' students share that name — use the admission number from the dropdown instead.','warning',8000);return r.data[0];}
+        const r=await window.sb.from('students').select('id,full_name,admission_no,class').eq('admission_no',admPart).maybeSingle();
+        if(r&&r.data&&r.data.full_name)return r.data;
       }catch(_){}
-      return {full_name:raw};
+      const list=async(pat)=>{ try{ const r=await window.sb.from('students').select('id,full_name,admission_no,class').ilike('full_name',pat).limit(40); return (r&&r.data)||[]; }catch(_){ return []; } };
+      let hits=await list(namePart);
+      /* a proxy or a loose server filter may ignore the pattern: keep only rows that
+         really are this name, so a broad answer can never become another learner */
+      const want=fold(namePart);
+      hits=(hits||[]).filter(h=>{ const f=fold(h&&h.full_name); return !!f && (f===want || f.indexOf(want)>-1); });
+      if(hits.length===1)return hits[0];
+      if(hits.length>1){
+        /* narrow to the class on the screen, then to the exact name; still >1 → refuse */
+        let pool=hits;
+        if(clsHint){ const inCls=pool.filter(h=>fold(h.class)===fold(clsHint)); if(inCls.length) pool=inCls; }
+        const exact=pool.filter(h=>fold(h.full_name)===want); if(exact.length===1)return exact[0]; if(exact.length)pool=exact;
+        if(pool.length===1)return pool[0];
+        this._ambiguous={typed:raw, hits:pool.slice(0,6)};
+        toast('⚠ '+pool.length+' learners match “'+namePart+'”'+(clsHint?' in '+clsHint:'')+': '+pool.slice(0,4).map(h=>h.full_name+(h.admission_no?' ('+h.admission_no+')':'')).join('; ')+(pool.length>4?' …':'')+'. Type the admission number — no card is built from a guess.','warning',13000);
+        return null;
+      }
+      return {full_name:namePart};
     },
 
     /* V7.0 #13: one-click cleanup of "ghost" report sheets — mirrored rows left
@@ -4292,6 +4402,433 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
        preview, and if there is nothing to show it says WHY instead of printing a blank
        page or flashing a toast that vanishes.
        ================================================================== */
+    /* ==================================================================
+       ROUND 79 (item 5) — "WE COULD NOT GENERATE A CARD FOR ANY STUDENT."
+       ------------------------------------------------------------------
+       The sheet is built, then shown in a full-screen overlay (#re-preview,
+       position:fixed, z-index 99999). In a page whose shell creates its own stacking
+       context, or above a modal layer, that overlay can end up behind the page — the
+       card exists, and the admin sees nothing at all: no message, no error, no sheet.
+       That is the one failure mode this project never allows: a button that appears to
+       do nothing.
+
+       Every output now has a guaranteed destination, in this order:
+         1. the overlay, if it is really on screen (measured, not assumed);
+         2. otherwise an inline panel at the top of the page, with the same sheet and
+            the same Print / Save buttons and one sentence saying why it is here;
+         3. otherwise a message that names the error and the exact context it was
+            built for. Never silence.
+       ================================================================== */
+    _inlineOutput(title, html, landscape, why){
+      let host = document.getElementById('rc-sheet-panel');
+      if (!host){
+        host = document.createElement('section');
+        host.id = 'rc-sheet-panel';
+        host.style.cssText = 'margin:14px 0;border:2px solid #1d4ed8;border-radius:12px;background:#fff;overflow:hidden';
+        const anchor = document.getElementById('rc-grid') || document.getElementById('rc-output') || null;
+        if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(host, anchor.parentNode.firstChild === anchor ? anchor : anchor);
+        else document.body.insertBefore(host, document.body.firstChild);
+      }
+      const st = document.createElement('style');
+      st.textContent = window.ReportEngine ? ReportEngine.printCSS(!!landscape).replace(/<\/?style[^>]*>/g, '') : '';
+      host.innerHTML = ''
+        + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:#1e3a8a;color:#fff">'
+        + '<b style="font-size:.95rem">' + esc(title || 'Output') + '</b>'
+        + '<span style="flex:1"></span>'
+        + '<button type="button" class="btn btn-sm" style="background:#4f46e5;color:#fff;border:0;font-weight:800" onclick="RC.printPanel()">🖨 Print / Save PDF</button>'
+        + '<button type="button" class="btn btn-sm" style="background:#0f766e;color:#fff;border:0;font-weight:700" onclick="RC.downloadPanel()">⬇ Save as file</button>'
+        + '<button type="button" class="btn btn-sm" style="background:#334155;color:#fff;border:0;font-weight:700" onclick="RC.closePanel()">✖ Close</button>'
+        + '</div>'
+        + (why ? '<div style="padding:6px 14px;background:#eff6ff;color:#1e3a8a;font-size:.8rem">' + esc(why) + '</div>' : '')
+        + '<div id="rc-sheet-panel-body" style="max-height:70vh;overflow:auto;padding:14px;background:#e2e8f0">'
+        + '<div style="max-width:' + (landscape ? '1180px' : '820px') + ';margin:0 auto;background:#fff;box-shadow:0 8px 30px rgba(15,23,42,.25)">'
+        + String(html || '') + '</div></div>';
+      if (st.textContent) host.appendChild(st);
+      this._lastPanel = { title: title, html: html, landscape: !!landscape };
+      try { host.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) { }
+      return true;
+    },
+    printPanel(){
+      const p = this._lastPanel;
+      if (!p) { toast('Nothing to print yet.', 'warning'); return; }
+      try { ReportEngine.print(p.title, p.html, !!p.landscape); }
+      catch (e) { toast('Could not open the print dialog: ' + (e.message || e), 'warning', 8000); }
+    },
+    downloadPanel(){
+      const p = this._lastPanel;
+      if (!p) { toast('Nothing to save yet.', 'warning'); return; }
+      try {
+        const blob = new Blob([p.html], { type: 'text/html;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = String((p.title || 'sheet').replace(/[^a-z0-9]+/gi, '-').toLowerCase()) + '.html';
+        document.body.appendChild(a); a.click();
+        setTimeout(() => { try { URL.revokeObjectURL(a.href); a.remove(); } catch (_) { } }, 2000);
+        toast('Saved the sheet as a file you can open, print or email.', 'success', 6000);
+      } catch (e) { toast('Could not save the file: ' + (e.message || e), 'warning', 8000); }
+    },
+    closePanel(){ const h = document.getElementById('rc-sheet-panel'); if (h) h.remove(); this._lastPanel = null; },
+
+    /* ==================================================================
+       ROUND 79 (items 1 / 2 / 4) — \"IS EVERY CLASS READY TO PRINT?\"
+       ------------------------------------------------------------------
+       The old buttons each answered one question and none of them answered the one the
+       school actually asks at the end of term: for EVERY class, are the marks complete,
+       does the broadsheet carry every subject with its scores, does each learner's card
+       print, does the teacher's sheet print, and is anything missing a field?
+
+       This gate does all of it in one pass and prints a line per class:
+
+         class · learners · subjects mapped · subjects with marks · gaps (named)
+         · columns with marks · broadsheet produced? · card produced? · teacher sheet?
+         · fields missing from the sheets · verdict READY / NOT READY + why
+
+       Every figure is counted from the database and then from the RENDERED sheet, so a
+       green line means the sheet was produced and contains the marks — not that a query
+       returned rows. A red line names the blocker and the button that fixes it.
+       ================================================================== */
+    async printReadiness(){
+      const c = this.ctxVals();
+      const term = c.term || ($('rc-term') || {}).value || '';
+      const session = c.session || ($('rc-session') || {}).value || '';
+      if (!term || !session) { toast('Choose the term and session above first — readiness is measured per period.', 'warning', 9000); return; }
+      openModal('🏁 Print readiness — every class', '<p class="pulse">Reading the roster, the Subjects page, the marks and the columns for ' + esc(term) + (session ? ' · ' + esc(session) : '') + '…</p>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      const T = window.SCTerm || null;
+      const blank = v => !String(v == null ? '' : v).trim();
+      const fold = v => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const sameCls = (a, b) => { const x = String(a == null ? '' : a).trim(), y = String(b == null ? '' : b).trim(); if (!x || x === '*') return true; return T && T.classEq ? T.classEq(x, y) : fold(x) === fold(y); };
+      const perOk = x => (blank(x.term) && blank(x.session)) ? true : (T ? T.periodEq(x, { term, session }) : fold(x.term) === fold(term));
+      let classes = [], studentsAll = [], scoresAll = [], colsAll = [], regRows = [];
+      try {
+        const [cl, st, sc, ac, sbj] = await Promise.all([
+          window.sb.from('classes').select('name').limit(400),
+          window.sb.from('students').select('id,full_name,admission_no,class,status').limit(20000),
+          window.sb.from('report_scores').select('*').limit(20000),
+          window.sb.from('assessment_columns').select('id,name,class,subject,term,session,max_mark').limit(4000),
+          window.sb.from('subjects').select('name,level,department,classes').limit(2000)
+        ]);
+        classes = [...new Set([...(((cl || {}).data) || []).map(x => String(x.name || '').trim()),
+          ...(((st || {}).data) || []).map(x => String(x.class || '').trim())])].filter(Boolean).sort();
+        studentsAll = ((st || {}).data) || [];
+        scoresAll = ((sc || {}).data) || [];
+        colsAll = ((ac || {}).data) || [];
+        regRows = ((sbj || {}).data) || [];
+      } catch (e) {
+        openModal('⚠ Print readiness could not read the database', '<div class="notice notice-error"><b>' + esc(String(e.message || e)) + '</b></div>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return;
+      }
+      const periodScores = scoresAll.filter(perOk);
+      const periodCols = colsAll.filter(x => (window.SCCols ? SCCols.periodOk(x, { term, session }) : true));
+      const rowsOut = [];
+      for (const cls of classes) {
+        const roster = studentsAll.filter(s => sameCls(s.class, cls) && String(s.status || 'active').toLowerCase() !== 'left');
+        if (!roster.length) continue;
+        const refs = new Set(roster.flatMap(s => [String(s.id || ''), fold(s.admission_no), fold(s.full_name)]).filter(Boolean));
+        const mine = periodScores.filter(x => refs.has(String(x.student_id || '')) || refs.has(fold(x.student_id_ref)) || refs.has(fold(x.student_name)));
+        const subjectsWithMarks = [...new Set(mine.map(x => String(x.subject || '').trim()).filter(Boolean))];
+        const colsWithMarks = [...new Set(mine.map(x => String(x.column_id)))].length;
+        let mapped = [];
+        try { mapped = (window.SCSubjects && regRows.length && SCSubjects.forClass) ? SCSubjects.forClass(regRows, { class: cls }, []) : []; } catch (_) { mapped = []; }
+        const gaps = mapped.filter(m => !subjectsWithMarks.some(x => fold(x) === fold(m) || (window.SCSubjects && SCSubjects.canonical && SCSubjects.canonical(x) === SCSubjects.canonical(m))));
+        /* the sheets, measured */
+        let bsLen = 0, bsOk = false, bsSubjects = 0, cardLen = 0, cardOk = false, sheetLen = 0, sheetOk = false, fields = null, errs = [];
+        try {
+          const bs = String(await ReportEngine.renderClass({ class: cls, term, session }));
+          bsLen = bs.length;
+          bsOk = bsLen > 800 && !/No sheet was produced/i.test(bs);
+          const bsText = bs.replace(/<[^>]+>/g, ' ');
+          bsSubjects = subjectsWithMarks.filter(sub => new RegExp(sub.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(bsText)).length;
+          fields = ReportEngine.sheetFields ? ReportEngine.sheetFields('class', bs) : null;
+        } catch (e) { errs.push('class sheet: ' + String(e.message || e)); }
+        const withMarks = roster.find(s => mine.some(x => fold(x.student_name) === fold(s.full_name) || fold(x.student_id_ref) === fold(s.admission_no)));
+        if (withMarks) {
+          try {
+            const card = String(await ReportEngine.renderStudent({ student: withMarks.full_name, class: cls, term, session }));
+            cardLen = card.length;
+            const fig = mine.filter(x => fold(x.student_name) === fold(withMarks.full_name)).map(x => String(x.score));
+            cardOk = cardLen > 800 && !/No result records found/i.test(card) && fig.some(f => new RegExp('(?:^|\\s)' + f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:\\s|$)').test(card.replace(/<[^>]+>/g, ' ')));
+          } catch (e) { errs.push('card: ' + String(e.message || e)); }
+        }
+        const firstSub = subjectsWithMarks[0];
+        if (firstSub) {
+          try {
+            const sh = String(await ReportEngine.renderSubject({ class: cls, subject: firstSub, term, session }));
+            sheetLen = sh.length;
+            sheetOk = sheetLen > 600 && !/No subject score records found/i.test(sh);
+          } catch (e) { errs.push('teacher sheet: ' + String(e.message || e)); }
+        }
+        const blockers = [];
+        if (!mine.length) blockers.push('no marks for this period');
+        if (gaps.length) blockers.push(gaps.length + ' subject(s) with no mark: ' + gaps.slice(0, 4).join(', '));
+        if (!bsOk) blockers.push('the class broadsheet was not produced');
+        else if (subjectsWithMarks.length && bsSubjects < subjectsWithMarks.length) blockers.push(bsSubjects + ' of ' + subjectsWithMarks.length + ' subjects printed on the broadsheet');
+        if (!cardOk) blockers.push('no learner card printed with marks');
+        if (!sheetOk) blockers.push('the teacher sheet was not produced');
+        if (fields && fields.missing.length) blockers.push('fields missing: ' + fields.missing.join(', '));
+        rowsOut.push({ cls, learners: roster.length, mapped: mapped.length, withMarks: subjectsWithMarks.length, gaps,
+          colsWithMarks, bsLen, bsOk, bsSubjects, cardLen, cardOk, sheetLen, sheetOk,
+          missing: (fields ? fields.missing : []), blockers, ready: blockers.length === 0, errs });
+        this._readinessBody(rowsOut, classes.length, term, session, true);
+      }
+      this._readiness = { term, session, rows: rowsOut };
+      this._readinessBody(rowsOut, classes.length, term, session, false);
+    },
+
+    _readinessBody(rows, totalClasses, term, session, progress){
+      const ready = rows.filter(r => r.ready).length;
+      const body = '<div class="notice" style="background:' + (ready === rows.length && rows.length ? '#f0fdf4;border-color:#86efac;color:#166534' : '#fffbeb;border-color:#fcd34d;color:#78350f') + '" id="pr-summary">'
+        + '<b>' + ready + ' of ' + rows.length + ' class(es) are ready to print</b>' + (progress ? ' · still working…' : ' · measured from the database and then from the rendered sheets.')
+        + (rows.length ? '' : '<br>No class has a learner on the roll for ' + esc(term) + ' — add learners first.') + '</div>'
+        + '<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr>'
+        + '<th>Class</th><th>Learners</th><th>Subjects mapped</th><th>Subjects with marks</th><th>Columns with marks</th>'
+        + '<th>Broadsheet</th><th>Card</th><th>Teacher sheet</th><th>Fields on the sheets</th><th>Verdict / blockers</th></tr></thead><tbody>'
+        + rows.map(r => '<tr><td class="left"><b>' + esc(r.cls) + '</b></td><td>' + r.learners + '</td><td>' + r.mapped + '</td>'
+            + '<td' + (r.gaps.length ? ' style="color:#92400e;font-weight:700"' : '') + '>' + r.withMarks + (r.gaps.length ? ' <small>(+' + r.gaps.length + ' missing)</small>' : '') + '</td>'
+            + '<td>' + r.colsWithMarks + '</td>'
+            + '<td>' + (r.bsOk ? '✅ ' + r.bsSubjects + ' subj' : '❌') + '</td>'
+            + '<td>' + (r.cardOk ? '✅' : '❌') + '</td>'
+            + '<td>' + (r.sheetOk ? '✅' : '❌') + '</td>'
+            + '<td class="left" style="font-size:.76rem">' + (r.missing && r.missing.length ? '<span style="color:#b45309">missing: ' + esc(r.missing.join(', ')) + '</span>' : '<span style="color:#166534">complete</span>') + '</td>'
+            + '<td class="left" style="font-size:.78rem">' + (r.ready ? '<span style="color:#166534;font-weight:800">READY</span>' : '<span style="color:#b91c1c">' + esc(r.blockers.join('; ')) + '</span>') + '</td></tr>').join('')
+        + '</tbody></table></div>'
+        + (progress ? '' : '<p style="font-size:.82rem;color:#475569;margin-top:8px">A green line means the sheet was <b>rendered</b> and contains the marks — not that a query returned rows. '
+            + 'Every gap is named, in the same order the marks are entered. <b>🖨 Preview every class</b> renders each class broadsheet for you to look at; <b>🛠 Fix all safe issues</b> runs the repairs that never delete a mark.</p>');
+      const foot = progress ? '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        : '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+          + '<button class="btn btn-outline" onclick="RC.previewEveryClass()">🖨 Preview every class</button>'
+          + '<button class="btn btn-primary" onclick="closeModal();RC.fixAllSafe()">🛠 Fix all safe issues</button>';
+      openModal('🏁 Print readiness — every class', body, foot);
+    },
+
+    /* ==================================================================
+       ROUND 79 (item 1) — ONE BUTTON THAT RUNS ONLY THE REPAIRS THAT CANNOT LOSE A MARK.
+       ------------------------------------------------------------------
+       "🛠 Fix all safe issues". In order, each counted:
+
+         1. the design repair (SCDesign.fixAll) — re-files marks that are under a heading
+            the system invented, and removes nothing else;
+         2. the invented-column sweep — the columns the SOFTWARE created, never the admin's;
+         3. the ghost-sheet sweep — report sheets whose learner or column no longer exists.
+
+       It never deletes a mark, never creates a column, never writes a comment or a rating.
+       Afterwards the readiness gate is counted again so the before and after are visible.
+       ================================================================== */
+    async fixAllSafe(){
+      const term = ($('rc-term') || {}).value || this.ctx.term || '';
+      const session = ($('rc-session') || {}).value || this.ctx.session || '';
+      openModal('🛠 Running the safe repairs…', '<p class="pulse">Design repair → invented-column sweep → ghost sheets. Nothing that holds a mark is touched.</p>', '');
+      const out = [];
+      const step = async (label, fn) => {
+        try {
+          const r = await fn();
+          out.push({ label, ok: true, note: (r && (r.message || r.note)) || '' });
+          return r;
+        } catch (e) { out.push({ label, ok: false, note: String((e && e.message) || e) }); return null; }
+      };
+      if (window.SCDesign && SCDesign.fixAll) {
+        const r = await step('Design repair (re-file marks under invented headings)', () => SCDesign.fixAll(this._db(), { term, session }, { maxPasses: 4 }));
+        const t = (r && (r.repaired || r.fixed || r.total)) || 0;
+        out[out.length - 1].note = t ? (t + ' item(s) repaired') : 'nothing needed repairing';
+      } else { out.push({ label: 'Design repair', ok: false, note: 'the design audit is not loaded on this page' }); }
+      try {
+        const r = await ReportEngine.sweepInventedColumns();
+        out.push({ label: 'Invented-column sweep', ok: !(r && r.error), note: r ? String(r.message || ((r.deleted || 0) + ' invented column(s) removed, ' + (r.refiled || 0) + ' mark(s) re-filed')).slice(0, 200) : '' });
+      } catch (e) { out.push({ label: 'Invented-column sweep', ok: false, note: String((e && e.message) || e) }); }
+      /* ghost sheets are COUNTED here, never removed: their own button asks first, because
+         that sweep removes rows that are not backed by a learner or a column. A silent
+         delete is the one thing this gate must never do. */
+      try {
+        const [rcs, stu] = await Promise.all([
+          window.sb.from('report_cards').select('id,student_id,student_id_ref').limit(20000),
+          window.sb.from('students').select('id,admission_no').limit(20000)
+        ]);
+        const ids = new Set((((stu || {}).data) || []).map(x => String(x.id)));
+        const adm = new Set((((stu || {}).data) || []).map(x => String(x.admission_no || '')).filter(Boolean));
+        const ghosts = (((rcs || {}).data) || []).filter(x => !(x.student_id && ids.has(String(x.student_id))) && !(x.student_id_ref && adm.has(String(x.student_id_ref))));
+        out.push({ label: 'Ghost report sheets', ok: true, note: ghosts.length
+          ? (ghosts.length + ' row(s) belong to no learner on the register — press 🧹 Sweep Ghost Report Sheets to remove them (it asks first)')
+          : 'none found' });
+      } catch (e) { out.push({ label: 'Ghost report sheets', ok: false, note: String((e && e.message) || e) }); }
+      const body = '<div class="notice" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a8a"><b>Safe repairs finished.</b> No mark was deleted, no column was created, no comment or rating was touched.</div>'
+        + '<table style="margin-top:8px"><thead><tr><th>Repair</th><th>Result</th></tr></thead><tbody>'
+        + out.map(o => '<tr><td class="left"><b>' + esc(o.label) + '</b></td><td class="left" style="font-size:.82rem;color:' + (o.ok ? '#166534' : '#b91c1c') + '">' + esc(o.note || (o.ok ? 'done' : 'failed')) + '</td></tr>').join('')
+        + '</tbody></table><p style="font-size:.82rem;color:#475569;margin-top:8px">The readiness gate is being counted again now, so you can see what changed.</p>';
+      openModal('🛠 Safe repairs — done', body, '<button class="btn btn-primary" onclick="closeModal();RC.printReadiness()">🏁 Count readiness again</button>');
+      try { await this.load(); } catch (_) { }
+    },
+
+    /* ==================================================================
+       ROUND 79 (item 3) — THE CONTENT AUDIT: WHAT IS ACTUALLY WRITTEN, ROLE BY ROLE.
+       ------------------------------------------------------------------
+       Marks are only half of a report card. The sheet also carries the assignment score,
+       the C/A series, the attendance figure, the mid-term, the CBT push, the teacher's
+       comment, the head's comment, the class comment, the cognitive (affective) rating and
+       the psychomotor rating. Each of those lives in a different place, and when one is
+       missing the sheet prints a dash — which is correct, and useless as a diagnosis.
+
+       This counts every one of them for the chosen class and period and names the gaps:
+       how many learners have each role's heading filled, how many cards have each comment,
+       how many have each domain rated. Nothing is written; the fix is a line beside each
+       gap.
+       ================================================================== */
+    async contentAudit(){
+      const c = this.ctxVals();
+      const cls = c.class || ($('rc-class') || {}).value || '';
+      const term = c.term || ($('rc-term') || {}).value || '';
+      const session = c.session || ($('rc-session') || {}).value || '';
+      if (!cls || !term) { toast('Choose a class, term and session first.', 'warning', 9000); return; }
+      openModal('🧩 Content audit — ' + esc(cls), '<p class="pulse">Counting every heading, comment and rating for ' + esc(cls) + ' · ' + esc(term) + '…</p>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      const T = window.SCTerm || null;
+      const blank = v => !String(v == null ? '' : v).trim();
+      const fold = v => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const sameCls = (a, b) => { const x = String(a == null ? '' : a).trim(); if (!x || x === '*') return true; return T && T.classEq ? T.classEq(x, b) : fold(x) === fold(b); };
+      const perOk = x => (blank(x.term) && blank(x.session)) ? true : (T ? T.periodEq(x, { term, session }) : fold(x.term) === fold(term));
+      let students = [], scores = [], cols = [], cards = [], att = [], assignments = [], comments = [];
+      try {
+        const [st, sc, ac, rc, at, as, cm] = await Promise.all([
+          window.sb.from('students').select('id,full_name,admission_no,class,status').limit(20000),
+          window.sb.from('report_scores').select('*').limit(20000),
+          window.sb.from('assessment_columns').select('id,name,class,subject,term,session,max_mark').limit(4000),
+          window.sb.from('report_cards').select('*').limit(20000).then(r => r).catch(() => ({ data: [] })),
+          window.sb.from('attendance').select('*').limit(30000).then(r => r).catch(() => ({ data: [] })),
+          window.sb.from('assignments').select('*').limit(5000).then(r => r).catch(() => ({ data: [] })),
+          window.sb.from('report_comments').select('*').limit(20000).then(r => r).catch(() => ({ data: [] }))
+        ]);
+        students = (((st || {}).data) || []).filter(s => sameCls(s.class, cls));
+        scores = (((sc || {}).data) || []).filter(perOk);
+        cols = (((ac || {}).data) || []).filter(x => (window.SCCols ? SCCols.periodOk(x, { term, session }) : true));
+        cards = (((rc || {}).data) || []).filter(x => sameCls(x.class, cls) && perOk(x));
+        att = (((at || {}).data) || []).filter(x => sameCls(x.class, cls) && perOk(x));
+        assignments = (((as || {}).data) || []).filter(x => sameCls(x.class, cls) && (blank(x.term) || perOk(x)));
+        comments = (((cm || {}).data) || []).filter(x => sameCls(x.class, cls));
+      } catch (e) {
+        openModal('⚠ Content audit could not read the database', '<div class="notice notice-error"><b>' + esc(String(e.message || e)) + '</b></div>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return;
+      }
+      const refs = new Set(students.flatMap(s => [String(s.id || ''), fold(s.admission_no), fold(s.full_name)]).filter(Boolean));
+      const mine = scores.filter(x => refs.has(String(x.student_id || '')) || refs.has(fold(x.student_id_ref)) || refs.has(fold(x.student_name)));
+      const roleOf = (name) => { try { return window.SCCanon ? SCCanon.roleOf(name) : ''; } catch (_) { return ''; } };
+      const roles = {};
+      mine.forEach(x => {
+        const col = cols.find(cc => String(cc.id) === String(x.column_id)) || {};
+        const role = roleOf(col.name) || 'other';
+        roles[role] = roles[role] || { marks: 0, learners: new Set() };
+        roles[role].marks++;
+        roles[role].learners.add(fold(x.student_id_ref || x.student_name));
+      });
+      const cardHas = (f) => cards.filter(k => { const v = k[f]; if (v == null) return false; if (typeof v === 'string') return v.trim() !== ''; if (typeof v === 'object') return Object.keys(v).length && Object.values(v).some(y => String(y == null ? '' : y).trim() !== '' && String(y).trim() !== '0'); return true; }).length;
+      const lines = [];
+      const row = (label, have, of, hint, okFn) => lines.push({ label, have, of, hint, ok: okFn ? okFn() : (of > 0 && have >= of) });
+      const n = students.length;
+      const ROLE_LABEL = { assignment: 'Assignment marks', ca1: 'C/A 1 marks', ca2: 'C/A 2 marks', cbt: 'CBT marks', attendance: 'Attendance marks', paper: 'Exam marks', project: 'Project marks', other: 'Other headings' };
+      let anyRole = false;
+      Object.keys(roles).sort().forEach(r => { anyRole = true; row(ROLE_LABEL[r] || r, roles[r].marks, n, 'Enter on the grid (Build a report card) or push from the source page.'); });
+      if (!anyRole) row('Marks of any kind', 0, n, 'Nothing is recorded for this class and period yet.');
+      row('Cards with a teacher comment', cardHas('teacher_comment'), n, 'Report Cards → 💬 Class comments / per-learner comments.');
+      row('Cards with a head teacher comment', cardHas('head_comment'), n, 'Report Cards → comments.');
+      row('Cards with a cognitive (affective) rating', cardHas('affective'), n, 'Report Cards → cognitive domain.');
+      row('Cards with a psychomotor rating', cardHas('psychomotor'), n, 'Report Cards → psychomotor domain.');
+      row('Class teacher comments written (report_comments)', comments.filter(x => String(x.class_teacher_comment == null ? '' : x.class_teacher_comment).trim() !== '').length, n, 'Report Cards → 💬 Class comments (whole class), saved per learner in report_comments.');
+      row('Attendance register rows', att.length, n, 'Attendance → mark the register, then push the term figure.');
+      row('Assignments on record', assignments.length, 1, 'Assignments → enter and push the term score sheet.');
+      const okAll = lines.every(l => l.ok);
+      const body = '<div class="notice" style="background:' + (okAll ? '#f0fdf4;border-color:#86efac;color:#166534' : '#fffbeb;border-color:#fcd34d;color:#78350f') + '">'
+        + '<b>' + (okAll ? 'Every content role is present for ' + esc(cls) : 'Gaps found for ' + esc(cls) + ' — each is named below with where it is entered') + '</b>'
+        + ' · ' + n + ' learner(s) · ' + esc(term) + (session ? ' · ' + esc(session) : '') + '</div>'
+        + '<div class="table-wrap" style="max-height:340px;overflow:auto;margin-top:8px"><table><thead><tr><th>Role</th><th>Present</th><th>Where it comes from</th></tr></thead><tbody>'
+        + lines.map(l => '<tr><td class="left"><b>' + esc(l.label) + '</b></td><td' + (l.ok ? ' style="color:#166534;font-weight:700"' : ' style="color:#b91c1c;font-weight:700"') + '>' + l.have + (l.of > 1 ? ' / ' + l.of : '') + '</td>'
+          + '<td class="left" style="font-size:.78rem;color:#475569">' + esc(l.hint) + '</td></tr>').join('')
+        + '</tbody></table></div>'
+        + '<p style="font-size:.82rem;color:#475569;margin-top:8px">A dash on the sheet is honest: it means that role was not recorded. This table is how you see it once, for the whole class, instead of card by card.</p>';
+      openModal('🧩 Content audit — ' + esc(cls), body,
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        + '<button class="btn btn-primary" onclick="closeModal();RC.printReadiness()">🏁 Print readiness</button>');
+    },
+
+    /* render every class broadsheet, one after another, in the preview — the school can
+       page through what will actually be printed instead of opening 14 screens. */
+    async previewEveryClass(){
+      const r = this._readiness;
+      if (!r || !r.rows || !r.rows.length) { toast('Run the readiness check first.', 'warning'); return; }
+      const list = r.rows.map(x => x.cls);
+      let html = '';
+      for (const cls of list) {
+        try {
+          const bs = String(await ReportEngine.renderClass({ class: cls, term: r.term, session: r.session }));
+          html += '<div style="page-break-after:always;break-after:page">' + bs + '</div>';
+        } catch (e) { html += '<p style="color:#b91c1c"><b>' + esc(cls) + '</b> could not be rendered: ' + esc(String(e.message || e)) + '</p>'; }
+      }
+      this._showOutput('Every class — ' + r.term + (r.session ? ' · ' + r.session : ''), html, true,
+        'No class produced a sheet for ' + r.term + '.');
+    },
+
+    /* ==================================================================
+       ROUND 79 (item 5) — "THE CLASS WAS RIGHT AND THE CARD WAS STILL EMPTY."
+       ------------------------------------------------------------------
+       A learner's marks can be filed under a class the dropdown does not show — a
+       promotion mid-term, a transferred arm, a push that wrote the class from the CBT
+       register, a roster respelled ("JSS 1" / "JSS 1A"). The card was then built for a
+       class the learner has no marks in and came out empty — for every learner of that
+       class, which reads exactly like "report cards do not generate".
+
+       This finds the class where this learner's marks for THIS term and session actually
+       live, and answers with the count so the caller can rebuild from the truth. It never
+       guesses from another learner's rows and never mixes a second learner in.
+       ================================================================== */
+    async _classWhereMarksLive(name, term, session){
+      if (!window.sb || !name) return null;
+      const T = window.SCTerm || null;
+      const fold = v => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const want = fold(name);
+      const admWant = fold(String(name).split('—')[0]);
+      const per = v => !T ? true : T.periodEq({ term: v.term, session: v.session }, { term: term, session: session });
+      const tally = {};
+      const add = (row) => {
+        const nm = fold(row.student_name), ref = fold(row.student_id_ref || row.admission_no);
+        const hit = (nm && nm === want) || (admWant && ref && ref === admWant);
+        if (!hit) return;
+        if (!per(row)) return;
+        const c = String(row.class || '').trim();
+        if (!c || c === '*') return;
+        tally[c] = (tally[c] || 0) + 1;
+      };
+      try { const r = await window.sb.from('report_scores').select('*').limit(20000); ((r && r.data) || []).forEach(add); } catch (_) { }
+      if (!Object.keys(tally).length) {
+        try { const r = await window.sb.from('results').select('*').limit(5000); ((r && r.data) || []).forEach(add); } catch (_) { }
+      }
+      const best = Object.keys(tally).sort((a, b) => tally[b] - tally[a])[0];
+      return best ? { class: best, marks: tally[best], all: tally } : null;
+    },
+
+    /* every generated output goes through here: it can fail loudly, never silently */
+    async _renderWithFallback(kind, ctx, title, emptyMessage){
+      const grab = async (c) => {
+        if (kind === 'card') return String(await ReportEngine.renderStudent(c));
+        if (kind === 'class') return String(await ReportEngine.renderClass(c));
+        return String(await ReportEngine.renderSubject(c));
+      };
+      let html = '', err = '';
+      try { html = await grab(ctx); } catch (e) { err = String((e && e.message) || e); }
+      const hasContent = (h) => String(h || '').length > 400 && /<(table|div)/i.test(String(h || ''));
+      if (hasContent(html)) return { html, ctx, widened: null };
+      /* the class may simply be the wrong one — ask the marks */
+      let widened = null;
+      if (kind !== 'class' || true) {
+        try {
+          const where = await this._classWhereMarksLive(ctx.student || ctx.class, ctx.term, ctx.session);
+          if (where && where.class && String(where.class).toLowerCase() !== String(ctx.class || '').toLowerCase()) {
+            const tryCtx = Object.assign({}, ctx, { class: where.class });
+            if (kind === 'class') delete tryCtx.student;
+            const again = await grab(tryCtx);
+            if (hasContent(again)) { html = again; widened = where; }
+          }
+        } catch (_) { }
+      }
+      if (hasContent(html)) return { html, ctx: widened ? Object.assign({}, ctx, { class: widened.class }) : ctx, widened };
+      /* nothing to print: hand back the engine's own explanation so the page can say why */
+      return { html, ctx, widened, error: err, emptyMessage };
+    },
+
     _showOutput(title, html, landscape, emptyMessage){
       const body = String(html || '');
       const hasContent = body.length > 400 && /<(table|div)/i.test(body);
@@ -4307,19 +4844,60 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           + '<button class="btn btn-primary" onclick="closeModal();RC.auditAllClasses()">📋 Check what is missing</button>');
         return false;
       }
-      const ok = ReportEngine.preview(title, body, !!landscape);
-      if (!ok){ ReportEngine.print(title, body, !!landscape); }
+      /* 1. the overlay — but only if it is genuinely on screen */
+      let ok = false;
+      try { ok = ReportEngine.preview(title, body, !!landscape); } catch (_) { ok = false; }
+      let visible = false;
+      if (ok) {
+        try {
+          const host = document.getElementById('re-preview');
+          const r = host && host.getBoundingClientRect ? host.getBoundingClientRect() : null;
+          visible = !!(r && r.height > 200 && r.width > 200 && host.style.display !== 'none');
+        } catch (_) { visible = false; }
+      }
+      if (visible) return true;
+      /* 2. the sheet is real; make it visible in the page rather than not at all */
+      try { if (ReportEngine.closePreview) ReportEngine.closePreview(); } catch (_) { }
+      this._inlineOutput(title, body, landscape,
+        'The full-screen preview could not be shown in this browser window, so the sheet is here instead — same figures, same print. Nothing was lost.');
       return true;
     },
 
     async reportCard(){
       if (!window.sb) { toast('Database not configured', 'warning'); return; }
       let name = ($('rc-student') || {}).value ? $('rc-student').value.trim() : '';
+      const rawAdm = name.includes('—') ? name.split('—')[0].trim() : name;
       // V7.0 #12: resolve admission numbers / "ADM — Name" entries to the exact student
       let resolvedClass='', resolvedDept='';
       if (name && window.sb) {
         const stu = await this.resolveStudent(name);
-        if (stu && stu.full_name) { name = stu.full_name; resolvedClass = stu.class || ''; if (stu.class && !this.ctx.class) this.ctx.class = stu.class; }
+        if (this._ambiguous) {
+          /* a name shared by several learners: name them, build nothing */
+          const cands = this._ambiguous.hits;
+          this._inlineOutput('Choose the learner — ' + name,
+            '<div style="padding:18px;font-family:system-ui"><h3 style="margin:0 0 6px;color:#b45309">“' + esc(name) + '” matches ' + cands.length + ' learners</h3>'
+            + '<p style="margin:0 0 10px">A card is never built from a guess, and never from another learner\u2019s marks. Type the admission number in the box above, or pick the learner from the dropdown, then press the button again.</p>'
+            + '<table><thead><tr><th>Name</th><th>Admission no.</th><th>Class</th></tr></thead><tbody>'
+            + cands.map(h => '<tr><td class="left">' + esc(h.full_name || '') + '</td><td>' + esc(h.admission_no || '—') + '</td><td>' + esc(h.class || '—') + '</td></tr>').join('')
+            + '</tbody></table></div>', false, 'Several learners carry this name.');
+          return;
+        }
+        if (stu && stu.full_name) {
+          /* only a true match may rename the request (identity, not preference) */
+          const _f = v => String(v == null ? '' : v).toLowerCase().replace(/\s+/g, ' ').trim();
+          const typed = _f(name).replace(/[^a-z0-9 ]/g, ' ').trim();
+          const got = _f(stu.full_name).replace(/[^a-z0-9 ]/g, ' ').trim();
+          const samePerson = !!got && (got === typed || typed.indexOf(got) > -1 || got.indexOf(typed) > -1
+            || (stu.admission_no && _f(rawAdm) === _f(stu.admission_no)));
+          if (!samePerson) {
+            this._inlineOutput('Not the learner you typed — ' + name,
+              '<div style="padding:18px;font-family:system-ui"><h3 style="margin:0 0 6px;color:#b45309">The database answered with a different learner</h3>'
+              + '<p>You asked for <b>' + esc(name) + '</b>; the lookup returned <b>' + esc(stu.full_name) + '</b>' + (stu.class ? ' (' + esc(stu.class) + ')' : '') + '. Nothing was built: printing one learner\u2019s marks under another learner\u2019s name is never allowed.</p>'
+              + '<p style="font-size:.85rem;color:#475569">Type the admission number (for example ADM/1) and press the button again.</p></div>', false, 'Identity check failed.');
+            return;
+          }
+          name = stu.full_name; resolvedClass = stu.class || ''; if (stu.class && !this.ctx.class) this.ctx.class = stu.class;
+        }
         /* ==================================================================
            ROUND 77 (item 7) — "ENTERING ANY JSS 1 STUDENT GENERATES NOTHING".
            ------------------------------------------------------------------
@@ -4439,10 +5017,27 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       }
       try {
         ReportEngine.init(window.sb);
-        const html=await ReportEngine.renderStudent({student:name,class:cls,term:term,session:ses});
-        this._showOutput('Termly Report Card — '+name, html, false,
-          'No marks found for '+name+(term?' in '+term:'')+(ses?' ('+ses+')':'')+'. Enter scores first (or check the class, term and session above) — an empty sheet is never printed.');
-      } catch(e) { console.error(e); toast('Could not generate report card: '+(e.message||e),'danger',8000); }
+        const r = await this._renderWithFallback('card', { student: name, class: cls, term, session: ses },
+          'Termly Report Card — ' + name,
+          'No marks found for ' + name + (term ? ' in ' + term : '') + (ses ? ' (' + ses + ')' : '') + '. Enter scores first (or check the class, term and session above) — an empty sheet is never printed.');
+        if (r.widened) {
+          toast('Built from ' + r.widened.class + ' — that is where ' + name + '\u2019s ' + term + ' marks are filed (' + r.widened.marks + ' mark(s)).', 'info', 9000);
+        }
+        this._showOutput('Termly Report Card — ' + name, r.html, false,
+          'No marks found for ' + name + (term ? ' in ' + term : '') + (ses ? ' (' + ses + ')' : '')
+          + '. The card was rebuilt for every class this learner is filed in' + (r.widened ? '' : ' and still found nothing')
+          + (r.error ? '. The engine reported: ' + r.error : '') + '. Enter scores first, or check the term and session above — an empty sheet is never printed.');
+      } catch (e) {
+        console.error(e);
+        const msg = String((e && e.message) || e);
+        this._inlineOutput('Report card could not be built — ' + name,
+          '<div style="padding:18px;font-family:system-ui"><h3 style="color:#b91c1c;margin:0 0 6px">The card could not be built</h3>'
+          + '<p style="margin:0 0 8px"><b>' + esc(msg) + '</b></p>'
+          + '<p style="margin:0;font-size:.86rem;color:#475569">Context: learner <b>' + esc(name) + '</b>, class <b>' + esc(cls || '(none)') + '</b>, '
+          + esc(term || '(no term)') + (ses ? ' · ' + esc(ses) : '') + '. Nothing was saved or changed. Press 🔒 Prove nothing is missing on the grid to see the marks the database holds for this class.</p></div>',
+          false, 'A build error is shown here, never swallowed.');
+        toast('Could not generate report card: ' + msg, 'danger', 10000);
+      }
     },
 
 

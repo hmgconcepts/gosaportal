@@ -988,6 +988,63 @@ const ReportEngine = {
      records" over marks it can see. It prints them in their own band, with the period
      they actually carry, so the school can see the evidence and fix the period.
      ==================================================================== */
+  /* ======================================================================
+     ROUND 79 (items 2 / 4) — WHAT THE SHEET ACTUALLY PRINTS, COUNTED.
+     ----------------------------------------------------------------------
+     "Every generated teacher broadsheet, class broadsheet and student report card must be
+      detailed, comprehensive, clear and unambiguous," and "we should be able to see the
+      preview of what is in them without checking everything one by one."
+
+     This answers that with evidence instead of opinion: it is given the rendered sheet
+     and reports which of the required fields are on it and which are not. The admin page
+     prints the list beside a live preview, per class, so a missing field is a line in a
+     table rather than a discovery in the printing room.
+
+     Nothing here invents a field: it only reports what the HTML contains.
+     ====================================================================== */
+  sheetFields(kind, html){
+    const t = String(html || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
+    const low = t.toLowerCase();
+    const has = (re) => re.test(t) || re.test(low);
+    const need = [];
+    const add = (key, label, re) => need.push({ key, label, present: has(re) });
+    /* identity and period — required on every sheet */
+    add('school', 'The school\u2019s name', /god of seed|school/i);
+    add('period', 'Term and session', /(first|second|third|1st|2nd|3rd)\s+term/i);
+    if (kind === 'card') {
+      add('name', 'Learner name', /name\s*:/i);
+      add('adm', 'Admission number', /admission/i);
+      add('class', 'Class', /class\s*:/i);
+      add('photo', 'Photo area', /photo|picture/i);
+      add('attendance', 'Attendance', /attendance/i);
+      add('position', 'Position in class', /position|\b\d+(st|nd|rd|th)\b/i);
+      add('subjects', 'Subject rows with marks', /mathematics|english|science|subject/i);
+      add('total', 'Total and active maximum', /total/i);
+      add('grade', 'Grade and remark', /grade|remark/i);
+      add('affective', 'Cognitive / affective domain', /affective|cognitive|behaviour|behavior/i);
+      add('psychomotor', 'Psychomotor domain', /psychomotor|skill/i);
+      add('comments', 'Teacher / head comments', /comment|teacher|head/i);
+      add('nextterm', 'Next term begins', /next term/i);
+      add('signature', 'Signature line', /signature|signed/i);
+      add('key', 'Grading key', /grading|a\s*=|excellent/i);
+    } else if (kind === 'class') {
+      add('roster', 'Every learner on the sheet', /full name|adm/i);
+      add('subjects', 'Every subject as a column', /mathematics|english|science|subject/i);
+      add('totals', 'Row totals', /total/i);
+      add('average', 'Average and position', /avg|average|pos/i);
+      add('analysis', 'Subject analysis', /analysis|highest|lowest/i);
+      add('key', 'Grading key', /grading|excellent/i);
+    } else {
+      add('subjects', 'The subject as a column set', /attendance|assignment|c\/a|exam/i);
+      add('roster', 'Every learner', /full name|adm/i);
+      add('totals', 'Totals and grade', /total|grade/i);
+      add('stats', 'Class statistics for the subject', /average|highest|lowest/i);
+    }
+    return { kind, present: need.filter(x => x.present).map(x => x.key),
+             missing: need.filter(x => !x.present).map(x => x.key),
+             rows: need, complete: need.every(x => x.present) };
+  },
+
   /* one sentence, when the sheet borrows a column designed for another period */
   whyNote(){
     const n=this._periodNote;

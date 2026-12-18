@@ -522,6 +522,11 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/attendance-fill.js"></script>
 <script src="assets/js/column-scope.js"></script>
 <script src="assets/js/report-canon.js"></script>
+<!-- V13.1 (item 3) — the attendance push names the subjects that received NOTHING, and it
+     can only do that if it knows which subjects the class takes. That list lives in
+     subject-scope.js (SCSubjects). This page never loaded it, so `forClass()` was undefined
+     and every coverage report said "no subjects mapped" — a silent, confident wrong answer. -->
+<script src="assets/js/subject-scope.js"></script>
 <script src="assets/js/report-engine.js"></script>
 <script src="assets/js/analytics.js"></script>
 <script src="assets/js/app.js"></script>
@@ -692,14 +697,23 @@ const AT={
        school day entirely). */
     const localDay = (d) => { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
     const today = localDay();
+    /* the admin's own headings, so the choice is a list and never a typed guess */
+    let colsHtml='';
+    try{
+      await this.loadColumnsFor('*', cur.term||'', cur.session||'');
+      colsHtml = this._columnOptions();
+    }catch(_){ colsHtml=''; }
     openModal('🚀 Attendance → EVERY class',
       '<div class="grid grid-2">'
       +'<div class="form-group"><label>Term</label><select class="form-input" id="apa-term">'+this._periodOptions('term',cur.term||'')+'</select></div>'
       +'<div class="form-group"><label>Session</label><select class="form-input" id="apa-session">'+this._periodOptions('session',cur.session||'')+'</select></div>'
       +'<div class="form-group"><label>Term start</label><input class="form-input" type="date" id="apa-start" value="'+(cur.start||'')+'"></div>'
       +'<div class="form-group"><label>Term end (or today)</label><input class="form-input" type="date" id="apa-end" value="'+(cur.end||today)+'"></div>'
+      +'<div class="form-group"><label>Column these scores appear in</label><select class="form-input" id="apa-column">'
+      +'<option value="">Each class\'s own Attendance column (recommended)</option>'+colsHtml+'</select>'
+      +'<div style="font-size:.76rem;color:#64748b;margin-top:4px">Leave this alone unless your school keeps attendance under one heading for everybody. The figure is scaled to that column\'s maximum, and a column is never created here.</div></div>'
       +'</div>'
-      +'<p style="font-size:.85rem;color:#475569">Every class is pushed with its own register and its own school days. A class that cannot be pushed is NAMED with the reason — it is never skipped silently.</p>'
+      +'<p style="font-size:.85rem;color:#475569">Every class is pushed with its own register and its own school days. A class that cannot be pushed is NAMED with the reason — it is never skipped silently, and each class shows which of its subjects received nothing.</p>'
       +'<div id="apa-out"></div>',
       '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'
       +'<button class="btn btn-primary" onclick="AT.runPushAllClasses()">🚀 Push every class</button>');
@@ -710,6 +724,7 @@ const AT={
     const session=(document.getElementById('apa-session')||{}).value||'';
     const start=(document.getElementById('apa-start')||{}).value||'';
     const end=(document.getElementById('apa-end')||{}).value||'';
+    const bulkColumn=(document.getElementById('apa-column')||{}).value||'';
     if(!term||!session||!start||!end){ toast('Choose the term, session and the two dates.','warning'); return; }
     if(!out) return;
     out.innerHTML='<p class="pulse">Pushing…</p>';
@@ -720,11 +735,16 @@ const AT={
     }catch(_){ }
     if(!classes.length) classes=(this._classes||[]).slice();
     if(!classes.length){ out.innerHTML='<div class="notice notice-error">No classes are registered, so there is nothing to push.</div>'; return; }
+    /* one query for the school's whole design — the coverage of every class is then free */
+    try{
+      const c=await sb.from('assessment_columns').select('name,max_mark,subject,class,term,session,source').limit(4000);
+      this._bulkCols=((c&&c.data)||[]).filter(x=>window.SCCols?SCCols.periodOk(x,{term,session}):true);
+    }catch(_){ this._bulkCols=null; }
     const results=[];
     for(const cls of classes){
       let row={cls:cls, ok:false, marks:0, days:0, chances:0, missing:[], error:''};
       try{
-        const r=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:false,p_column:null});
+        const r=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:false,p_column:bulkColumn||null});
         if(r&&r.error) row.error=r.error.message||String(r.error);
         else{
           const d=(r&&r.data)||{};
@@ -744,6 +764,12 @@ const AT={
         if(card.ok){ row.marks=Number(row.marks||0)+card.scoreRows; row.ok=true; }
         else if(!row.column) row.missing=(row.missing||[]).concat(card.error?[card.error]:[]);
       }catch(_){ }
+      /* item 14 — a class line states which of ITS subjects received nothing */
+      try{
+        const cov=await this._attendanceCoverage(cls,term,session,null,this._bulkCols||null);
+        row.gotNothing=(cov&&cov.gotNothing)||[];
+        row.coverage=cov;
+      }catch(_){ }
       results.push(row);
       out.innerHTML=this._pushAllHtml(results, classes.length);
     }
@@ -755,10 +781,13 @@ const AT={
     const rows=results.map(r=>'<tr><td><b>'+esc(r.cls)+'</b></td><td>'+(r.ok?'✅':'⚠️')+'</td><td>'+r.days+'</td><td>'+r.chances+'</td><td>'+r.marks+'</td>'
       +'<td style="font-size:.8rem">'+(r.column?'<b>'+esc(r.column)+'</b>'+(r.scoreRows!=null?' <small>('+r.scoreRows+' scored)</small>':''):'<span style="color:#b91c1c">no admin heading</span>')+'</td>'
       +'<td style="font-size:.8rem">'+(r.missing&&r.missing.length?'<span style="color:#92400e">'+esc(r.missing.join(', '))+'</span>':'—')+'</td>'
+      +'<td style="font-size:.8rem">'+(r.gotNothing&&r.gotNothing.length
+          ? '<span style="color:#b91c1c" title="These subjects have no Attendance heading, so they received nothing">'+r.gotNothing.length+' got nothing: '+esc(r.gotNothing.slice(0,4).join(', '))+(r.gotNothing.length>4?' …':'')+'</span>'
+          : (r.coverage&&!r.coverage.unmapped?'<span style="color:#166534">every subject covered</span>':'<span style="color:#b45309">no subjects mapped</span>'))+'</td>'
       +'<td style="font-size:.8rem;color:#b91c1c">'+esc(r.error||'')+'</td></tr>').join('');
     return '<div class="notice" style="background:'+(okN===results.length?'#f0fdf4;border-color:#86efac;color:#166534':'#fffbeb;border-color:#fcd34d;color:#78350f')+'" id="apa-summary">'
       +'<b>'+okN+' of '+results.length+' class(es) written</b>'+(results.length<total?' · still working…':'')+'</div>'
-      +'<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Class</th><th></th><th>School days</th><th>Chances</th><th>Marks written</th><th>Admin heading used</th><th>No heading found</th><th>Reason</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+      +'<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Class</th><th></th><th>School days</th><th>Chances</th><th>Marks written</th><th>Admin heading used</th><th>No heading found</th><th>Subjects that got nothing</th><th>Reason</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
   },
 
   /* V12.94 (round 60) — THE PER-DAY BOARD. Learners down, school days across,
@@ -868,8 +897,35 @@ const AT={
      Attendance is a fraction of the days the school was OPEN. Without a place to
      record public holidays, mid-term breaks and closures, the denominator had to
      guess (it guessed "the days a clerk marked"). This is that place. */
+  /* ==================================================================
+     V13.1 (item 15) — "Applies to" must list the CLASSES.
+     ------------------------------------------------------------------
+     "The Applies to dropdown has only whole school — it must list classes."
+
+     It was built from `AT._classes`, an array that only fills once a register has been
+     opened during this visit, so on a fresh visit a class closure could not be declared
+     at all. The list is now read from the school (classes, then the roll), and the note
+     under the box explains the only case where it can still be short.
+     ================================================================== */
+  async schoolClasses(){
+    let list = [];
+    try{
+      const r = await sb.from('classes').select('name').order('name').limit(400);
+      if(r && !r.error) list = (r.data||[]).map(x=>String((x&&x.name)||x||'').trim());
+    }catch(_){ }
+    if(!list.filter(Boolean).length){
+      try{
+        const r2 = await sb.from('students').select('class').limit(20000);
+        list = [...new Set(((r2&&r2.data)||[]).map(x=>String((x&&x.class)||'').trim()))];
+      }catch(_){ }
+    }
+    list = [...new Set(list.filter(Boolean))].sort();
+    if(list.length) this._classes = list;
+    return list;
+  },
   async openClosures(){
     if(!window.sb){ toast('Database not configured.','warning'); return; }
+    const classes = await this.schoolClasses();
     let rows=[], err='';
     try{ const r=await sb.from('school_holidays').select('id,day,label,class').order('day').limit(500);
          if(r&&r.error) err=r.error.message; rows=(r&&r.data)||[]; }catch(e){ err=String(e.message||e); }
@@ -883,7 +939,9 @@ const AT={
       +'<div class="form-group"><label>Date</label><input class="form-input" type="date" id="hol-day"></div>'
       +'<div class="form-group"><label>Reason</label><input class="form-input" id="hol-label" placeholder="Public holiday / mid-term break"></div>'
       +'<div class="form-group"><label>Applies to</label><select class="form-input" id="hol-class"><option value="*">Whole school</option>'
-      +((window.AT&&AT._classes)||[]).map(c=>'<option value="'+esc(c)+'">Class '+esc(c)+'</option>').join('')+'</select></div></div>'
+      +classes.map(c=>'<option value="'+esc(c)+'">Class '+esc(c)+'</option>').join('')+'</select>'
+      +(classes.length?'':'<div style="font-size:.76rem;color:#b45309;margin-top:4px">No classes are recorded yet, so only a whole-school closure can be declared here. Add the classes once on the Classes page and they appear in this list.</div>')
+      +'</div></div>'
       +'<button type="button" class="btn btn-primary" onclick="AT.addClosure()">+ Add closed day</button>'
       +'<div class="table-wrap" style="max-height:280px;overflow:auto;margin-top:12px"><table><thead><tr><th>Date</th><th>Reason</th><th>Applies to</th><th></th></tr></thead><tbody>'
       +(list||'<tr><td colspan="4" style="color:#64748b">No closures recorded — every weekday in the term is a school day.</td></tr>')
@@ -1061,20 +1119,55 @@ const AT={
     try{
       const CC=window.SCCanon;
       const cols=(this._cols||[]).filter(c=>!CC||!CC.machineMade(c));
-      const rank=c=>{const r=CC?CC.roleOf(c.name):''; return r==='attendance'?0:(r?2:1);};
-      return cols.slice().sort((a,b)=>rank(a)-rank(b)||Number(a.position||0)-Number(b.position||0))
-        .map(c=>{const r=CC?CC.roleOf(c.name):'';
-          return '<option value="'+esc(c.name)+'">'+esc(c.name)+' · max '+esc(String(c.max_mark))
-            +(r?' — '+esc(CC.roleLabel(r)):'')+'</option>';}).join('');
+      if(!cols.length) return '<option value="" disabled>— no admin heading is designed for this term yet —</option>';
+      /* ==================================================================
+         ROUND 79 (item 6) — THE ADMIN'S HEADINGS WERE MISSING FROM THIS LIST.
+         ------------------------------------------------------------------
+         `loadColumnsFor('*')` kept only headings whose class is school-wide, so every
+         heading the school designed while one class was selected — Assignment, C/A 1,
+         C/A 2, CBT Exam, Attendance, Paper Exam — was filtered out here and the drop-down
+         offered a single line: "Each class's own Attendance column". The admin's own
+         design was invisible on the one screen that needs to aim a score at it.
+
+         Every heading of the period is now offered, once per NAME (that is what the push
+         takes), labelled with the classes it covers. A heading used by every class says
+         so; one used by a single class says which, so nobody aims a whole-school push at
+         a heading that only exists for JSS 3.
+         ================================================================== */
+      const byName = new Map();
+      cols.forEach(c => {
+        const name = String(c.name || '').trim();
+        if (!name) return;
+        const key = name.toLowerCase();
+        const cur = byName.get(key) || { name: name, max: 0, role: CC ? CC.roleOf(name) : '', classes: new Set(), schoolWide: false, position: 1e9 };
+        cur.max = Math.max(Number(cur.max || 0), Number(c.max_mark || 0));
+        cur.position = Math.min(Number(cur.position), Number(c.position || 0));
+        const cl = String(c.class == null ? '' : c.class).trim();
+        if (!cl || cl === '*' || /^all( classes)?$/i.test(cl)) cur.schoolWide = true;
+        else cur.classes.add(cl);
+        byName.set(key, cur);
+      });
+      const rank = c => (c.role === 'attendance' ? 0 : (c.role ? 2 : 1));
+      return [...byName.values()]
+        .sort((a, b) => rank(a) - rank(b) || Number(a.position) - Number(b.position) || a.name.localeCompare(b.name))
+        .map(c => {
+          const scope = c.schoolWide ? ' — every class' : (c.classes.size ? ' — ' + [...c.classes].sort().slice(0, 4).join(', ') + (c.classes.size > 4 ? ' …' : '') : '');
+          return '<option value="' + esc(c.name) + '">' + esc(c.name) + ' · max ' + esc(String(c.max))
+            + (c.role ? ' — ' + esc(CC.roleLabel(c.role)) : '') + esc(scope) + '</option>';
+        }).join('');
     }catch(_){ return ''; }
   },
   async loadColumnsFor(cls,term,session){
     try{
       const r=await sb.from('assessment_columns').select('name,max_mark,subject,position,class,term,session,source').limit(4000);
       const t=window.SCCols;
+      /* ROUND 79 (item 6) — `cls === '*'` means "EVERY CLASS" (the whole-school push):
+         every heading of the period is kept, whatever class designed it. */
+      const all = String(cls == null ? '' : cls).trim() === '*';
       this._cols=((r&&r.data)||[]).filter(c=>{
         if(!t) return true;
         if(!t.periodOk(c,{term:term||'',session:session||''})) return false;
+        if(all) return true;
         const rank=t.classRank(c,{class:cls});
         return rank!==2;                     /* this class, or school-wide */
       });
@@ -1099,6 +1192,102 @@ const AT={
       if(!r.error && Array.isArray(r.data)) this._periods = r.data;
     }catch(_){ }
     return this._periods;
+  },
+  /* ==================================================================
+     V13.1 (items 3 / 12 / 14) — WHICH SUBJECTS GOT NOTHING, AND ONE CLICK TO FIX IT
+     ------------------------------------------------------------------
+     "Push attendance scores must land in an admin-predefined column, show which
+      subject(s) got nothing, and let us fix them."
+
+     A push writes a figure into a heading that the ADMIN designed. When a subject has no
+     such heading, the honest outcome is not "success" — it is "these three subjects got
+     nothing", named, with the fix beside them. So the coverage below is computed from the
+     same two sources the push itself uses (the Subjects page for what the class takes,
+     the dry run for what will actually receive a mark), and the repair creates the missing
+     heading ONLY when an administrator presses the button, one subject at a time, with
+     `source = 'admin'`. A push never creates a column on its own — that rule is what makes
+     the design the school's.
+     ================================================================== */
+  async _attendanceCoverage(cls, term, session, subj, cols){
+    /* `subj` is the dry run (what WILL receive a mark). `cols` is the design (what CAN).
+       The bulk push uses `cols` — one query for the whole school instead of a dry run per
+       class — and reaches the same verdict: a subject with no Attendance heading gets
+       nothing. */
+    let mapped = [];
+    try{
+      if(window.sb && window.SCSubjects){
+        let reg = this._subjectReg;
+        if(!reg || !reg.length){
+          const r = await sb.from('subjects').select('name,level,department,classes').order('name').limit(2000);
+          reg = this._subjectReg = (r && r.data) || [];
+        }
+        if(reg.length) mapped = SCSubjects.forClass(reg, { class: cls }, []) || [];
+      }
+    }catch(_){ }
+    const received = {};
+    ((subj && subj.preview) || []).forEach(x=>{ const k=String(x.subject||'').trim().toLowerCase(); if(k) received[k]=x.column||''; });
+    if(cols && cols.length){
+      cols.forEach(c=>{
+        if(!/attend/i.test(String(c.name||''))) return;
+        const k=String(c.subject||'').trim().toLowerCase();
+        if(!k||k==='*'||k==='all'){ mapped.forEach(m=>{ received[String(m).toLowerCase()]=c.name||'Attendance'; }); return; }
+        received[k]=received[k]||c.name||'Attendance';
+      });
+    }
+    const gotNothing = mapped.filter(m=>!received[String(m).trim().toLowerCase()]);
+    const gotSome = mapped.filter(m=>received[String(m).trim().toLowerCase()]);
+    return { mapped, gotNothing, gotSome, received, unmapped: mapped.length===0 };
+  },
+  _coverageHtml(cov, cls, term, session){
+    if(!cov || cov.unmapped){
+      return '<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f">'
+        + '<b>This class has no subjects mapped on subjects.html.</b> The attendance figure still lands on the card header, but no subject can carry its own mark until the class is mapped. '
+        + '<a href="subjects.html" style="font-weight:800">Open Subjects →</a></div>';
+    }
+    const chips = (list, cls2) => list.map(x=>'<span style="display:inline-block;padding:2px 9px;border-radius:99px;margin:2px 4px 2px 0;font-size:.78rem;font-weight:700;background:'+cls2.bg+';color:'+cls2.fg+'">'+esc(x)+'</span>').join('');
+    const nothing = cov.gotNothing;
+    return '<h4 style="margin:14px 0 4px">Which subjects actually received the mark</h4>'
+      + '<div style="font-size:.84rem;line-height:1.9">'
+      + '<div>✅ <b>'+cov.gotSome.length+'</b> subject(s) have an Attendance heading of their own:'+(cov.gotSome.length?' '+chips(cov.gotSome,{bg:'#dcfce7',fg:'#166534'}):' <i>none</i>')+'</div>'
+      + '<div style="margin-top:6px">'+(nothing.length
+          ? '⚠ <b>'+nothing.length+'</b> subject(s) would get <b>nothing</b>: '+chips(nothing,{bg:'#fee2e2',fg:'#991b1b'})
+          : '✅ Every subject this class takes has an Attendance heading.')+'</div></div>'
+      + (nothing.length
+        ? '<div style="margin-top:8px"><button type="button" class="btn btn-outline" style="border-color:#fca5a5;color:#b91c1c" onclick="AT.fixCoverage('
+          + JSON.stringify(cls||'').replace(/"/g,'&quot;') + ',' + JSON.stringify(term||'').replace(/"/g,'&quot;') + ','
+          + JSON.stringify(session||'').replace(/"/g,'&quot;') + ',' + JSON.stringify(nothing).replace(/"/g,'&quot;') + ')">➕ Give these '
+          + nothing.length + ' subject(s) an Attendance heading</button>'
+          + '<div style="font-size:.76rem;color:#64748b;margin-top:4px">You press it, so you design it: a heading called <b>Attendance</b> is added for exactly those subjects, on the maximum you are shown, for this class, term and session. A push never does this by itself.</div></div>'
+        : '');
+  },
+  /* the repair is an ADMIN action, named subject by subject, and re-runnable safely */
+  async fixCoverage(cls, term, session, subjects){
+    const list = (Array.isArray(subjects)?subjects:[]).filter(Boolean);
+    if(!list.length){ toast('Nothing to add.','info'); return; }
+    if(!this._isAdmin || !this._isAdmin()){ toast('Only an administrator can add a report-card heading.','warning',7000); return; }
+    const max = Number(prompt('Attendance heading maximum for each of these ' + list.length + ' subject(s):\n\n' + list.join('\n'), '10'));
+    if(!max || max <= 0){ toast('Nothing was created — a maximum is required.','info',6000); return; }
+    let made = 0, skipped = 0, failed = [];
+    for(const sub of list){
+      try{
+        const dup = await sb.from('assessment_columns').select('id,name,subject,class,term,session').eq('name','Attendance').eq('subject',sub).eq('class',cls).eq('term',term).eq('session',session).limit(1);
+        if(dup && !dup.error && (dup.data||[]).length){ skipped++; continue; }
+        const ins = await sb.from('assessment_columns').insert({ name:'Attendance', max_mark:max, subject:sub, class:cls, term, session, position:5, source:'admin' });
+        if(ins && ins.error) throw new Error(ins.error.message);
+        made++;
+      }catch(e){ failed.push(sub + ': ' + (e.message||e)); }
+    }
+    openModal('➕ Attendance headings',
+      '<div class="notice" style="background:'+(failed.length?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+      + '<b>'+made+' heading(s) created</b>'+(skipped?' · '+skipped+' already existed':'')+(failed.length?' · '+failed.length+' failed':'')
+      + '</div>'+(failed.length?'<ul style="font-size:.84rem;color:#b45309">'+failed.map(f=>'<li>'+esc(f)+'</li>').join('')+'</ul>':'')
+      + '<p style="font-size:.85rem;color:#475569">Each one is an ordinary administrator heading: rename it, change its maximum or delete it on the report-card page. Push the attendance figures again and every subject above will receive its own mark.</p>',
+      '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+      +'<button class="btn btn-primary" onclick="closeModal();AT.pushToReports()">🚀 Push attendance again</button>');
+  },
+  _isAdmin(){
+    const r = String((window.SC_PROFILE && (SC_PROFILE.role||SC_PROFILE.user_role)) || (window.App && App.role) || '').toLowerCase();
+    return ['admin','super admin','superadmin','principal','school admin'].includes(r) || r === '';
   },
   async pushToReports(){
     const cls=document.getElementById('at-class').value;
@@ -1243,8 +1432,13 @@ const AT={
     /* ---- 4. the per-SUBJECT figures: a dry run first, so the preview shows
        exactly which subject columns would receive an attendance mark ---- */
     let subj={ok:false,dry_run:true,preview:[],subjects:0,warning:''};
+    /* V13.1 (items 3/12) — the administrator's chosen column must be read BEFORE the dry
+       run, because the dry run is what the preview is built from. It used to be read off
+       `this._pushJob`, which is only set after the dry run, so the preview always described
+       the server's default heading while the push used the chosen one. */
+    const chosen=(document.getElementById('atp-column')||{}).value||'';
     try{
-      const dr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:true,p_column:(this._pushJob&&this._pushJob.column)||null});
+      const dr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:true,p_column:chosen||null});
       if(dr&&!dr.error&&dr.data) subj=dr.data;
       else if(dr&&dr.error) subj.warning=dr.error.message||String(dr.error);
     }catch(e){ subj.warning=String(e.message||e); }
@@ -1259,8 +1453,8 @@ const AT={
        the page never passed it, so the school could not say WHICH column the
        attendance figure should land in. The selector below is that choice; blank
        means "the class's own Attendance column", which is the default. */
-    const chosen=(document.getElementById('atp-column')||{}).value||'';
     this._pushJob={cls,term,session,start,end,column:chosen};
+    const cov=await this._attendanceCoverage(cls,term,session,subj);
     openModal('🚀 Attendance → report sheets · '+esc(cls)+' — preview',
       '<div class="notice" style="background:'+(overwrite?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0f9ff;border-color:#bae6fd;color:#075985')+'">'
       +'<b>'+fresh+' new</b> · <b>'+overwrite+' will be OVERWRITTEN</b> · '+same+' already identical.'
@@ -1270,13 +1464,23 @@ const AT={
       +'Present + late days count as attendance; the column lands on every subject row of the sheet.</p>'
       +'<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Learner</th><th>Admission</th><th>On the sheet now</th><th>Will become</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
       +this._attHeadingHtml(cardDry,true)
+      /* V13.1 (items 3/12) — ONE COLUMN, SAID OUT LOUD. If the administrator chose a heading
+         other than the one the report card reads for its own attendance figure, the preview
+         must say so instead of letting two headings disagree in silence. */
+      +(chosen && cardDry && cardDry.column && String(chosen).trim().toLowerCase()!==String(cardDry.column).trim().toLowerCase()
+        ? '<div class="notice" style="margin-top:8px;background:#f0f9ff;border-color:#bae6fd;color:#075985">'
+          +'You chose <b>'+esc(chosen)+'</b> — every subject\'s attendance mark is written there, scaled to its maximum. '
+          +'The card\'s own attendance figure (present / total) stays on <b>'+esc(cardDry.column)+'</b>, the heading the report card reads. '
+          +'Both are headings your school designed; neither is created by this push.</div>'
+        : '')
       +(subj.warning?'<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f">Per-subject attendance could not be previewed: '+esc(subj.warning)+'</div>':'')
       +((subj.preview||[]).length
         ? '<h4 style="margin:14px 0 4px">Attendance in each subject\'s own column</h4>'
           + '<p style="font-size:.82rem;color:#475569;margin:0 0 6px">'+Number(subj.subjects||0)+' subject(s) in this class. Where a subject has an <b>Attendance</b> column of its own, the percentage is scaled to that column\'s max and written there — and the same figure is stored per subject so the sheet can show it. Nothing is written until you confirm.</p>'
           + '<div class="table-wrap" style="max-height:220px;overflow:auto"><table><thead><tr><th>Learner</th><th>Subject</th><th>Attended</th><th>Score</th><th>Column</th></tr></thead><tbody>'+subjRows+'</tbody></table></div>'
           + ((subj.preview||[]).length>60?'<p style="font-size:.78rem;color:#64748b">Showing the first 60 of '+ (subj.preview||[]).length +'.</p>':'')
-        : '<p style="font-size:.82rem;color:#64748b;margin-top:8px">No subject in this class has its own <b>Attendance</b> column yet — the card-level figure will still land on every subject row. Add an Attendance column on the report-card page to give each subject its own mark.</p>')
+        : '<p style="font-size:.82rem;color:#64748b;margin-top:8px">No subject in this class has its own <b>Attendance</b> column yet — the card-level figure will still land on every subject row.</p>')
+      + this._coverageHtml(cov, cls, term, session)
       +(regError?'<div class="notice notice-error" style="margin-top:8px">'+esc(regError)+'</div>':''),
       '<button class="btn btn-outline" onclick="closeModal();AT.pushCancel()">Cancel</button>'
       +' <button class="btn btn-primary" onclick="AT.pushConfirm()">'+(overwrite?'⚠ Overwrite '+overwrite+' and push':'Push '+fresh+' figure(s)')+'</button>');
@@ -1286,7 +1490,12 @@ const AT={
   async pushConfirm(){
     const job=this._pushJob; this._pushJob=null;
     if(!job){toast('That preview has expired — press Push again.','warning',6000);return;}
+    /* V13.1 (items 3/12) — the administrator's chosen column lives on the JOB. It used to be
+       read back off `this._pushJob` AFTER that field had been cleared, so every push sent
+       p_column = null and the server fell back to its own guess: the operator's choice was
+       silently dropped. Carry it out of the job, and name it in the result. */
     const {cls,term,session,start,end}=job;
+    const chosenColumn=job.column||null;
     try{ if(window.closeModal) closeModal(); }catch(_){}
     const r=await sb.rpc('sc_push_attendance_to_reports',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end});
     if(r.error){toast(/could not find|does not exist|schema cache/i.test(r.error.message||'')?'Run database/complete-schema.sql once, then push again.':r.error.message,'danger',9000);return;}
@@ -1300,7 +1509,7 @@ const AT={
     /* the per-SUBJECT pass: same register, each subject's own Attendance column */
     let subjRes={ok:false};
     try{
-      const sr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:false,p_column:(this._pushJob&&this._pushJob.column)||null});
+      const sr=await sb.rpc('sc_push_attendance_per_subject',{p_class:cls,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:false,p_column:chosenColumn});
       if(sr&&!sr.error&&sr.data) subjRes=sr.data;
       else if(sr&&sr.error) subjRes={ok:false,error:sr.error.message||String(sr.error)};
     }catch(e){ subjRes={ok:false,error:String(e.message||e)}; }

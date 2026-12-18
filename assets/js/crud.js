@@ -2610,7 +2610,13 @@ if(['class','student_class','candidate_class','last_class'].includes(k))Object.a
     const d=doc.data||{},sc=window.SCHOOL||{},st=window.SC_SETTINGS||{},docType=(d.custom_type||d.type||doc.title||'Official Document').trim();
     let studentName = d.student || '', studentClass = '';
     if (studentName) {
-      try { const { data: stu } = await this.sb.from('students').select('full_name,class').ilike('full_name', studentName).maybeSingle(); if (stu) { studentName = stu.full_name; studentClass = stu.class || ''; } } catch(_){}
+      try {
+        /* only an exact name match may stamp a class onto the document */
+        const { data: stuList } = await this.sb.from('students').select('full_name,class').ilike('full_name', studentName).limit(5);
+        const _f = v => String(v == null ? '' : v).toLowerCase().replace(/\s+/g, ' ').trim();
+        const _hit = (stuList || []).filter(x => _f(x && x.full_name) === _f(studentName));
+        if (_hit.length === 1) { studentName = _hit[0].full_name; studentClass = _hit[0].class || ''; }
+      } catch(_){}
     }
     const today = CRUD.formatDate(new Date().toISOString());
     let body = String(doc.body || '').replace(/\[NAME\]/g, studentName || '[NAME]').replace(/\[CLASS\]/g, studentClass || '[CLASS]').replace(/\[DATE\]/g, today);
@@ -2673,8 +2679,12 @@ if(['class','student_class','candidate_class','last_class'].includes(k))Object.a
     let klass = '', adm = '';
     if (learner) {
       try {
-        const { data: stu } = await this.sb.from('students').select('full_name,class,admission_no').ilike('full_name', learner).limit(1);
-        const s0 = (stu || [])[0];
+        /* identity, not preference: only a row whose name really IS this learner is used,
+           so a transcript can never borrow another learner's class or admission number */
+        const { data: stu } = await this.sb.from('students').select('full_name,class,admission_no').ilike('full_name', learner).limit(5);
+        const _f = v => String(v == null ? '' : v).toLowerCase().replace(/\s+/g, ' ').trim();
+        const _hit = (stu || []).filter(x => _f(x && x.full_name) === _f(learner));
+        const s0 = _hit.length === 1 ? _hit[0] : null;
         if (s0) { learner = s0.full_name || learner; klass = s0.class || ''; adm = s0.admission_no || ''; }
       } catch (_) {}
     }
