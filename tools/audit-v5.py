@@ -205,8 +205,15 @@ ok('Official reports exclude implicit raw CBT/LMS data and preserve blank cells'
 # different spelling, and the map then showed one figure for every subject). What
 # must be true now: the key carries the subject, and a shared whole-class row is
 # distinguishable from a subject's own mark.
+# V13.3 (round 78) — the grid keeps the same rule, in a stronger shape. Instead of one
+# `map` keyed by an exact `_subjKey(subject)` (which lost a mark whose subject was spelled
+# differently from the one on screen), every mark is kept in a per-cell LIST and the cell
+# chooses by precedence: the screen's subject, then the COLUMN's own subject, then a
+# whole-class row. A subject's own mark is therefore never drawn as another subject's,
+# a whole-class row stays distinguishable (data-shared), and nothing is dropped for a
+# spelling. Blank must still never be saved as zero.
 ok('Report grid scopes scores by subject and does not save blank as zero',
-   ("map[ref + '|' + s.column_id + '|'" in rc) and ("_subjKey(raw)" in rc)
+   ("byCell" in rc) and ("_isWide" in rc) and ("cellFor" in rc) and ("_sameSub(s.subject, w)" in rc)
    and ("data-shared" in rc) and ("String(el.value||'').trim()===''" in rc))
 ok('Report card prints explicit promotion decision','loadPromotionStatus' in report and 'PROMOTION NOT YET DECIDED' in report and 'promotion-status' in report)
 ok('Bulk CBT push filters by purpose and delegates to authorized canonical server writer',all(x in report for x in ['openBulkCBTExportModal','be-class','be-subject','be-term','be-session','be-purpose','pushOneCBTExam',"rpc('sc_cbt_bulk_push_exam_v2'"]))
@@ -362,7 +369,12 @@ ok('V10.7 Explanation Standard injected + checked in every prompt','EXPLANATION_
 ok('V10.7 STEM & materials packs (multiline math + upload + link)',all(x in prompts7 for x in ['multiline_math','material_upload','material_link','ENCODING RULES (MANDATORY)','frac{NUMERATOR}{DENOMINATOR}'.replace('frac','\\\\frac')]))
 ok('V10.7 richtext engine shipped + exam player renders maths',(ROOT/'assets/js/cbt-richtext.js').exists() and 'CBTRich' in (ROOT/'cbt-exam.html').read_text() and 'cbt-richtext.js' in (ROOT/'cbt-exam.html').read_text())
 ok('V10.7 fee-discipline locks end-to-end',all(x in schema for x in ['sc_set_student_locks','sc_my_access_state','sc_report_hidden_for','portal_locked','report_lock_message']) and 'toggleStudentLock' in crud7 and 'bulkStudentLock' in crud7 and 'Portal access suspended' in app7 and 'sc-report-lock-banner' in app7)
-ok('V10.7 manual opening arrears end-to-end','opening_arrears' in schema and "'opening','term','Before School Connect'".replace("'opening','term'","'term'") in schema and 'opening_arrears' in crud7 and 'pre-School-Connect balance' in crud7)
+# V12.95 — the arrears line is now an INVOICE labelled "Before School Connect" (counted
+# exactly once), not a fee row written with term='term'. Assert the shipped contract.
+ok('V10.7 manual opening arrears end-to-end',
+   'opening_arrears' in schema and 'opening_arrears' in crud7 and 'pre-School-Connect balance' in crud7
+   and 'Before School Connect' in schema and 'sc_fee_opening_line' in schema
+   and "'opening balance'" in schema)
 ok('V10.7 community feed: server-side module filter + audience trigger','safeModuleRows' in app7 and 'sc_community_audience' in schema and 'trg_community_audience' in schema)
 ok('V10.7 calculator/keyboard exhaustive (hyperbolic, constants, stats groups)',all(x in engine7 for x in ['sinh','cosh','tanh','6.02214076E23','Vectors & more','Statistics','ⁿ√']))
 # V10.8 (pass 56): report-lock full block, fee ledger self-heal, read-aloud with Nigerian languages
@@ -592,7 +604,15 @@ ok('CBT library is single-list grouped, filterable and archivable',all(x in mana
 ok('Student term metrics are enterable and printed on reports',all(x in schema+rc+report for x in ['student_term_metrics','openMetrics','saveMetrics','height_cm','weight_kg','Blood pressure','loadStudentMetrics']))
 ok('Report assessment headings and maxima are dynamic admin settings',all(x in report+rc for x in ['assessmentLayout','dynamicScoreCell','scoreHead','editCol','saveColEdit','Heading shown on reports']))
 ok('Registered CBT mode uses admission-only official identity',all(x in schema+cbt for x in ['cbt_get_public_exam_v6','cbt_submit_v6','admission_required','there is no editable name field','data.candidate.full_name']))
-ok('Open/multi-subject CBT never dereferences an unassigned record',all(x in schema for x in ["candidate jsonb:='null'::jsonb",'identity_engine_version']) and schema.count("candidate jsonb:='null'::jsonb") >= 2)
+# V12.99 — this used to demand TWO copies of the guarded declaration, which was a
+# count of duplicate function definitions, not of guards: the schema used to define
+# cbt_get_public_exam_v6 twice and only the second one ever ran. The duplicate was
+# collapsed (tools/tighten-schema.py, for the 1 MB paste cap), so the check now asks
+# the stronger question — every function that declares `candidate` initialises it to
+# a safe null, so the open/multi-subject path cannot dereference an unassigned record.
+ok('Open/multi-subject CBT never dereferences an unassigned record',
+   "candidate jsonb:='null'::jsonb" in schema and 'identity_engine_version' in schema
+   and schema.count('candidate jsonb') == schema.count("candidate jsonb:='null'::jsonb"))
 login=(ROOT/'login.html').read_text();forgot=(ROOT/'forgot-password.html').read_text();css=(ROOT/'assets/css/style.css').read_text();analytics=(ROOT/'analytics.html').read_text();rubrics=(ROOT/'rubrics.html').read_text();transcripts=(ROOT/'transcripts.html').read_text()
 ok('Forgot-password recovery is available and redirects securely','forgot-password.html' in login and 'resetPasswordForEmail' in forgot and 'change-password.html?recovery=1' in forgot)
 ok('Navigation icon size is normalized across layouts','font-size: 18px !important' in css and '.app-nav-icon img,.app-nav-icon svg' in css)

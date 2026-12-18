@@ -116,7 +116,7 @@ const ReportEngine = {
      sample document's five score bands. This removes the old split-brain bug:
      staff entered a subject scoresheet successfully, but printable documents
      queried only `results` and showed blank/old figures. */
-  async loadAssessmentRows(ctx, students, scope){
+  async loadAssessmentRows(ctx, students, scope, _nest){
     const db=this.sb || (typeof sb!=='undefined'?sb:null); if(!db)return {rows:[],configured:false,columns:[]};
     /* V12.88 (items 3, 6, 7) — WHY EVERY PUSH "SUCCEEDED" AND NOBODY COULD SEE IT.
        The old loader asked the database for columns with eq('term','First Term')
@@ -132,7 +132,27 @@ const ReportEngine = {
     const T=window.SCTerm||null;
     const sameTxt=(a,b)=>T?T.same(a,b):String(a==null?'':a).trim().toLowerCase()===String(b==null?'':b).trim().toLowerCase();
     const clsEq=(a,b)=>T?T.classEq(a,b):String(a==null?'':a).trim().toLowerCase()===String(b==null?'':b).trim().toLowerCase();
-    const perOK=(r)=>!T?true:T.periodEq(r,{term:ctx.term,session:ctx.session});
+    /* ==================================================================
+       ROUND 78 — A BLANK PERIOD IS NOT A DIFFERENT PERIOD.
+       ------------------------------------------------------------------
+       "Virtually every authentic record for every subject for every class can no
+        longer be seen."
+
+       `periodEq` compares text. A column whose `term`/`session` are EMPTY — every
+       column created before the period was enforced, every column a push made from
+       another page, every column imported from a spreadsheet — therefore failed the
+       comparison. When that was the only set of columns, `inPeriod` came back empty,
+       `configured` became false, and the sheet fell back to the legacy `results`
+       table, which is empty: the card said "no records" while the marks sat in
+       `report_scores` untouched.
+
+       A blank field is now a WILDCARD (unknown, so it matches). A period that is
+       present and different is still honoured, and a real mismatch is still named.
+       ================================================================== */
+    const _blankP=(v)=>!String(v==null?'':v).trim();
+    const _normP=(v)=>String(v==null?'':v).toLowerCase().replace(/[^a-z0-9]+/g,'');
+    const _fieldOk=(a,b)=>_blankP(a)||_blankP(b)||(T?T.same(a,b):_normP(a)===_normP(b));
+    const perOK=(r)=>_fieldOk(r&&r.term,ctx.term)&&_fieldOk(r&&r.session,ctx.session);
     try{
       /* V12.94 (round 57) — THE ENGINE ASKED FOR ONE CLASS'S COLUMNS TOO.
          `.eq('class', ctx.class)` is byte equality, so every column the admin
@@ -164,14 +184,87 @@ const ReportEngine = {
       }
       if(!allCols.length)return {rows:[],configured:false,columns:[]};
       /* the period filter, done the way a human would */
-      const inPeriod=allCols.filter(perOK);
+      /* ==================================================================
+         ROUND 78 — THE COLUMNS ARE FOR ANOTHER PERIOD; THE MARKS ARE FOR THIS ONE.
+         ------------------------------------------------------------------
+         If no column matches the period on screen, this returned `configured:false`
+         and the sheet fell back to the legacy table — which is empty — so a class
+         with a full term of marks produced "no records" for every learner, every
+         subject. A column is a CONTAINER, not a claim about who owns the mark: each
+         score row still has to name the requested term and session to be printed
+         (see `scoped` below), so using the class's own columns and saying so is both
+         safe and honest. The sheet explains it; nothing is invented and no mark from
+         another period is printed.
+         ================================================================== */
+      let inPeriod=ctx.__borrow?allCols.slice():allCols.filter(perOK);
       if(!inPeriod.length){
-        return {rows:[],configured:false,columns:[],periodMismatch:true,
-          diagnostic:(window.SCTerm?SCTerm.diagnose(allCols,{term:ctx.term,session:ctx.session}).message
-            :'Report columns exist for another term/session.'),
-          allColumns:allCols};
+        /* ==================================================================
+           ROUND 78 — THE COLUMNS ARE FOR ANOTHER PERIOD; THE MARKS ARE NOT LOST.
+           ------------------------------------------------------------------
+           This used to return `configured:false` with nothing else, and the sheet
+           fell back to the legacy table — which is empty — so a class with a full
+           term of marks produced "no records" for every learner, every subject.
+
+           The flag and the sentence STAY (a mismatch must be reported, not hidden:
+           t76 holds us to that). What is added is the evidence itself: the pack is
+           re-read under the period THOSE COLUMNS carry, and returned in `otherPeriod`
+           with the period named. Every sheet then prints it in its own band —
+           "recorded for First Term · 2026/2027" — so the marks are visible without
+           ever being passed off as this term's marks.
+           ================================================================== */
+        let _opTerm='', _opSess='';
+        try{
+          const tally={}; allCols.forEach(c=>{ const k=String(c.term||'')+'\u0000'+String(c.session||''); if(!String(c.term||'').trim()&&!String(c.session||'').trim())return; tally[k]=(tally[k]||0)+1; });
+          const best=Object.keys(tally).sort((a,b)=>tally[b]-tally[a])[0];
+          if(best){ const parts=best.split('\u0000'); _opTerm=parts[0]||''; _opSess=parts[1]||''; }
+          else { _opTerm=String((allCols[0]&&allCols[0].term)||''); _opSess=String((allCols[0]&&allCols[0].session)||''); }
+        }catch(_){ }
+        const diagnostic=(window.SCTerm?SCTerm.diagnose(allCols,{term:ctx.term,session:ctx.session}).message
+          :'Report columns exist for another term/session.');
+        /* (a) ARE THERE MARKS FOR *THIS* PERIOD IN THOSE COLUMNS?
+           A column is a container. If the marks a learner actually has carry this
+           term and session, the sheet must print them, whatever period the container
+           was designed for — with one sentence saying so. Nothing from another period
+           is printed: `scoped` still drops those rows. */
+        if(!_nest && allCols.length){
+          try{
+            const borrow=await this.loadAssessmentRows(Object.assign({},ctx,{__borrow:true}),students,scope,true);
+            if(borrow && (borrow.rows||[]).length){
+              return Object.assign({},borrow,{periodFallback:true,
+                periodNote:'The columns this class uses are designed for '+String((allCols[0]&&allCols[0].term)||'another term')
+                  +(allCols[0]&&allCols[0].session?' · '+String(allCols[0].session):'')
+                  +'; the marks printed here are the ones recorded for '+String(ctx.term||'this term')+'.'});
+            }
+          }catch(_){ }
+        }
+        /* (b) NO MARKS FOR THIS PERIOD AT ALL — so the marks that DO exist are for
+           another period. They are returned in their own band, labelled with the
+           period they carry, never passed off as this term's. */
+        let other=null;
+        if(!_nest && allCols.length){
+          try{
+            const sub=await this.loadAssessmentRows(Object.assign({},ctx,{term:_opTerm,session:_opSess}),students,scope,true);
+            if(sub && (sub.rows||[]).length) other={rows:sub.rows,columns:sub.columns||[],term:_opTerm,session:_opSess};
+          }catch(_){ }
+        }
+        return {rows:[],configured:false,columns:[],periodMismatch:true,diagnostic,
+          allColumns:allCols,otherPeriod:other};
       }
-      const cols=ctx.subject?inPeriod.filter(c=>c.subject==='*'||sameTxt(c.subject,ctx.subject)):inPeriod;
+      const _looseSubj=(a,b)=>{
+        const k=v=>String(v==null?'':v).toLowerCase().replace(/[^a-z0-9]+/g,'');
+        const x=k(a),y=k(b);
+        if(!x||!y)return true;
+        if(x===y)return true;
+        const n=Math.min(4,x.length,y.length);
+        return n>=3&&x.slice(0,n)===y.slice(0,n);
+      };
+      let _subjFallback=false;
+      let cols=inPeriod;
+      if(ctx.subject){
+        const narrowed=inPeriod.filter(c=>String(c.subject||'').trim()==='*'||sameTxt(c.subject,ctx.subject)||_looseSubj(c.subject,ctx.subject));
+        if(narrowed.length)cols=narrowed;
+        else { cols=inPeriod; _subjFallback=true; }
+      }
       if(!cols.length)return {rows:[],configured:false,columns:[]};const ids=cols.map(c=>c.id);
       /* report_scores: filter by column only, then match the period/section in
          JavaScript — the same tolerance, for the same reason. */
@@ -193,13 +286,21 @@ const ReportEngine = {
         /* the subject is matched here, not in SQL: a '*' column is for every
            subject, so its marks are kept whatever label they carry */
         if(!ctx.subject)return true;
+        if(!String(r.subject||'').trim()||String(r.subject||'').trim()==='*')return true; /* class-wide mark */
         if(subjOK(r.subject,ctx.subject))return true;
+        if(_looseSubj(r.subject,ctx.subject))return true;
+        /* a mark sitting in a column of THIS subject's sheet belongs on this sheet,
+           whatever label the writer put on the row */
         const col=cols.find(c=>String(c.id)===String(r.column_id));
+        if(col) return true;
         return !!(col && String(col.subject||'').trim()==='*');
       });
       const allowed=scoped.filter(r=>(!ctx.student||this._studentMatch(r,ctx.student))&&this.allowRowForScope(r,scope));
       const groups=new Map();
       let _noSubjectRows=0;
+      const _unattached=[];                     /* round 78 — marks with no subject, never lost */
+      const _keep=(x)=>{_unattached.push(x);return x;};
+      const _colName=(cid)=>{ const c=(cols||[]).find(x=>String(x.id)===String(cid)); return c?String(c.name||''):''; };
       allowed.forEach(r=>{
         /* V12.94 (round 57) — THE SAME MARK, SPELLED DIFFERENTLY, MADE A NEW ROW.
            The key was the raw student id + the raw subject string. A school-wide
@@ -223,9 +324,30 @@ const ReportEngine = {
           return (sj && sj!=='*')?sj:'';
         };
         const _rowSubject=(r)=>String((r&&r.subject)||'').trim()||_colSubject(r&&r.column_id);
-        const _subj=_rowSubject(r);
-        if(!_subj){ _noSubjectRows++; return; }                     /* round 77 — never invent a subject */
-        if(window.SCSubjects&&SCSubjects.junk&&SCSubjects.junk(_subj)){ return; }  /* round 77 — "subject" is not one */
+        /* ==================================================================
+           ROUND 78 — NOTHING IS DROPPED FOR WANT OF A LABEL.
+           ------------------------------------------------------------------
+           Round 77 stopped inventing the word "Subject" — right — but it also threw
+           the row away, and the school's marks went with it. A mark whose row names no
+           subject is a CLASS-WIDE mark (the grid has always read `*` and blank that
+           way). It is now attributed, in this order:
+
+             1. the subject of the COLUMN it sits in, when that column names one;
+             2. otherwise it stays class-wide (`*`) and is carried in `unattached`,
+                printed in a clearly-labelled band on the sheet and named in the
+                audit — visible, never disguised as a subject called "Subject".
+
+           A junk HEADING ("subject", "score", "total") is still never printed; it
+           is carried in `unattached` too, so the marks behind it are not lost.
+           ================================================================== */
+        const _rawSubj=String((r&&r.subject)||'').trim();
+        const _isClassWide=(!_rawSubj||_rawSubj==='*');
+        let _subj=_isClassWide?(_colSubject(r&&r.column_id)||'*'):_rawSubj;
+        if(!_isClassWide&&window.SCSubjects&&window.SCSubjects.junk&&window.SCSubjects.junk(_subj)){
+          this._noteUnattached({reason:'not-a-subject',subject:_rawSubj,student:String((r&&r.student_name)||'')});
+          return;
+        }
+        if(_subj==='*'){ this._noteUnattached({reason:'no-subject',subject:'',column:_colName(r&&r.column_id)||'',student:String((r&&r.student_name)||''),score:this.n(r&&r.score)}); return; }
         const key=this.studentKey({admission_no:r.student_id_ref,student_name:r.student_name})+'|'+_foldSub(_subj);
         if(!groups.has(key))groups.set(key,{student_id:r.student_id||'',student_id_ref:r.student_id_ref||'',student_name:r.student_name||'',class:r.class||ctx.class||'',subject:_subj,term:r.term||ctx.term||'',session:r.session||ctx.session||'',scores:new Map()});
         groups.get(key).scores.set(String(r.column_id),this.n(r.score));
@@ -283,7 +405,9 @@ const ReportEngine = {
         this._unregisteredHeadings = _dropped;
       } catch (_) { }
       if(_noSubjectRows) this._noSubjectRows=_noSubjectRows;
-      return {rows:_final,configured:true,columns:cols,scoreRows:scoped.length,allColumns:allCols,noSubjectRows:_noSubjectRows};
+      try{ _unattached.forEach(x=>this._noteUnattached(x)); }catch(_){ }
+      return {rows:_final,configured:true,columns:cols,scoreRows:scoped.length,allColumns:allCols,noSubjectRows:_noSubjectRows,
+              subjectFallback:_subjFallback,unattached:_unattached};
     }catch(e){console.warn('Assessment-score adapter failed:',e);return {rows:[],configured:false,columns:[],error:e};}
   },
 
@@ -399,6 +523,10 @@ const ReportEngine = {
   },
   async loadContext(ctx={}){
     this._canon=null;
+    /* ROUND 78 — the roll-call of every mark this pass could not put on the sheet.
+       Nothing is ever dropped silently again: each entry is counted on the sheet and
+       named in Report Cards → Audit everything. */
+    this._unattached=[];
     const db = this.sb || (typeof sb !== 'undefined' ? sb : null);
     if (!db) throw new Error('Database not configured. Add Supabase keys in assets/js/config.js.');
     const klass = (ctx.class || ctx.className || '').trim();
@@ -506,6 +634,9 @@ const ReportEngine = {
        "successful" push shows nothing. It travels with the context so the page
        can print one sentence instead of an empty grid. */
     const diagnostic = assessmentPack.periodMismatch ? (assessmentPack.diagnostic||'') : '';
+    /* round 78 — the marks this context cannot claim, with the period they DO carry */
+    this._otherPeriod = assessmentPack.otherPeriod || null;
+    this._periodNote = assessmentPack.periodFallback ? (assessmentPack.periodNote||'') : '';
     if(assessmentPack.error) console.warn('Assessment columns could not be read:',assessmentPack.error.message||assessmentPack.error);
     const assessmentNormalized=_liveRosterGate(assessmentPack.rows||[]).map(r=>this.normalizeResult(r,allStudents||[]));
     // Once assessment columns exist for this report context, report_scores is the
@@ -563,15 +694,43 @@ const ReportEngine = {
             const ck=(window.SCSubjects&&SCSubjects.canonical)?SCSubjects.canonical(name):String(name||'').toLowerCase();
             return reg.find(x=>((window.SCSubjects&&SCSubjects.canonical)?SCSubjects.canonical(x.name):String(x.name||'').toLowerCase())===ck)||null;
           };
+          const _beforeMapping=normalized.length;
+          const _preMappingRows=normalized.slice();
           normalized=normalized.filter(r=>{
             const st=whoAmI(r);
             const mapped=(S.mappingSays&&reg.length)?S.mappingSays(_regRowOf(r.subject),klass):null;
-            if(mapped===false) return false;
+            /* ROUND 78 — an explicit mapping still decides what is PRINTED (round 64's
+               rule, and the reason the extraneous-subject fault stays fixed), but the
+               marks are no longer deleted from the school's record: they are counted on
+               the sheet and named in the audit, with a one-click "tick the subject" or
+               "remove the marks". Before this they were silently dropped here and the
+               school saw them on no sheet at all. */
+            if(mapped===false){
+              ['project','ca1','ca2','cbt','paper','total'].some(f=>Number(r[f])>0) &&
+                this._noteUnattached({reason:'off-mapping',subject:String(r.subject||''),student:String(r.student_name||'')});
+              return false;
+            }
             const anyMark=['project','ca1','ca2','cbt','paper','total'].some(f=>Number(r[f])>0);
             if(anyMark) return true;
             const off=S.offerings(reg,{class:klass,department:this._deptOf(st,reg,normalized)});
             return S.offered(r.subject, off.length?off:classSet);
           });
+          /* ==================================================================
+             ROUND 78 — A MAPPING THAT EXCLUDES EVERYTHING IS A MAPPING MISTAKE,
+             NOT A REPORT.
+             ------------------------------------------------------------------
+             When the Subjects page maps nothing to this class, `mappingSays` said
+             "no" to every row and this filter emptied the whole sheet: the class had
+             a full set of marks, and the card, the broadsheet and the teacher's sheet
+             all said "no records". An exclusion is only respected when something
+             survives it; if the mapping would exclude every recorded subject, every
+             subject is shown and the sheet says why. Nothing is deleted either way —
+             the audit still names the subjects the mapping excludes.
+             ================================================================== */
+          if(!normalized.length && _beforeMapping>0){
+            this._mappingIgnored=true;
+            normalized=_preMappingRows.slice();
+          }
           /* the subject a learner offers but did not sit still prints */
           const subjectsWithColumns=new Set((assessmentPack.columns||[]).map(c=>S.key(c.subject)));
           const have={};
@@ -748,8 +907,20 @@ const ReportEngine = {
       all = (r && r.data) || [];
     } catch (_) { }
     if (!all.length) { try { const r2 = await this.sb.from('students').select('*').limit(20000); all = (r2 && r2.data) || []; } catch (_) { } }
-    const kk = K(klass);
-    const inClass = all.filter(x => K(x.class) === kk && String(x.status || 'active').toLowerCase() !== 'left');
+    /* ROUND 78 — "JSS 1A" AND "JSS 1" ARE THE SAME CLASS FOR A ROSTER QUESTION.
+       This compared folded class names for EQUALITY, so a school whose roster says
+       "JSS 1A" produced an empty roster the moment the page asked for "JSS 1" —
+       and an empty roster made renderClass bail out with "no sheet was produced"
+       over marks that were sitting in the database. The base (arm stripped) now
+       answers for its arms and an arm answers for its base; a genuinely different
+       class still never matches. */
+    const baseOf = (v) => {
+      try { if (window.SCSubjects && SCSubjects.classBase) return K(SCSubjects.classBase(v)); } catch (_) {}
+      return K(String(v == null ? '' : v).replace(/\s*[-–—]?\s*[A-Za-z]$/, ''));
+    };
+    const kk = K(klass), kb = baseOf(klass);
+    const inClass = all.filter(x => (K(x.class) === kk || baseOf(x.class) === kb)
+      && String(x.status || 'active').toLowerCase() !== 'left');
     return { all, inClass, K, found: all.length > 0 };
   },
 
@@ -780,6 +951,98 @@ const ReportEngine = {
      belongs to no registered subject (a topic like "aquatic habitat", a section, a
      CBT label) is not printed at all — it is reported instead.
      ================================================================== */
+  /* ====================================================================
+     ROUND 78 — THE ROLL-CALL OF MARKS THAT COULD NOT BE PRINTED.
+     --------------------------------------------------------------------
+     Answers, in one place, the question the school actually asked: "did anything of
+     mine disappear?". `counts` is what the sheet prints; `items` is what the audit
+     lists, each with the one action that puts the mark back on a sheet:
+
+        off-mapping   a subject ticked OFF for this class carries marks
+                      → tick the subject for the class, or remove the marks
+        not-a-subject marks filed under a heading that is not on the Subjects page
+                      → re-file them under the right subject (one click)
+        no-subject    a mark in a column that names no subject at all
+                      → give the column its subject (one click)
+
+     Nothing here is deleted. Nothing here is invented.
+     ==================================================================== */
+  /* ROUND 78 — one register for the whole pass. Nested renders (a class sheet asks
+     the subject sheet for each learner) must not wipe the outer roll-call, so the
+     entries are unioned here and cleared only at the start of a top-level render. */
+  _noteUnattached(x){
+    this._unattached=this._unattached||[];
+    this._unattachedSeen=this._unattachedSeen||new Map();
+    const k=[x.reason,x.subject,x.column,x.student].join('|');
+    if(!this._unattachedSeen.has(k)) this._unattachedSeen.set(k,x);
+    this._unattached.push(x);
+  },
+  resetUnattached(){ this._unattached=[]; this._unattachedSeen=new Map(); this._otherPeriod=null; this._periodNote=''; },
+
+  /* ====================================================================
+     ROUND 78 — "YOUR MARKS FOR THE OTHER PERIOD ARE HERE."
+     --------------------------------------------------------------------
+     When the columns this class uses belong to a different term/session than the one
+     on screen, the engine must not pass their marks off as this term's (t76 holds us
+     to that, and rightly: a stale mark on a card is a lie). Nor may it print "no
+     records" over marks it can see. It prints them in their own band, with the period
+     they actually carry, so the school can see the evidence and fix the period.
+     ==================================================================== */
+  /* one sentence, when the sheet borrows a column designed for another period */
+  whyNote(){
+    const n=this._periodNote;
+    if(!n) return '';
+    return '<div class="re-why" style="margin-top:6px;font-size:11px;color:#475569"><b>Why these columns:</b> '+this.esc(n)+'</div>';
+  },
+
+  otherPeriodNote(){
+    const op=this._otherPeriod;
+    if(!op||!(op.rows||[]).length) return '';
+    const rows=(op.rows||[]).slice(0,40).map(r=>{
+      const tot=this.n(r.total), max=this.n(r.max);
+      return '<tr><td class="left">'+this.esc(String(r.student_name||r.admission_no||'—'))+'</td>'
+        +'<td class="left">'+this.esc(String(r.subject||'—'))+'</td>'
+        +'<td><b>'+this.esc(String(tot))+'</b>'+(max?'<span style="color:#64748b"> / '+this.esc(String(max))+'</span>':'')+'</td></tr>';
+    }).join('');
+    return `<div class="re-note re-other" style="margin-top:8px;font-size:12px;color:#1e3a8a;border:1px solid #93c5fd;background:#eff6ff;border-radius:8px;padding:8px">`
+      + `<b>${(op.rows||[]).length} mark(s) for this class are recorded for `
+      + this.esc(String(op.term||'another term')) + (op.session?' · '+this.esc(String(op.session)):'') + `.</b> `
+      + `They are <b>not</b> printed as this term's marks, and they are <b>not</b> deleted — here they are, exactly as saved:`
+      + `<div class="table-wrap" style="max-height:220px;overflow:auto;margin-top:6px"><table><thead><tr><th>Learner</th><th>Subject</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      + `<div style="margin-top:4px">To print them on this term's sheets, set the column's term/session to this term on the Report Cards page (Columns), or choose `
+      + this.esc(String(op.term||'')) + (op.session?' · '+this.esc(String(op.session)):'') + ` in the period selector above.</div></div>`;
+  },
+
+  unattachedReport(){
+    const items=[...((this._unattachedSeen&&this._unattachedSeen.size)?this._unattachedSeen.values():(this._unattached||[]))];
+    const counts={};
+    items.forEach(x=>{ counts[x.reason]=(counts[x.reason]||0)+1; });
+    const LABEL={ 'off-mapping':'in a subject ticked off for this class',
+                  'not-a-subject':'under a heading that is not a subject',
+                  'no-subject':'in a column that names no subject' };
+    return { total:items.length, counts, label:LABEL, items };
+  },
+
+  /* the line the school reads at the foot of every sheet */
+  unattachedNote(){
+    const r=this.unattachedReport();
+    if(!r.total) return '';
+    const bits=Object.keys(r.counts).map(k=>r.counts[k]+' '+r.label[k]);
+    /* a mark that names no subject has no column to be printed in — but its FIGURE is
+       the school's own record, so the figures are listed here, learner by learner, with
+       the column they were written into. Nothing is disguised as a subject. */
+    const shown=(r.items||[]).filter(x=>x.reason==='no-subject'&&x.score!=null).slice(0,12);
+    const list=shown.length
+      ? '<div style="margin-top:3px">' + shown.map(x=>this.esc(String(x.student||'—'))+' · '+this.esc(String(x.column||'column'))
+          + ': <b>'+this.esc(String(x.score))+'</b>').join(' &nbsp;·&nbsp; ')
+        + (r.counts['no-subject']>shown.length ? ' … and '+(r.counts['no-subject']-shown.length)+' more' : '') + '</div>'
+      : '';
+    return `<div class="re-note" style="margin-top:6px;font-size:11px;color:#92400e;border-top:1px dashed #f3c98b;padding-top:5px">`
+      + `<b>${r.total}</b> mark${r.total===1?'':'s'} could not be printed on this sheet: ${bits.join('; ')}. `
+      + `They are <b>kept</b>, not lost — Report Cards → 🧾 Audit everything lists every one and puts it back in a click.`
+      + list + `</div>`;
+  },
+
   _canonRows(rows, register){
     const S = window.SCSubjects;
     const list = register || [];
@@ -2245,7 +2508,15 @@ const ReportEngine = {
     const _nsub=x=>String(x||'').trim().toLowerCase().replace(/\s+/g,' ');
     const _hasMarks=sub=>(rows||[]).some(r=>_nsub(r.subject)===_nsub(sub)&&['project','ca1','ca2','cbt','paper','total'].some(f=>Number(r[f])>0));
     const _withheld=rows.filter(r=>r._unregistered).map(r=>String(r._unregistered));
-    if(_withheld.length) rows=rows.filter(r=>!r._unregistered);
+    if(_withheld.length){
+      /* ROUND 78 — these are marks filed under a heading that is not a subject
+         ("aquatic habitat", a topic). They must not become a column — t106 and the
+         school's own complaint — but they are no longer invisible: they are counted
+         on the sheet and listed, with a one-click re-file, in Report Cards → Audit. */
+      this._unattached=this._unattached||[];
+      rows.filter(r=>r._unregistered).forEach(r=>this._noteUnattached({reason:'not-a-subject',subject:String(r._unregistered||''),student:String(r.student_name||'')}));
+      rows=rows.filter(r=>!r._unregistered);
+    }
     const _allSubjects=this.subjects(rows);
     /* round 64 (item 3) — "CODING AND ROBOTICS" ON A JSS 2 SHEET.
        A heading survived because it was registered somewhere and carried marks from
@@ -3731,3 +4002,32 @@ const ReportPolicy = {
   }
 };
 document.addEventListener('DOMContentLoaded',()=>ReportPolicy.initAll());
+
+/* ======================================================================
+   ROUND 78 — EVERY SHEET CARRIES THE ROLL-CALL.
+   ----------------------------------------------------------------------
+   The note is appended once, at the outermost render, so a class sheet that
+   renders a subject sheet per learner does not print it a hundred times. The
+   roll-call is reset here, not in loadContext, because nested renders share it.
+   ====================================================================== */
+(function(){
+  let depth = 0;
+  ['renderClass','renderStudent','renderSubject'].forEach(function(fn){
+    const orig = ReportEngine[fn];
+    if (typeof orig !== 'function') return;
+    ReportEngine[fn] = async function(ctx){
+      const outer = depth === 0;
+      depth++;
+      try{
+        if (outer) { try{ ReportEngine.resetUnattached(); }catch(_){} }
+        let out = await orig.call(ReportEngine, ctx);
+        if (outer && typeof out === 'string') {
+          try { if (out.indexOf('re-note') === -1) out += ReportEngine.unattachedNote(); } catch(_){}
+          try { if (out.indexOf('re-other') === -1) out += ReportEngine.otherPeriodNote(); } catch(_){}
+          try { if (out.indexOf('re-why') === -1) out += ReportEngine.whyNote(); } catch(_){}
+        }
+        return out;
+      } finally { depth--; }
+    };
+  });
+})();

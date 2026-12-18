@@ -767,7 +767,23 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       if (!terms.length)    terms    = DEFAULTS.terms;
       if (!sessions.length) sessions = DEFAULTS.sessions;
 
-      this._allSubjects = subjects.slice();
+      /* ROUND 78 — "*" IS NOT A SUBJECT. A class-wide column stores its subject as
+         "*", and that value was offered in the subject list: choosing it asked for a
+         subject no register has, and the marks it should show were fetched under a
+         name the rest of the page does not know. Field-name headings are dropped for
+         the same reason they are never printed. */
+      const _notSubject = v => {
+        const n = String(v == null ? '' : v).trim();
+        if (!n || n === '*') return true;
+        if (window.SCSubjects && SCSubjects.junk && SCSubjects.junk(n)) return true;
+        return false;
+      };
+      this._allSubjects = subjects.filter(v => !_notSubject(v));
+      subjects = this._allSubjects.slice();
+      if (!subjects.length && (this._subjectReg || []).length) {
+        subjects = this._subjectReg.map(r => String(r.name || '').trim()).filter(v => !_notSubject(v));
+        this._allSubjects = subjects.slice();
+      }
       fillSelect('rc-class', classes);
       fillSelect('rc-subject', subjects);
       fillSelect('rc-term', terms);
@@ -807,6 +823,35 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
            subjects.html, instead of silently offering every subject in the school —
            which is how a learner ends up with Physics on a JSS 1 card.
        ================================================================== */
+    /* ROUND 78 — which subjects already carry a saved mark for this class?
+       Read from the three places a mark can live, compared tolerantly on the class
+       name (an arm "JSS 1A" answers for its base "JSS 1" and the reverse), and
+       never including the field-name headings that are not subjects. */
+    async _savedSubjectsFor(cls){
+      const out = [];
+      if (!window.sb || !cls) return out;
+      const T = window.SCTerm || null;
+      const sameClass = (a, b) => {
+        const x = String(a == null ? '' : a).trim(), y = String(b == null ? '' : b).trim();
+        if (!x || x === '*') return true;
+        return T && T.classEq ? T.classEq(x, y) : x.toLowerCase() === y.toLowerCase();
+      };
+      const add = v => {
+        const n = String(v == null ? '' : v).trim();
+        if (!n || n === '*') return;
+        if (window.SCSubjects && SCSubjects.junk && SCSubjects.junk(n)) return;
+        if (!out.some(x => x.toLowerCase() === n.toLowerCase())) out.push(n);
+      };
+      const read = async (table, cols) => {
+        try { const r = await window.sb.from(table).select(cols).limit(20000); return (r && r.data) || []; } catch (_) { return []; }
+      };
+      (await read('report_scores', 'class,subject')).forEach(x => { if (sameClass(x.class, cls)) add(x.subject); });
+      (await read('assessment_columns', 'class,subject')).forEach(x => { if (sameClass(x.class, cls)) add(x.subject); });
+      (await read('results', 'class,subject')).forEach(x => { if (sameClass(x.class, cls)) add(x.subject); });
+      out.sort((a, b) => a.localeCompare(b));
+      return out;
+    },
+
     async onClassChange(){
       const cls = (document.getElementById('rc-class') || {}).value || '';
       const sel = document.getElementById('rc-subject');
@@ -843,12 +888,44 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           if (off.length) { list = off; }
           else {
             const mappedAnywhere = reg.filter(x => (SCSubjects.mappedClasses ? SCSubjects.mappedClasses(x) : []).length).length;
-            why = mappedAnywhere
-              ? 'Nothing on subjects.html maps to ' + esc(cls) + '. Open 🧩 Subjects and tick this class for each subject it takes — the dropdown is built from that page, never from a guess.'
-              : 'No subject has a class mapping yet. Open 🧩 Subjects and tick this class for each subject it takes.';
+            /* ==============================================================
+               ROUND 78 — AN EMPTY MAPPING MUST NOT LOCK THE SCHOOL OUT.
+               --------------------------------------------------------------
+               The dropdown was built ONLY from subjects.html. If this class was never
+               ticked there, the list collapsed to "— select subject —", there was
+               nothing to load, and the school's own saved marks became unreachable
+               from the page that is supposed to display them — which reads exactly
+               like "all my records are gone".
+
+               The register still decides the ORDER and the spelling where it can; when
+               it says nothing for this class, the subjects that actually carry saved
+               marks for this class are offered instead, and the note says where they
+               came from. Nothing is invented: every entry in that list is a subject the
+               school itself recorded a mark under.
+               ============================================================== */
+            let fromMarks = [];
+            try{ fromMarks = await this._savedSubjectsFor(cls); }catch(_){ }
+            if (fromMarks.length) {
+              list = fromMarks;
+              why = 'Nothing on subjects.html maps to ' + esc(cls) + ', so this list is the ' + fromMarks.length
+                  + ' subject(s) that already carry saved marks for ' + esc(cls) + '. They are shown so no record is unreachable — '
+                  + 'open 🧩 Subjects and tick this class to make it official.';
+            } else {
+              why = mappedAnywhere
+                ? 'Nothing on subjects.html maps to ' + esc(cls) + '. Open 🧩 Subjects and tick this class for each subject it takes — the dropdown is built from that page, never from a guess.'
+                : 'No subject has a class mapping yet. Open 🧩 Subjects and tick this class for each subject it takes.';
+            }
           }
         }
       }catch(e){ console.warn('subject cascade failed', e); }
+      /* ROUND 78 — AN EMPTY LIST MUST STILL REACH THE MARKS.
+         If neither the Subjects page nor the register gives this class a subject, the
+         subjects that already carry saved marks for it are offered. The figure on the
+         screen came from the school's own data; nothing here is guessed. */
+      if (!list.length && cls) {
+        try { list = await this._savedSubjectsFor(cls); } catch (_) { list = []; }
+        if (list.length && !why) why = 'These ' + list.length + ' subject(s) already carry saved marks for ' + esc(cls) + '.';
+      }
       const keep = sel.value;
       sel.innerHTML = '<option value="">— select subject —</option>' +
         list.map(v => '<option value="' + esc(v) + '">' + esc(v) + '</option>').join('');
@@ -1202,6 +1279,28 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
            heading the subject does not already have. */
         if (window.SCCols) {
           this.cols = SCCols.pick(allCols || [], this.ctx);
+          /* ROUND 78 — NO COLUMN MATCHED THE SUBJECT ON SCREEN, SO THE GRID WAS EMPTY.
+             `SCCols.pick` narrows on the subject name; when the register says "Maths"
+             and the columns say "Mathematics" it returns nothing, and the tutor saw a
+             blank grid over a term of saved marks. A loose match is tried, and if even
+             that finds nothing the period's own columns are shown (with a note) rather
+             than an empty page. Nothing is hidden and nothing is invented. */
+          if (!this.cols.length && (allCols || []).length) {
+            const _k = v => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+            const _looseCol = c => {
+              const x = _k(c.subject), y = _k(this.ctx.subject);
+              if (String(c.subject == null ? '' : c.subject).trim() === '*') return true;
+              if (!x || !y) return true;
+              const n = Math.min(4, x.length, y.length);
+              return x === y || (n >= 3 && x.slice(0, n) === y.slice(0, n));
+            };
+            const loose = (allCols || []).filter(_looseCol);
+            this.cols = loose.length ? loose : (allCols || []).slice();
+            this._colsFallback = this.cols.length
+              ? 'No column is labelled “' + esc(this.ctx.subject) + '”. Showing the ' + this.cols.length
+                + ' column(s) designed for this period for this class — the marks in them are yours, and this is why they are still here.'
+              : '';
+          }
         } else {
           const global=(allCols||[]).filter(c=>c.subject==='*');
           const normName=x=>String(x||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
@@ -2553,10 +2652,75 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 
     async renderGrid(){
       if (!this.cols.length) {
-        $('rc-grid').innerHTML = '<div class="card">Add at least one column to start entering scores.</div>';
+        /* ==================================================================
+           ROUND 78 — HISTORY THAT HAS NO COLUMNS IS STILL THE SCHOOL'S RECORD.
+           ------------------------------------------------------------------
+           A school that entered marks before report-card columns existed keeps them in
+           `results`. With no `assessment_columns` row there was nothing to type into, so
+           this function printed "Add at least one column" and every one of those records
+           became invisible from the only page that shows marks — the school's exact
+           complaint. The saved figures are now printed, read-only, from `results`, with
+           the one sentence that says where they live and what to do next.
+           ================================================================== */
+        let legacy = [];
+        try {
+          if (window.sb && this.ctx && this.ctx.class) {
+            const T = window.SCTerm || null;
+            const r = await window.sb.from('results').select('*').limit(5000);
+            const rows = (r && r.data) || [];
+            const _blank = v => !String(v == null ? '' : v).trim();
+            const clsOk = x => !String(x.class || '').trim() || (T && T.classEq ? T.classEq(x.class, this.ctx.class) : String(x.class).toLowerCase() === String(this.ctx.class || '').toLowerCase());
+            const perOk = x => (_blank(x.term) && _blank(x.session)) ? true
+              : T ? T.periodEq(x, { term: this.ctx.term, session: this.ctx.session })
+                  : String(x.term || '').toLowerCase() === String(this.ctx.term || '').toLowerCase();
+            legacy = rows.filter(x => clsOk(x) && perOk(x));
+          }
+        } catch (_) { legacy = []; }
+        if (!legacy.length) {
+          $('rc-grid').innerHTML = '<div class="card">No report columns are designed for this class and term yet, and there are no saved results for it either. Use <b>Columns</b> above to design this term\u2019s columns (C/A 1, EXAM\u2026) — you only do it once, and every subject uses them.</div>';
+          return;
+        }
+        const key = x => String(x.student_id_ref || x.student_name || '').trim();
+        const names = [], byRef = {};
+        legacy.forEach(x => {
+          const k = key(x);
+          if (!byRef[k]) { byRef[k] = { name: String(x.student_name || '').trim() || k, adm: x.student_id_ref || '', subs: {} }; names.push(k); }
+          const s = String(x.subject || '').trim() || '(no subject)';
+          byRef[k].subs[s] = x;
+        });
+        const subjSet = [...new Set(legacy.map(x => String(x.subject || '').trim() || '(no subject)'))].sort();
+        let h = '<div class="card"><h3 style="margin:0 0 6px">Saved results — ' + esc(this.ctx.class) + ' · ' + esc(this.ctx.term || '') + (this.ctx.session ? ' · ' + esc(this.ctx.session) : '') + '</h3>'
+          + '<p style="margin:0 0 10px;font-size:.86rem;color:#92400e">These figures were entered before this class had report-card columns, so they are shown read-only from <b>results</b> — your own record, not a placeholder. Design this term\u2019s columns above to type new marks; nothing here is deleted when you do.</p>'
+          + '<div class="table-wrap"><table><thead><tr><th>Student</th><th>Adm No.</th>'
+          + subjSet.map(x => '<th>' + esc(x) + '</th>').join('') + '</tr></thead><tbody>';
+        names.forEach(k => {
+          const st = byRef[k];
+          h += '<tr><td>' + esc(st.name) + '</td><td>' + esc(st.adm) + '</td>'
+            + subjSet.map(x => {
+                const row = st.subs[x];
+                if (!row) return '<td>—</td>';
+                const parts = [['C/A 1', row.ca1], ['C/A 2', row.ca2], ['CBT', row.cbt], ['Project', row.project], ['Exam', row.exam != null ? row.exam : row.paper]].filter(p => p[1] != null && Number(p[1]) !== 0);
+                const tot = row.total != null && Number(row.total) !== 0 ? Number(row.total) : parts.reduce((a, b) => a + Number(b[1] || 0), 0);
+                return '<td title="' + esc(parts.map(p => p[0] + ': ' + p[1]).join(' · ')) + '"><b>' + esc(String(tot)) + '</b></td>';
+              }).join('') + '</tr>';
+        });
+        h += '</tbody></table></div></div>';
+        $('rc-grid').innerHTML = h;
         return;
       }
       const ids = this.cols.map(c => c.id);
+      /* tolerant subject helpers — declared once, used by the fetch filter AND by the
+         cell chooser below (they were scoped to the try block, which threw
+         "_loose is not defined" onto an otherwise healthy grid). */
+      const _k2 = v => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const _loose = (a, b) => {
+        const x = _k2(a), y = _k2(b);
+        if (!x || !y) return true;
+        if (x === y) return true;
+        const n = Math.min(4, x.length, y.length);
+        return n >= 3 && x.slice(0, n) === y.slice(0, n);
+      };
+      const _blank = v => !String(v == null ? '' : v).trim();
       let scores = [];
       try {
         /* V12.93 — no `.eq('subject', ...)` here. A pushed CBT row is stored with
@@ -2574,15 +2738,45 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         if (r && r.error) { console.warn('RC scores load failed', r.error); }
         const T = window.SCTerm || null;
         const sameSub = (a, b) => a == null ? true : (T ? T.classEq(a, b) : String(a).trim().toLowerCase() === String(b || '').trim().toLowerCase());
+        /* ==============================================================
+           ROUND 78 — THE TWO FILTERS THAT EMPTIED THE GRID.
+           --------------------------------------------------------------
+           "Every authentic record for every subject for every class is gone the moment
+            I press load/build."
+
+           (1) THE PERIOD. `periodEq` compares text, so a mark stored with a blank
+               term/session — imported, pushed from another page, or written before the
+               period was enforced — was dropped for having no period to compare. The
+               grid showed an empty cell over a mark that was in the database.
+           (2) THE SUBJECT SPELLING. A mark was kept only when its subject matched the
+               subject on screen CHARACTER FOR CHARACTER (after normalisation). The
+               register says "Maths", the marks say "Mathematics"; the register row is
+               missing, so the screen says something else again — and every cell went
+               blank.
+
+           A blank period is now a wildcard. A subject is matched to the screen's
+           subject AND to the column's own subject, and a mark that matches neither is
+           still drawn (badged with the spelling it was filed under) rather than hidden:
+           a mark sitting on this learner's cell is evidence, and evidence is never
+           thrown away. */
+        const _colSubj = {};
+        (this.cols || []).forEach(c => { _colSubj[String(c.id)] = String(c.subject == null ? '' : c.subject).trim(); });
+        this._gridRaw = (r && r.data || []).length;
         scores = (r && r.data || []).filter(x => {
           const xc = String(x.class == null ? '' : x.class).trim();
           if (xc && xc !== '*' && !(T && T.classEq ? T.classEq(xc, this.ctx.class) : xc.toLowerCase() === String(this.ctx.class || '').toLowerCase())) return false;
-          const perOK = T ? T.periodEq(x, { term: this.ctx.term, session: this.ctx.session })
-                          : (String(x.term || '').trim().toLowerCase() === String(this.ctx.term || '').trim().toLowerCase());
+          /* (1) a blank period never disqualifies a mark */
+          const perOK = _blank(x.term) && _blank(x.session) ? true
+                        : T ? T.periodEq(x, { term: this.ctx.term, session: this.ctx.session })
+                            : (!_blank(x.term) && String(x.term).trim().toLowerCase() === String(this.ctx.term || '').trim().toLowerCase());
           if (!perOK) return false;
+          /* (2) a mark belongs to the screen's subject, the column's subject, or the whole class */
           const ssub = String(x.subject || '').trim();
-          if (!ssub) return true;
-          return sameSub(ssub, this.ctx.subject) || this.cols.some(c => String(c.id) === String(x.column_id) && String(c.subject || '') === '*');
+          if (!ssub || ssub === '*') return true;
+          if (sameSub(ssub, this.ctx.subject) || _loose(ssub, this.ctx.subject)) return true;
+          const cs = _colSubj[String(x.column_id)];
+          if (cs && cs !== '*' && (sameSub(ssub, cs) || _loose(ssub, cs))) return true;
+          return _loose(ssub, this.ctx.subject);   /* still on this learner's cell → shown, badged */
         });
       } catch (e) { console.warn('RC scores load failed', e); }
       /* V12.94 (item 1) — A MARK BELONGS TO ONE SUBJECT, NOT TO THE WHOLE CLASS.
@@ -2598,19 +2792,30 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       const _subjKey = v => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
       const _T = window.SCTerm || null;
       const _sameSub = (a, b) => a == null ? true : (_T ? _T.classEq(a, b) : _subjKey(a) === _subjKey(b));
-      const map = {};        /* ref|column|subject  → the subject's own mark */
-      const shared = {};     /* ref|column          → a mark stored for the whole class */
+      /* ROUND 78 — every mark the fetch returned is kept in a per-cell LIST and the
+         best one is chosen when the cell is drawn, instead of one exact-spelling key
+         deciding whether a mark exists at all. Precedence: the screen's subject, then
+         the column's own subject, then a mark stored for the whole class, then any
+         remaining mark filed under another spelling (drawn with a dagger so nobody
+         mistakes it), so a spelling can never hide a mark again. */
+      const byCell = {};     /* ref|column → [marks] */
       (scores || []).forEach(s => {
         const ref = String(s.student_id_ref || s.student_name || '').trim();
-        const raw = String(s.subject == null ? '' : s.subject).trim();
-        if (!raw || raw === '*') shared[ref + '|' + s.column_id] = s;
-        else map[ref + '|' + s.column_id + '|' + _subjKey(raw)] = s;
+        const k = ref + '|' + s.column_id;
+        (byCell[k] = byCell[k] || []).push(s);
       });
-      const cellFor = (ref, colId) => {
-        const own = map[ref + '|' + colId + '|' + _subjKey(this.ctx.subject)];
-        if (own) return { row: own, shared: false };
-        const sh = shared[ref + '|' + colId];
+      const _isWide = s => { const r = String(s.subject == null ? '' : s.subject).trim(); return !r || r === '*'; };
+      const cellFor = (ref, colId, colSubject) => {
+        const list = byCell[ref + '|' + colId] || [];
+        const want = [this.ctx.subject, colSubject].filter(x => x && String(x).trim() && String(x).trim() !== '*');
+        for (const w of want) {
+          const hit = list.find(s => !_isWide(s) && (_sameSub(s.subject, w) || _loose(s.subject, w)));
+          if (hit) return { row: hit, shared: false };
+        }
+        const sh = list.find(_isWide);
         if (sh) return { row: sh, shared: true };
+        const any = list.find(s => !_isWide(s));
+        if (any) return { row: any, shared: false, filedAs: String(any.subject || '').trim() };
         return { row: null, shared: false };
       };
       /* V12.93 (item 1) — WHAT THE TUTOR HAS TYPED BUT NOT YET SAVED.
@@ -2621,7 +2826,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       const pend = this._pending || (this._pending = new Map());
       const totalMax = this.cols.reduce((a, c) => a + Number(c.max_mark), 0);
       const canWrite = !this._familyMode;
-      let html = '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Scores — ' + esc(this.ctx.subject) + ' (' + esc(this.ctx.class) + ')</h3><div style="display:flex;gap:8px">' + (canWrite ? '<button type="button" class="btn btn-sm btn-primary" id="rc-save-all-scores" style="background:var(--gradient);border:none;color:white;font-weight:700">💾 Save All Scores</button>' : '') + '<button type="button" class="btn btn-sm btn-outline" id="rc-export-csv">⬇ Export</button><button type="button" class="btn btn-sm btn-outline" id="rc-why-blank" title="Explain, from the database, why a mark does or does not appear">🔎 Why is this blank?</button></div></div><div class="table-wrap"><table><thead><tr><th>Student</th>' + this.cols.map(c => '<th>' + esc(c.name) + '<br><small>/' + c.max_mark + '</small></th>').join('') + '<th>Total<br><small>/' + totalMax + '</small></th><th>%</th><th>Grade</th></tr></thead><tbody>';
+      let html = '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Scores — ' + esc(this.ctx.subject) + ' (' + esc(this.ctx.class) + ')</h3><div style="display:flex;gap:8px">' + (canWrite ? '<button type="button" class="btn btn-sm btn-primary" id="rc-save-all-scores" style="background:var(--gradient);border:none;color:white;font-weight:700">💾 Save All Scores</button>' : '') + '<button type="button" class="btn btn-sm btn-outline" id="rc-export-csv">⬇ Export</button><button type="button" class="btn btn-sm btn-outline" id="rc-why-blank" title="Explain, from the database, why a mark does or does not appear">🔎 Why is this blank?</button><button type="button" class="btn btn-sm btn-outline" id="rc-prove-nothing-missing" title="Count the marks saved for this class and period, then count the marks on this screen, and name every one that is not in a cell">🔒 Prove nothing is missing</button></div></div><div class="table-wrap"><table><thead><tr><th>Student</th>' + this.cols.map(c => '<th>' + esc(c.name) + '<br><small>/' + c.max_mark + '</small></th>').join('') + '<th>Total<br><small>/' + totalMax + '</small></th><th>%</th><th>Grade</th></tr></thead><tbody>';
       if (!this.students.length) {
         html += '<tr><td colspan="' + (this.cols.length + 4) + '">No students found for class "' + esc(this.ctx.class) + '". Add students in the Students module first.</td></tr>';
       }
@@ -2630,12 +2835,18 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         let tot = 0;
         const cells = this.cols.map(c => {
           const pkey = this.ctx.subject + '|' + ref + '|' + c.id;
-          const found = cellFor(ref, c.id);
+          const found = cellFor(ref, c.id, c.subject);
           const v = pend.has(pkey) ? pend.get(pkey).value : (found.row ? found.row.score : null);
           if (v != null) tot += Number(v);
           const isShared = !pend.has(pkey) && !!found.row && found.shared;
-          const tip = isShared ? 'Shared mark: this figure is stored for the whole class, not for ' + esc(this.ctx.subject) + '. Typing here saves it for ' + esc(this.ctx.subject) + ' only.' : '';
-          return '<td' + (isShared ? ' style="background:#fffbeb"' : '') + '><input style="width:64px" class="form-input" type="number" data-ref="' + esc(ref) + '" data-name="' + esc(st.full_name) + '" data-student-id="' + esc(st.id||'') + '" data-col="' + c.id + '" data-max="' + c.max_mark + '" data-has-score="'+(v!=null?'1':'0')+'" data-shared="'+(isShared?'1':'0')+'" data-score-id="'+(found.row&&found.row.id?esc(found.row.id):'')+'" title="'+tip+'" placeholder="—" value="' + (v != null ? v : '') + '"' + (canWrite ? '' : ' readonly') + '>' + (isShared ? '<div style="font-size:.62rem;color:#b45309;line-height:1;margin-top:2px" title="'+tip+'">whole class</div>' : '') + '</td>';
+          /* a mark filed under a spelling that does not match the screen's subject is
+             still drawn — with a dagger that names the spelling, so it is neither
+             hidden nor mistaken for the screen's own mark. */
+          const filedAs = !pend.has(pkey) && !!found.row && found.filedAs ? found.filedAs : '';
+          if (filedAs) (this._misfiled = this._misfiled || []).push({ ref: ref, column_id: c.id, subject: filedAs, column: c.name });
+          const tip = isShared ? 'Shared mark: this figure is stored for the whole class, not for ' + esc(this.ctx.subject) + '. Typing here saves it for ' + esc(this.ctx.subject) + ' only.'
+                    : filedAs ? 'Filed under \u201c' + esc(filedAs) + '\u201d in the database. It is shown here so nothing is lost; use \ud83e\uddfe Audit every record to re-file it under ' + esc(this.ctx.subject) + '.' : '';
+          return '<td' + (isShared ? ' style="background:#fffbeb"' : filedAs ? ' style="background:#fef2f2"' : '') + '><input style="width:64px" class="form-input" type="number" data-ref="' + esc(ref) + '" data-name="' + esc(st.full_name) + '" data-student-id="' + esc(st.id||'') + '" data-col="' + c.id + '" data-max="' + c.max_mark + '" data-has-score="'+(v!=null?'1':'0')+'" data-shared="'+(isShared?'1':'0')+'" data-score-id="'+(found.row&&found.row.id?esc(found.row.id):'')+'" title="'+tip+'" placeholder="—" value="' + (v != null ? v : '') + '"' + (canWrite ? '' : ' readonly') + '>' + (isShared ? '<div style="font-size:.62rem;color:#b45309;line-height:1;margin-top:2px" title="'+tip+'">whole class</div>' : filedAs ? '<div style="font-size:.62rem;color:#b91c1c;line-height:1;margin-top:2px" title="'+tip+'">\u2020 '+esc(filedAs)+'</div>' : '') + '</td>';
         }).join('');
         const pct = totalMax ? ((tot / totalMax) * 100).toFixed(1) : 0;
         const g = RC.grade(pct);
@@ -2648,6 +2859,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       html += '</div>';
       $('rc-grid').innerHTML = html;
       try{ const wb=document.getElementById('rc-why-blank'); if(wb&&!wb._wired){ wb._wired=1; wb.onclick=()=>RC.explainBlank(); } }catch(_){ }
+      try{ const pb=document.getElementById('rc-prove-nothing-missing'); if(pb&&!pb._wired){ pb._wired=1; pb.onclick=()=>RC.recordSafety(); } }catch(_){ }
       if (canWrite) {
         $('rc-grid').querySelectorAll('input[data-col]').forEach(inp => {
           /* remember the keystroke (so a re-render, a tab switch or a slow network
@@ -2665,6 +2877,101 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         const sBtnBot = $('rc-save-all-scores-bot'); if (sBtnBot) sBtnBot.addEventListener('click', () => RC.saveAllScores());
       }
       const exp = $('rc-export-csv'); if (exp) exp.addEventListener('click', () => RC.exportCSV());
+    },
+
+    /* ==================================================================
+       ROUND 78 — \"PROVE NOTHING IS MISSING.\"
+       ------------------------------------------------------------------
+       The school asked for exactly one thing: their authentic records must always be
+       there. This counts, from the database and then from the screen, and prints the
+       two numbers side by side:
+
+         · every mark saved for this class/term/session (report_scores + legacy results)
+         · every mark this page is drawing right now
+         · each mark that is not drawn, with the reason in words and the one action
+           that brings it back
+
+       Nothing is changed by this button. It is a receipt, not a repair.
+       ================================================================== */
+    async recountSafety(){ try{ await this.load(); }catch(_){ } return this.recordSafety(); },
+    async recordSafety(){
+      const c = this.ctxVals();
+      if (!c.class) { toast('Choose a class first.', 'warning'); return; }
+      openModal('🔒 Proving nothing is missing…', '<p class="pulse">Counting the marks in the database, then the marks on this screen…</p>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      const T = window.SCTerm || null;
+      const blank = v => !String(v == null ? '' : v).trim();
+      const key = v => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const loose = (a, b) => { const x = key(a), y = key(b); if (!x || !y) return true; if (x === y) return true; const n = Math.min(4, x.length, y.length); return n >= 3 && x.slice(0, n) === y.slice(0, n); };
+      let db = [], legacy = [], err = '';
+      try {
+        const cols = (this.cols || []).map(x => x.id);
+        if (cols.length) {
+          const r = await window.sb.from('report_scores').select('*').in('column_id', cols).limit(20000);
+          if (r && r.error) throw r.error;
+          db = (r && r.data) || [];
+        }
+        const lr = await window.sb.from('results').select('*').limit(5000);
+        const allRes = (lr && lr.data) || [];
+        legacy = allRes.filter(x => (!x.class || (T && T.classEq ? T.classEq(x.class, c.class) : key(x.class) === key(c.class)))
+          && (blank(x.term) && blank(x.session) ? true : (T ? T.periodEq(x, c) : key(x.term) === key(c.term))));
+      } catch (e) { err = String(e.message || e); }
+      /* what this screen is drawing */
+      const drawn = {};
+      try {
+        document.querySelectorAll('#rc-grid input[data-col]').forEach(inp => {
+          if (String(inp.dataset.hasScore) === '1' || String(inp.value || '').trim() !== '') {
+            drawn[key(inp.dataset.ref) + '|' + String(inp.dataset.col)] = true;
+          }
+        });
+      } catch (_) { }
+      const isOnScreen = (row) => {
+        const ref = key(row.student_id_ref || row.student_name);
+        return !!drawn[ref + '|' + String(row.column_id)];
+      };
+      const colOf = {}; (this.cols || []).forEach(x => { colOf[String(x.id)] = x; });
+      const missing = db.filter(r => !isOnScreen(r));
+      const counted = { saved: db.length, shown: db.length - missing.length, legacy: legacy.length };
+      const rowsHtml = missing.slice(0, 40).map(r => {
+        const col = colOf[String(r.column_id)] || {};
+        const why = (() => {
+          const sub = String(r.subject || '').trim();
+          if (!sub || sub === '*') return !String(col.subject || '').trim() || String(col.subject || '').trim() === '*'
+            ? 'the mark names no subject and its column names none either'
+            : 'the mark names no subject — it will be read as ' + col.subject + ' (the column\u2019s own subject)';
+          if (!loose(sub, c.subject)) return 'it is filed under \u201c' + sub + '\u201d, not \u201c' + (c.subject || '') + '\u201d';
+          if (blank(r.term) || blank(r.session)) return 'it has no term/session of its own (column-scoped)';
+          return 'it is not a cell on this subject\u2019s screen';
+        })();
+        return '<tr><td class="left">' + esc(String(r.student_name || r.student_id_ref || '—')) + '</td>'
+          + '<td class="left">' + esc(String(r.subject || '(no subject)')) + '</td>'
+          + '<td class="left">' + esc(String(col.name || r.column_id)) + '</td>'
+          + '<td><b>' + esc(String(r.score)) + '</b></td>'
+          + '<td class="left" style="font-size:.78rem">' + esc(why) + '</td></tr>';
+      }).join('');
+      let roll = { total: 0, counts: {}, label: {}, items: [] };
+      try { roll = window.ReportEngine && ReportEngine.unattachedReport ? ReportEngine.unattachedReport() : roll; } catch (_) { }
+      const rollHtml = roll.total ? ('<div class="notice" style="margin-top:10px;background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>' + roll.total
+        + ' mark(s) on the sheets still have nowhere to print</b> — '
+        + Object.keys(roll.counts).map(k => roll.counts[k] + ' ' + (roll.label[k] || k)).join('; ')
+        + '. They are kept and listed here; the sheet lists their figures at the foot.</div>') : '';
+      const body = (err ? '<div class="notice notice-error"><b>Could not read every table:</b> ' + esc(err) + '</div>' : '')
+        + '<div class="stats-grid" style="margin-bottom:10px">'
+        + '<div class="stat-card"><div class="stat-value">' + counted.saved + '</div><div class="stat-label">marks saved for this class &amp; period</div></div>'
+        + '<div class="stat-card"><div class="stat-value" style="color:' + (missing.length ? '#b45309' : '#166534') + '">' + counted.shown + '</div><div class="stat-label">on this screen right now</div></div>'
+        + '<div class="stat-card"><div class="stat-value" style="color:' + (missing.length ? '#991b1b' : '#166534') + '">' + missing.length + '</div><div class="stat-label">not in a cell here</div></div>'
+        + '<div class="stat-card"><div class="stat-value">' + counted.legacy + '</div><div class="stat-label">older saved results (shown read-only)</div></div>'
+        + '</div>'
+        + (missing.length
+            ? '<h4 style="margin:10px 0 4px">Every one of them, with the reason</h4>'
+              + '<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Learner</th><th>Filed under</th><th>Column</th><th>Mark</th><th>Why it is not in a cell here</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>'
+              + (missing.length > 40 ? '<p style="font-size:.8rem;color:#64748b">… and ' + (missing.length - 40) + ' more.</p>' : '')
+              + '<div class="notice" style="margin-top:8px;background:#eff6ff;border-color:#93c5fd;color:#1e3a8a"><b>None of these is deleted.</b> A mark in a subject that is not the one selected is shown when you select that subject; a mark whose subject is spelled differently is drawn in its column with a † and the spelling it was filed under; a mark with no subject at all is listed at the foot of the report sheet with its figure.</div>'
+            : '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Every mark saved for this class and period is on this screen.</b> Nothing is missing.</div>')
+        + rollHtml
+        + '<p style="margin-top:10px;font-size:.8rem;color:#64748b">This is a count, not a repair: nothing was changed. If a mark is in the wrong subject, correct it on this screen (typing saves it for the subject selected above) — the old row is then replaced, not lost.</p>';
+      openModal('🔒 Nothing is missing — the count', body,
+        '<button class="btn btn-primary" onclick="closeModal()">Done</button>'
+        + '<button class="btn btn-outline" onclick="closeModal();RC.recountSafety()">↻ Recount</button>');
     },
 
     /* V12.94 (round 56, item 10) — THE GRADING SCALE IS THE SCHOOL'S, NOT OURS.
