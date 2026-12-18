@@ -153,6 +153,12 @@ global.navigator = { language: 'en' };
 global.SCHOOL = (await one(`select * from school_settings limit 1`)) || { name: 'God of Seed Academy' };
 global.SCHOOL = Object.assign({ name: 'God of Seed Academy' }, global.SCHOOL || {});
 global.SCSubjects = (await import(path.join(ROOT, 'assets/js/subject-scope.js'))).default || globalThis.SCSubjects;
+/* V12.96 — the page loads report-canon.js before report-engine.js, and the card
+   takes its headings from it. Without it the engine falls back to the legacy six
+   fields, which is exactly what this fixture must not measure. */
+new Function('window', 'module', 'exports',
+  fs.readFileSync(path.join(ROOT, 'assets/js/report-canon.js'), 'utf8') + '\n;')(global, undefined, undefined);
+if (!global.SCCanon) throw new Error('report-canon.js did not expose SCCanon');
 const src = fs.readFileSync(path.join(ROOT, 'assets/js/report-engine.js'), 'utf8');
 const RE = new Function('window', 'document', 'localStorage', 'navigator', src + '\n;return ReportEngine;')(global, global.document, global.localStorage, global.navigator);
 RE.init(sb);
@@ -181,6 +187,99 @@ ok(printNum(attendanceScore.score).some(x => new RegExp('>' + x.replace('.', '\\
 ok(cbtScore && printNum(cbtScore.score).some(x => new RegExp('>' + x.replace('.', '\\.') + '<').test(rowText)),
    'the CBT mark is printed in the CBT column of that row', cbtScore);
 console.log('     row printed: ' + rowText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120));
+
+/* ---------- 5. THE CLASS BROADSHEET, AUDITED (V12.97, items 1/3/4) ---------- */
+console.log('\n5. The class broadsheet adds up and says what it is');
+{
+  const html = String(await RE.renderClass({ class: 'JSS 2', term: TERM, session: SESS }));
+  const strip = (x) => String(x).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  const headCells = [...(html.match(/<thead>[\s\S]*?<\/thead>/) || [''])[0].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map(m => strip(m[1]));
+  ok(headCells.includes('FULL NAME') && headCells.length > 5, 'the sheet has a header a parent can read', headCells.slice(0, 8));
+  ok(headCells.includes('ATTENDANCE'), 'the attendance column the school designed is on the sheet (item 4)', headCells);
+  const rows = [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(c => strip(c[1])));
+  const data = rows.filter(r => r.length > 6 && /^[0-9]+$/.test(r[0]));
+  ok(data.length === 2, 'every learner in the class is on it (JSS 2 has two)', data.length);
+  const idxTotal = headCells.indexOf('TOTAL');
+  const idxAvg = headCells.indexOf('AVG %');
+  const idxAtt = headCells.indexOf('ATTENDANCE');
+  ok(idxTotal > 0 && idxAvg > 0, 'the sheet prints a TOTAL and an AVG % column', { idxTotal, idxAvg });
+  let allAddUp = true, allPctRight = true, attOk = true; let detail = [];
+  for (const r of data) {
+    const subjCells = r.slice(3, idxAtt > 0 ? idxAtt : idxTotal).map(v => v === '—' ? 0 : Number(v) || 0);
+    const printed = Number(String(r[idxTotal]).split('/')[0].trim()) || 0;
+    const sum = subjCells.reduce((a, b) => a + b, 0);
+    if (Math.abs(sum - printed) > 0.01) { allAddUp = false; detail.push({ row: r[1], sum, printed }); }
+    const expected = Number(String(r[idxTotal]).split('/')[1].trim()) || 0;
+    const pct = Number(String(r[idxAvg]).replace('%', '')) || 0;
+    if (expected && Math.abs(pct - sum / expected * 100) > 0.2) { allPctRight = false; detail.push({ row: r[1], pct, want: sum / expected * 100 }); }
+    if (idxAtt > 0) { const a = r[idxAtt]; if (a !== '—' && Number(a) > 5) { attOk = false; detail.push({ row: r[1], att: a }); } }
+  }
+  ok(allAddUp, 'every row TOTAL is the sum of the marks printed in that row (items 1/4)', detail.slice(0, 3));
+  ok(allPctRight, 'AVG % is that row divided by the same denominator every row uses', detail.slice(0, 3));
+  ok(attOk, 'no attendance figure exceeds the 5-mark column the school designed (items 8/16)', detail.slice(0, 3));
+  ok(/each subject cell is the MARK/i.test(html) && /out of 80/.test(html),
+     'the sheet states what each cell is out of, from the school\'s own design (not "100" for everybody)',
+     (html.match(/Every subject is out of[^<]{0,90}/) || [''])[0]);
+}
+
+/* ---------- 6. THE SUBJECT BROADSHEET, AUDITED ---------- */
+console.log('\n6. The subject sheet prints the design, and dashes for what was not recorded');
+{
+  const html = String(await RE.renderSubject({ class: 'JSS 2', subject: 'Mathematics', term: TERM, session: SESS }));
+  const strip = (x) => String(x).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const head = [...(html.match(/<thead>[\s\S]*?<\/thead>/) || [''])[0].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map(m => strip(m[1]));
+  const want = ['Attendance (5)', 'Assignment (5)', 'C/A 1 (10)', 'CBT EXAM (20)', 'Paper Exam (40)'];
+  const missing = want.filter(w => !head.some(h => h.replace(/\s+/g, ' ').startsWith(w.split(' (')[0])));
+  ok(!missing.length, 'every heading the admin designed is on the subject sheet, in role order (item 15)', missing);
+  /* only the ASSESSMENT headings (the ones carrying a maximum) are candidates: the
+     sheet's own TOTAL column is not a designed heading and never was. */
+  const assessHead = head.filter(h => /\(\s*[0-9.]+\s*\)$/.test(h));
+  ok(!assessHead.some(h => /CBT \/ Online Exam|TOTAL \/ ACTIVE MAX|ATTENDANCE \(sessions\)|\.\w+\(/i.test(h)),
+     'no machine heading is printed among the assessment columns (items 10/17)', assessHead);
+  const rows = [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(c => strip(c[1])));
+  const data = rows.filter(r => r.length >= want.length + 4 && r[1] && !/^S\/N$/.test(r[0]) && r[0] !== '');
+  ok(data.length >= 2, 'every learner with a mark in the subject is listed once', data.length);
+  const dashed = data.some(r => r.includes('—'));
+  ok(dashed, 'a mark that was never recorded prints as a dash, not as a zero', data.map(r => r.join('|')).slice(0, 2));
+  const totalsOk = data.every(r => {
+    const t = r.find(c => /^\d+(\.\d+)? \/ \d+/.test(c));
+    return !!t;
+  });
+  ok(totalsOk, 'each row carries TOTAL / ACTIVE MAX on the shared denominator', data[0]);
+  ok(/%/.test(html) && /Subject Average/.test(html), 'the subject statistics are stated', (html.match(/Subject Average/) || [''])[0]);
+}
+
+/* ---------- 7. A SENIOR CARD: OFFERED SUBJECTS ONLY, AND THE ONES MISSED -------- */
+console.log('\n7. A senior card carries the subjects that class offers — and shows the one that was missed');
+{
+  /* the school encodes level in the NAME (its Subjects page leaves `level` blank):
+     "SENIOR CRS" is a senior subject, "JUNIOR MATHEMATICS" is a junior one, and
+     "English Language" is general. This is exactly the data that made a JSS sheet
+     print SENIOR CRS and an SSS sheet print JUNIOR MATHEMATICS. */
+  await db.exec(`insert into subjects(name,level,department) values
+     ('SENIOR CRS','',''),('JUNIOR MATHEMATICS','',''),('English Language','',''),('SENIOR BIOLOGY','','')
+     on conflict do nothing`);
+  const chidi = (await one(`select id from students where admission_no='GOSA/2026/0203'`)).id;
+  /* marks in ONE senior subject only: Biology was taught and sat by the class, and
+     this learner missed it — which is exactly the case item 11 is about. */
+  const colBio = (await one(`select id from assessment_columns where name='CBT EXAM' limit 1`)).id;
+  const ngozi = (await one(`insert into students(admission_no,full_name,class,gender,date_of_birth)
+     values('GOSA/2026/0205','Ngozi Eze','SSS 2','F','2010-02-02') returning id`)).id;
+  await db.query(`insert into report_scores(column_id,student_id,student_id_ref,student_name,class,subject,term,session,score,source)
+     values($1,$2,'GOSA/2026/0203','Chidi Okafor','SSS 2','SENIOR CRS',$3,$4,12,'cbt:test')`, [colBio, chidi, TERM, SESS]);
+  await db.query(`insert into report_scores(column_id,student_id,student_id_ref,student_name,class,subject,term,session,score,source)
+     values($1,$2,'GOSA/2026/0205','Ngozi Eze','SSS 2','SENIOR BIOLOGY',$3,$4,15,'cbt:test')`, [colBio, ngozi, TERM, SESS]);
+  await db.query(`insert into report_scores(column_id,student_id,student_id_ref,student_name,class,subject,term,session,score,source)
+     values($1,$2,'GOSA/2026/0203','Chidi Okafor','SSS 2','English Language',$3,$4,9,'cbt:test')`, [colBio, chidi, TERM, SESS]);
+  const html = String(await RE.renderStudent({ student: 'Chidi Okafor', class: 'SSS 2', term: TERM, session: SESS }));
+  const text = html.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
+  ok(/SENIOR CRS/i.test(text), 'the senior subject the learner sat is on the card', text.slice(0, 120));
+  ok(!/JUNIOR MATHEMATICS/i.test(text), 'a JUNIOR subject is NOT on a senior card (items 12/13/18)', (text.match(/JUNIOR[^ ]*/i) || [''])[0]);
+  ok(/SENIOR BIOLOGY/i.test(text),
+     'a subject that IS offered and was NOT sat still appears, with dashes (item 11)',
+     (text.match(/SENIOR BIOLOGY[^A-Z]{0,80}/i) || [''])[0]);
+  ok(/English Language/i.test(text), 'a general subject offered to every class appears too', '');
+}
 
 console.log('\n' + (fail ? 'PUSH→PRINT FAILED: ' : 'PUSH→PRINT OK — ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

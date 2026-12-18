@@ -64,6 +64,13 @@ global.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 global.navigator = { language: 'en' };
 global.SCHOOL = { name: 'God of Seed Academy' };
 global.SCSubjects = (await import(path.join(root, 'assets/js/subject-scope.js'))).default || globalThis.SCSubjects;
+/* V12.97 — the engine lays the sheet out from the school's canonical design
+   (report-canon.js → SCCanon.layout), exactly as every page loads it. This harness
+   used to load report-engine.js alone, so the design was invisible and the sheet
+   fell back to the five legacy headings; the four headings the school designed were
+   never printed. Load the canon the way the page does. */
+const canonSrc = fs.readFileSync(path.join(root, 'assets/js/report-canon.js'), 'utf8');
+new Function('window', 'module', 'exports', canonSrc)(global, {}, {});
 const src = fs.readFileSync(path.join(root, 'assets/js/report-engine.js'), 'utf8');
 const RE = new Function('window', 'document', 'localStorage', 'navigator', src + '\n;return ReportEngine;')(global, global.document, global.localStorage, global.navigator);
 RE.init(sb);
