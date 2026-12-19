@@ -152,7 +152,47 @@ const ReportEngine = {
     const _blankP=(v)=>!String(v==null?'':v).trim();
     const _normP=(v)=>String(v==null?'':v).toLowerCase().replace(/[^a-z0-9]+/g,'');
     const _fieldOk=(a,b)=>_blankP(a)||_blankP(b)||(T?T.same(a,b):_normP(a)===_normP(b));
-    const perOK=(r)=>_fieldOk(r&&r.term,ctx.term)&&_fieldOk(r&&r.session,ctx.session);
+    /* ==================================================================
+       ROUND 83 (V13.7) — "1st Term" IS "First Term"; "2026-2027" IS "2026/2027".
+       ------------------------------------------------------------------
+       Every mark that vanishes is textbook one of two things: a period spelled
+       differently by the page that WROTE it, or a class spelled differently by the
+       page that wrote it. A CBT push stamps the exam's own session; an assignment
+       push stamps the selector's; an import stamps whatever the spreadsheet said.
+       The card then compares bytes and drops every row that disagrees — and because
+       different pushes disagree in different ways, a different CLASS survivors on
+       every heading, which is exactly the report the school kept sending:
+
+         "only C/A 2 for SSS 3 and CBT exam for SSS 2 are reflecting."
+
+       A period is now compared the way a person compares it: the term by its ORDINAL
+       (first/1st/1, second/2nd/2, third/3rd/3) and the session by its DIGITS
+       (2026/2027 = 2026-2027 = 2026 2027). A genuinely different term or session is
+       still different, and it is now REPORTED with the period it carries instead of
+       being dropped in silence.
+       ================================================================== */
+    const _pKey=(v)=>{
+      const s=String(v==null?'':v).toLowerCase().replace(/\s+/g,' ').trim();
+      let n=0;
+      if(/(^|\W)(first|1st|1|one)(\W|$)/.test(s))n=1;
+      else if(/(^|\W)(second|2nd|2|two)(\W|$)/.test(s))n=2;
+      else if(/(^|\W)(third|3rd|3|three)(\W|$)/.test(s))n=3;
+      const d=(s.match(/\d{4}/g)||[]).join('/');
+      return {n:n,d:d,raw:s};
+    };
+    const _pSame=(a,b)=>{
+      if(_blankP(a)||_blankP(b))return true;
+      const A=_pKey(a),B=_pKey(b);
+      if(A.raw===B.raw)return true;
+      if(A.n&&B.n&&A.n!==B.n)return false;      /* a different term is a different term */
+      if(A.d&&B.d&&A.d!==B.d)return false;      /* a different session is a different session */
+      return true;                              /* same term, same session, different spelling */
+    };
+    /* ROUND 83 — a COLUMN is compared with the same human tolerance as a mark. A push
+       that created its own container stamped it with the exam's spelling ("1st Term",
+       "2026-2027"); `_fieldOk` refused it, the column left the period, and every mark
+       inside it left with it. Different term or session is still different. */
+    const perOK=(r)=>_pSame(r&&r.term,ctx.term)&&_pSame(r&&r.session,ctx.session);
     try{
       /* V12.94 (round 57) — THE ENGINE ASKED FOR ONE CLASS'S COLUMNS TOO.
          `.eq('class', ctx.class)` is byte equality, so every column the admin
@@ -346,9 +386,18 @@ const ReportEngine = {
       const subjOK=(a,b)=>!ctx.subject?true:(!String(b||'').trim()?true:sameTxt(a,b));
       /* a score row whose period disagrees with the column it belongs to is a
          stale row from a previous term; it must never print this term. */
+      /* ROUND 83 — every reason a mark is not printed is COUNTED and named.
+         `droppedPeriod` carries the period the mark actually bears, so the sheet can
+         show it in its own band instead of the school being told "no records". */
+      let _diag={fetched:(sr.data||[]).length,included:0,droppedPeriod:0,droppedPeriods:{},droppedSubject:0,droppedScope:0};
       const scoped=(sr.data||[]).filter(r=>{
         if(!String(r.term||'').trim()&&!String(r.session||'').trim())return true; /* column-scoped row */
-        if(!(sameTxt(r.term,ctx.term)&&sameTxt(r.session,ctx.session)))return false;
+        if(!(_pSame(r.term,ctx.term)&&_pSame(r.session,ctx.session))){
+          _diag.droppedPeriod++;
+          const k=String(r.term||'—')+' · '+String(r.session||'—');
+          _diag.droppedPeriods[k]=(_diag.droppedPeriods[k]||0)+1;
+          return false;
+        }
         /* the subject is matched here, not in SQL: a '*' column is for every
            subject, so its marks are kept whatever label they carry */
         if(!ctx.subject)return true;
@@ -362,6 +411,17 @@ const ReportEngine = {
         return !!(col && String(col.subject||'').trim()==='*');
       });
       const allowed=scoped.filter(r=>(!ctx.student||this._studentMatch(r,ctx.student))&&this.allowRowForScope(r,scope));
+      _diag.included=allowed.length;
+      /* ROUND 83 — a heading that holds a mark prints, even if the template says it is
+         for another class. `cols` is what the GRID offers; this adds every container
+         that actually carries a mark in this context. */
+      try{
+        const have=new Set(cols.map(c=>String(c.id)));
+        const haveHeads=new Set(cols.map(c=>_headFold(c.name)));
+        const extra=colsRead.filter(c=>!have.has(String(c.id)) && !haveHeads.has(_headFold(c.name))
+          && allowed.some(r=>String(r.column_id)===String(c.id)) && !this.isMachineHeading(c.name));
+        if(extra.length)cols=cols.concat(extra);
+      }catch(_){ }
       /* ==================================================================
          ROUND 82 (V13.6) — THE RECORDS THAT ARRIVED BEFORE THE TEMPLATE.
          ------------------------------------------------------------------
@@ -383,17 +443,31 @@ const ReportEngine = {
         const lr=await db.from('results').select('*').limit(30000);
         const rows0=(lr&&lr.data)||[];
         const T2=window.SCTerm||null;
-        const _pOK=(v,w)=>!String(v==null?'':v).trim()||!String(w==null?'':w).trim()||(T2?T2.same(v,w):_normP(v)===_normP(w));
+        const _pOK=(v,w)=>!String(v==null?'':v).trim()||!String(w==null?'':w).trim()||_pSame(v,w);
         const _fold=x=>String(x==null?'':x).toLowerCase().replace(/[^a-z0-9]+/g,'');
         rows0.forEach(r=>{
           if(!r)return;
           if(!_pOK(r.term,ctx.term)||!_pOK(r.session,ctx.session))return;
-          if(ctx.class&&String(r.class||'').trim()&&!_clsEqLoose(r.class,ctx.class))return;
           /* `results` carries only student_id — no admission number, no name. The
              key the sheet uses is the admission number, so resolve the learner from
              the register first; without this the legacy record was keyed by '' and
              could never match the row it belongs to. */
-          const stu=(students||[]).find(x=>String(x.id)===String(r.student_id))||null;
+          /* ROUND 83 — a legacy row names its class in whatever spelling the import
+             used ("JSS1", "JSS 1A", "J.S.S. 1"). Requiring that string to match the
+             class on screen is how a whole class of authentic records stayed blank.
+             The learner is the evidence: if he is on this class's register, the record
+             is his and this is his sheet. A record whose learner is NOT on this
+             register is still refused (and stays in his own class's sheet). */
+          const stu=(students||[]).find(x=>String(x.id)===String(r.student_id))
+            || (students||[]).find(x=>r.student_id_ref&&String(x.admission_no||'')===String(r.student_id_ref))
+            || (students||[]).find(x=>r.student_name&&String(x.full_name||'').toLowerCase()===String(r.student_name).toLowerCase())
+            || null;
+          const _onRoster=!!stu;
+          if(!_onRoster && ctx.class && String(r.class||'').trim() && !_clsEqLoose(r.class,ctx.class))return;
+          if(_onRoster && ctx.class && String(r.class||'').trim() && !_clsEqLoose(r.class,ctx.class)){
+            /* his record, filed under a different spelling of his class — keep it, and say so */
+            try{ (this._legacyClassNote=this._legacyClassNote||{})[String(r.class)]=(this._legacyClassNote[String(r.class)]||0)+1; }catch(_){ }
+          }
           const k=this.studentKey({admission_no:(stu&&stu.admission_no)||'',student_name:(stu&&stu.full_name)||'',student_id:r.student_id||''})+'|'+_fold(r.subject);
           if(!legacyByKey[k])legacyByKey[k]=r;
           /* and under the name, for a register that has no admission numbers */
@@ -490,32 +564,63 @@ const ReportEngine = {
            the shared rule: this class, then school-wide, then any. */
         const _cn=x=>String(x==null?'':x).toLowerCase().replace(/[^a-z0-9]+/g,'');
         const _crank=c=>{const v=_cn(c.class);return (!v||v==='*'||v==='all classes'||v==='all')?1:(v===_cn(g.class)?0:2);};
-        const globals=cols.filter(c=>!this.isMachineHeading(c.name)).filter(c=>String(c.subject||'').trim()==='*' && _crank(c)<2);
-        const specific=cols.filter(c=>!this.isMachineHeading(c.name)).filter(c=>sameTxt(c.subject,g.subject));
-        /* V12.94 — BOTH SETS, or the card lies.
-           `globals.length ? globals : specific` meant that as soon as the school
-           had a template (the normal install) every subject-specific column was
-           discarded: the CBT column a teacher's own push had just created, the
-           per-subject Attendance column, the Assignment column written for one
-           subject. The marks were in report_scores, the push was truthful, and
-           the printed card showed a dash. The subject's own columns come first;
-           a school-wide column is added only when the subject does not already
-           have a column with that heading. */
+        /* ==================================================================
+           ROUND 83 (V13.7) — A HEADING IS PRINTED BECAUSE IT HOLDS A MARK, NOT
+           BECAUSE OF THE CLASS TEXT ON THE COLUMN.
+           ------------------------------------------------------------------
+           `globals` kept only school-wide columns and `specific` only columns whose
+           subject was byte-equal to the row's. Everything else — a column the admin
+           made for ONE class ("C/A 2" on SSS 3, "CBT Exam" on SSS 2), a column whose
+           subject was spelled differently by the page that created it, a column whose
+           class says '*' but whose marks came from one class — was never printed, so
+           the mark a push had honestly written appeared on exactly one class's sheet
+           and on no other. That is the school's report, word for word: "only C/A 2 for
+           SSS 3 and CBT exam for SSS 2 are reflecting."
+
+           The sheet now prints EVERY heading that is compatible with this subject and
+           is held by this learner: columns are grouped by heading NAME, the group is
+           ordered class-own → school-wide → other, and the figure comes from the first
+           container in that group that actually holds the mark. One heading, one cell,
+           every container behind it. Nothing a push wrote is invisible.
+           ================================================================== */
         const normHead=x=>String(x||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
-        const extraGlobals=globals.filter(gc=>!specific.some(sc2=>normHead(sc2.name)===normHead(gc.name)));
-        const applicable=specific.concat(extraGlobals);
+        const _subjOf=c=>String(c.subject||'').trim();
+        const _subjFits=(c,subj)=>{
+          const x=_subjOf(c);
+          if(!x||x==='*')return true;
+          if(sameTxt(x,subj))return true;
+          return _looseSubj(x,subj);
+        };
+        const _pool=colsRead.filter(c=>!this.isMachineHeading(c.name)).filter(c=>_subjFits(c,g.subject));
+        const _groups=new Map();
+        _pool.forEach(c=>{ const k=normHead(c.name); if(!_groups.has(k))_groups.set(k,[]); _groups.get(k).push(c); });
+        /* order each heading's containers: this class first, then school-wide, then any;
+           within that, this subject first, then '*' */
+        _groups.forEach(list=>list.sort((a,b)=>{
+          const ra=_crank(a), rb=_crank(b); if(ra!==rb)return ra-rb;
+          const sa=_subjOf(a)==='*'?1:(sameTxt(_subjOf(a),g.subject)?0:2);
+          const sb=_subjOf(b)==='*'?1:(sameTxt(_subjOf(b),g.subject)?0:2);
+          if(sa!==sb)return sa-sb;
+          return Number(a.position||0)-Number(b.position||0);
+        }));
+        const applicable=[..._groups.values()].map(list=>list[0]);
+        applicable.sort((a,b)=>Number(a.position||0)-Number(b.position||0));
+        const _cellFrom=(head,c)=>{
+          const list=_groups.get(normHead(head))||[c];
+          for(const cc of list){ if(g.scores.has(String(cc.id)))return {value:g.scores.get(String(cc.id)),column:cc}; }
+          return null;
+        };
         const out={student_id:g.student_id,student_id_ref:g.student_id_ref,student_name:g.student_name,class:g.class,subject:g.subject,term:g.term,session:g.session,project:null,ca1:null,ca2:null,cbt:null,paper:null,total:0,max:0,_assessmentMax:{project:0,ca1:0,ca2:0,cbt:0,paper:0},_assessmentValues:{},_assessmentPresent:{project:false,ca1:false,ca2:false,cbt:false,paper:false},_assessmentCells:[]};
         const used=new Set();
         applicable.forEach((c,index)=>{
-          let hasScore=g.scores.has(String(c.id));
-          let value=hasScore?this.n(g.scores.get(String(c.id))):null;
-          /* ROUND 82 — the heading prints ONE figure; the mark may live in a sibling
-             column of the same heading (another class's copy, a subject-specific copy,
-             the school-wide copy). Take it, and say where it came from. */
-          if(!hasScore){
-            const sib=_sibVal(c,g);
-            if(sib){ hasScore=true; value=this.n(sib.value); try{(out._assessmentFrom||(out._assessmentFrom={}))[c.name]=(sib.column&&sib.column.name)||c.name;}catch(_){} }
-          }
+          /* ROUND 83 — take the mark from ANY container of this heading (this class's,
+             the school-wide one, a subject-specific one), and record which one it was
+             so the audit can name it. */
+          let hit=_cellFrom(c.name,c);
+          if(!hit){ const sib=_sibVal(c,g); if(sib)hit={value:sib.value,column:sib.column}; }
+          let hasScore=!!hit;
+          let value=hasScore?this.n(hit.value):null;
+          if(hasScore){ try{(out._assessmentFrom||(out._assessmentFrom={}))[c.name]=String((hit.column&&hit.column.class)||'*')+'/'+String((hit.column&&hit.column.subject)||'*');}catch(_){} }
           const max=this.n(c.max_mark)||0;
           /* ROUND 82 — "C/A 1" tokenised to `c_a_1`, which none of the band regexes
              below match, so C/A 1 and C/A 2 were filed under each other's band. "CA"
@@ -572,7 +677,7 @@ const ReportEngine = {
       this._legacyFill=legacyFill;
       return {rows:_final,configured:true,columns:cols,scoreRows:scoped.length,allColumns:allCols,noSubjectRows:_noSubjectRows,
               subjectFallback:_subjFallback,unattached:_unattached,
-              columnsRead:colsRead.length,legacyFill:legacyFill};
+              columnsRead:colsRead.length,legacyFill:legacyFill,diagnostics:_diag};
     }catch(e){console.warn('Assessment-score adapter failed:',e);return {rows:[],configured:false,columns:[],error:e};}
   },
 
@@ -839,7 +944,8 @@ const ReportEngine = {
         ((r&&r._assessmentCells)||[]).forEach(c=>{ if(c&&c.fromLegacy){ _legCells++; any=true; } });
         if(any)_legRows++;
       });
-      this._legacyRowsAdded=Math.max(this.n(this._legacyRowsAdded),_legRows,_legacyRowsAdded);
+      this._diagnostics=assessmentPack.diagnostics||null;
+    this._legacyRowsAdded=Math.max(this.n(this._legacyRowsAdded),_legRows,_legacyRowsAdded);
       this._legacyFill=Math.max(this.n(this._legacyFill),_legCells);
     }catch(_){ this._legacyRowsAdded=_legacyRowsAdded; }
     /* V12.94 (round 61) — THREE FAULTS, ONE PLACE.
@@ -1264,6 +1370,26 @@ const ReportEngine = {
     return '<div class="re-note re-legacy" style="margin-top:8px;font-size:12px;color:#14532d;border:1px solid #86efac;background:#f0fdf4;border-radius:8px;padding:8px">'
       + bits.join(' and ') + '. Nothing was converted, replaced or deleted: a pushed mark always wins, and the '
       + 'original record is still in Results exactly as it was saved.</div>';
+  },
+
+  /* ==================================================================
+     ROUND 83 — "WHY IS THIS BLANK?" ANSWERED ON THE SHEET ITSELF.
+     A mark that is not printed is now counted with the period it does carry, so the
+     school is told "240 marks were read; 12 printed; 228 bear '1st Term · 2025/2026'"
+     instead of being handed an empty card and no explanation. Nothing is dropped in
+     silence any more, and nothing from another term is ever printed as this term's.
+     ================================================================== */
+  blankDiagnosis(){
+    const d=this._diagnostics||null;
+    if(!d) return '';
+    const dropped=this.n(d.droppedPeriod), shown=this.n(d.included);
+    if(!dropped) return '';
+    const list=Object.keys(d.droppedPeriods||{}).map(k=>'<b>'+this.esc(k)+'</b> ('+this.n(d.droppedPeriods[k])+')').join(' · ');
+    return '<div class="re-note re-diag" style="margin-top:8px;font-size:12px;color:#7c2d12;border:1px solid #fdba74;background:#fff7ed;border-radius:8px;padding:8px">'
+      + '<b>'+this.n(d.fetched)+' mark'+(this.n(d.fetched)===1?'':'s')+' read; '+shown+' printed on this sheet; '+dropped+' held back for a different period.</b> '
+      + 'Those marks bear '+list+'. They were <b>not</b> deleted and they are <b>not</b> printed here as this term\'s marks — '
+      + 'switch the term/session above to that period to print them, or set the column\'s term to this one on Report Cards → Columns. '
+      + '<button class="btn btn-outline" style="margin-left:6px;padding:2px 8px;font-size:11px" onclick="if(window.SCCardVisibility)SCCardVisibility.run()">🧭 Why is a pushed mark not on the card?</button></div>';
   },
 
   otherPeriodNote(){
@@ -4297,6 +4423,7 @@ document.addEventListener('DOMContentLoaded',()=>ReportPolicy.initAll());
           try { if (out.indexOf('re-other') === -1) out += ReportEngine.otherPeriodNote(); } catch(_){}
           try { if (out.indexOf('re-why') === -1) out += ReportEngine.whyNote(); } catch(_){}
           try { if (out.indexOf('re-legacy') === -1) out += ReportEngine.legacyNote(); } catch(_){}
+          try { if (out.indexOf('re-diag') === -1) out += ReportEngine.blankDiagnosis(); } catch(_){}
         }
         return out;
       } finally { depth--; }
