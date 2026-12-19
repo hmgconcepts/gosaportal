@@ -164,18 +164,38 @@ const ReportEngine = {
       const cq=db.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,source,cbt_assessment_type').order('position').limit(4000);
       const cr=await cq;
       let allCols=(cr.data||[]);
+      /* ==================================================================
+         ROUND 82 (V13.6) — THE HEADING WAS KEPT; THE MARKS WERE THROWN AWAY.
+         ------------------------------------------------------------------
+         "Assignments reach every class, C/A 2 and CBT never do."
+
+         This block used to collapse `allCols` to ONE column per
+         (heading name + subject) — a display tidy-up that also decided which
+         column ids the sheet would ever READ. A school that has a C/A 2 heading
+         on the classes AND a school-wide C/A 2 (or one per subject) therefore had
+         all but one of those columns deleted from the id list, so a mark a push
+         wrote into the other one was fetched by nobody: the cell printed a dash,
+         the total printed out of a maximum that still included the column, and the
+         push was telling the truth all along.
+
+         Columns are NOT collapsed any more. Every column of the period is read
+         (`colsRead` below); the sheet still prints one heading per name, and it
+         takes that heading's figure from whichever container actually holds the
+         learner's mark (`siblingsOf`). Nothing the school designed is unreachable.
+         ================================================================== */
+      const _headFold=x=>String(x||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
+      const _ncls=x=>String(x==null?'':x).toLowerCase().replace(/[^a-z0-9]+/g,'');
+      const _clsRank=(c,cls)=>{const v=_ncls(c&&c.class);if(!v||v==='*'||v==='all classes'||v==='all')return 1;return v===_ncls(cls)?0:2;};
       if(ctx.class && allCols.length){
-        const _head=x=>String(x||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
-        const _ncls=x=>String(x==null?'':x).toLowerCase().replace(/[^a-z0-9]+/g,'');
-        const _rank=c=>{const v=_ncls(c&&c.class);if(!v||v==='*'||v==='all classes'||v==='all')return 1;return v===_ncls(ctx.class)?0:2;};
+        /* the HEADING list is still de-duplicated — a sheet prints "C/A 2" once —
+           but the columns it de-duplicates FROM are kept for reading */
         const _keep=new Map();
         allCols.forEach(c=>{
-          const k=_head(c.name)+'|'+_head(c.subject);
+          const k=_headFold(c.name)+'|'+_headFold(c.subject);
           const cur=_keep.get(k);
           if(!cur){_keep.set(k,c);return;}
-          if(_rank(c)<_rank(cur))_keep.set(k,c);
+          if(_clsRank(c,ctx.class)<_clsRank(cur,ctx.class))_keep.set(k,c);
         });
-        allCols=[..._keep.values()];
       }
       if(cr.error) return {rows:[],configured:false,columns:[],error:cr.error};
       /* the class may also be spelled differently — widen the net before giving up */
@@ -250,6 +270,15 @@ const ReportEngine = {
         return {rows:[],configured:false,columns:[],periodMismatch:true,diagnostic,
           allColumns:allCols,otherPeriod:other};
       }
+      const _clsEqLoose=(a,b)=>{
+        const k=v=>String(v==null?'':v).toLowerCase().replace(/[^a-z0-9]+/g,'');
+        const x=k(a),y=k(b);
+        if(!x||!y)return !x&&!y;
+        if(x===y)return true;
+        const S=window.SCSubjects||null;
+        try{ if(S&&S.classBase) return k(S.classBase(a))===k(S.classBase(b)); }catch(_){ }
+        return false;
+      };
       const _looseSubj=(a,b)=>{
         const k=v=>String(v==null?'':v).toLowerCase().replace(/[^a-z0-9]+/g,'');
         const x=k(a),y=k(b);
@@ -265,7 +294,44 @@ const ReportEngine = {
         if(narrowed.length)cols=narrowed;
         else { cols=inPeriod; _subjFallback=true; }
       }
-      if(!cols.length)return {rows:[],configured:false,columns:[]};const ids=cols.map(c=>c.id);
+      /* ROUND 82 — ONE HEADING PER NAME ON THE SHEET, EVERY CONTAINER READ BEHIND IT.
+         Without this the printed sheet would show "C/A 2" once per column the school
+         happens to own; with the old collapse the marks in those columns were lost.
+         The heading is printed once (best class match wins) and its figure comes from
+         whichever container holds the mark — `_sibVal` in the assembly step. */
+      {
+        /* On a SUBJECT sheet the heading is the heading — "CBT Exam" is one column,
+           whether the school keeps it school-wide or per subject; the subject's own
+           copy wins. On a whole-class grid the subject matters, so it stays in the key. */
+        const _rankCol=c=>{
+          const own=ctx.subject&&String(c.subject||'').trim()!=='*'&&sameTxt(c.subject,ctx.subject)?-1:0;
+          return own+_clsRank(c,ctx.class);
+        };
+        const seen=new Map();
+        cols.forEach(c=>{
+          const k=_headFold(c.name)+(ctx.subject?'':('|'+_headFold(c.subject)));
+          const cur=seen.get(k);
+          if(!cur||_rankCol(c)<_rankCol(cur))seen.set(k,c);
+        });
+        cols=[...seen.values()];
+      }
+      if(!cols.length)return {rows:[],configured:false,columns:[]};
+      /* ROUND 82 — READ EVERY CONTAINER OF THE PERIOD, not only the headings that
+         survived de-duplication. `cols` decides what the sheet PRINTS; `colsRead`
+         decides what it can SEE. A mark stored under a sibling heading (another
+         class's C/A 2, a subject-specific CBT column) is now fetched, and
+         `siblingsOf` lets the printed heading claim it. */
+      const colsRead = inPeriod.slice();
+      const ids=colsRead.map(c=>c.id);
+      const siblingsOf={};
+      colsRead.forEach(c=>{const k=_headFold(c.name);(siblingsOf[k]=siblingsOf[k]||[]).push(c);});
+      const _sibVal=(c,g)=>{
+        const list=(siblingsOf[_headFold(c.name)]||[]).filter(x=>String(x.id)!==String(c.id)&&g.scores.has(String(x.id)));
+        if(!list.length)return null;
+        list.sort((a,b)=>_clsRank(a,g.class)-_clsRank(b,g.class));
+        const best=list[0];
+        return {value:g.scores.get(String(best.id)),column:best};
+      };
       /* report_scores: filter by column only, then match the period/section in
          JavaScript — the same tolerance, for the same reason. */
       /* V12.94 (round 40) — DO NOT ASK THE DATABASE FOR AN EXACT SUBJECT.
@@ -291,12 +357,74 @@ const ReportEngine = {
         if(_looseSubj(r.subject,ctx.subject))return true;
         /* a mark sitting in a column of THIS subject's sheet belongs on this sheet,
            whatever label the writer put on the row */
-        const col=cols.find(c=>String(c.id)===String(r.column_id));
+        const col=colsRead.find(c=>String(c.id)===String(r.column_id));
         if(col) return true;
         return !!(col && String(col.subject||'').trim()==='*');
       });
       const allowed=scoped.filter(r=>(!ctx.student||this._studentMatch(r,ctx.student))&&this.allowRowForScope(r,scope));
+      /* ==================================================================
+         ROUND 82 (V13.6) — THE RECORDS THAT ARRIVED BEFORE THE TEMPLATE.
+         ------------------------------------------------------------------
+         "Every authentic pre-existing record is blank when I press Load/Build —
+          only JSS 3's paper exam survives."
+
+         The moment a school has ANY assessment column, the sheet read
+         `report_scores` and nothing else: `results` — the table every mark that
+         pre-dated the template lives in — was dropped whole. A class whose marks
+         had been pushed since (JSS 3) looked fine; every other class went blank.
+
+         The legacy record is now read too, and fills ONLY the cells the template
+         left empty: a pushed mark always wins, an untouched cell shows the mark the
+         school actually recorded, and the sheet counts how many cells came from it
+         so the page can say so. Nothing is invented and nothing is overwritten.
+         ================================================================== */
+      let legacyByKey={}, legacyFill=0;
+      try{
+        const lr=await db.from('results').select('*').limit(30000);
+        const rows0=(lr&&lr.data)||[];
+        const T2=window.SCTerm||null;
+        const _pOK=(v,w)=>!String(v==null?'':v).trim()||!String(w==null?'':w).trim()||(T2?T2.same(v,w):_normP(v)===_normP(w));
+        const _fold=x=>String(x==null?'':x).toLowerCase().replace(/[^a-z0-9]+/g,'');
+        rows0.forEach(r=>{
+          if(!r)return;
+          if(!_pOK(r.term,ctx.term)||!_pOK(r.session,ctx.session))return;
+          if(ctx.class&&String(r.class||'').trim()&&!_clsEqLoose(r.class,ctx.class))return;
+          /* `results` carries only student_id — no admission number, no name. The
+             key the sheet uses is the admission number, so resolve the learner from
+             the register first; without this the legacy record was keyed by '' and
+             could never match the row it belongs to. */
+          const stu=(students||[]).find(x=>String(x.id)===String(r.student_id))||null;
+          const k=this.studentKey({admission_no:(stu&&stu.admission_no)||'',student_name:(stu&&stu.full_name)||'',student_id:r.student_id||''})+'|'+_fold(r.subject);
+          if(!legacyByKey[k])legacyByKey[k]=r;
+          /* and under the name, for a register that has no admission numbers */
+          if(stu&&stu.full_name){
+            const k2=this.studentKey({student_name:stu.full_name})+'|'+_fold(r.subject);
+            if(!legacyByKey[k2])legacyByKey[k2]=r;
+          }
+        });
+      }catch(_){ }
       const groups=new Map();
+      /* ROUND 82 — A LEARNER WHO HAS *ONLY* A PRE-EXISTING RECORD STILL HAS A ROW.
+         Groups are made from report_scores rows, so a learner whose marks never went
+         through a push produced no group at all and his card printed dashes from top
+         to bottom. Every learner with a legacy record for this period now gets a row;
+         the legacy fill below puts the marks in it. */
+      try{
+        const _foldS=x=>String(x==null?'':x).toLowerCase().replace(/[^a-z0-9]+/g,'');
+        const _skOf=(st)=>this.studentKey({admission_no:(st&&st.admission_no)||'',student_name:(st&&st.full_name)||'',student_id:(st&&st.id)||''});
+        const _byKey={};
+        (students||[]).forEach(st=>{_byKey[_skOf(st)]=st;});
+        Object.keys(legacyByKey).forEach(k=>{
+          if(groups.has(k))return;
+          const leg=legacyByKey[k]||{};
+          const sk=k.split('|')[0];
+          const stu=_byKey[sk]||null;
+          if(!stu)return;                       /* not on this register — never invented */
+          groups.set(k,{student_id:stu.id||'',student_id_ref:stu.admission_no||'',student_name:stu.full_name||'',
+            class:ctx.class||leg.class||'',subject:String(leg.subject||''),term:leg.term||ctx.term||'',
+            session:leg.session||ctx.session||'',scores:new Map()});
+        });
+      }catch(_){ }
       let _noSubjectRows=0;
       const _unattached=[];                     /* round 78 — marks with no subject, never lost */
       const _keep=(x)=>{_unattached.push(x);return x;};
@@ -379,16 +507,51 @@ const ReportEngine = {
         const out={student_id:g.student_id,student_id_ref:g.student_id_ref,student_name:g.student_name,class:g.class,subject:g.subject,term:g.term,session:g.session,project:null,ca1:null,ca2:null,cbt:null,paper:null,total:0,max:0,_assessmentMax:{project:0,ca1:0,ca2:0,cbt:0,paper:0},_assessmentValues:{},_assessmentPresent:{project:false,ca1:false,ca2:false,cbt:false,paper:false},_assessmentCells:[]};
         const used=new Set();
         applicable.forEach((c,index)=>{
-          const hasScore=g.scores.has(String(c.id)), value=hasScore?this.n(g.scores.get(String(c.id))):null, max=this.n(c.max_mark)||0, t=token(c.name); let field='';
+          let hasScore=g.scores.has(String(c.id));
+          let value=hasScore?this.n(g.scores.get(String(c.id))):null;
+          /* ROUND 82 — the heading prints ONE figure; the mark may live in a sibling
+             column of the same heading (another class's copy, a subject-specific copy,
+             the school-wide copy). Take it, and say where it came from. */
+          if(!hasScore){
+            const sib=_sibVal(c,g);
+            if(sib){ hasScore=true; value=this.n(sib.value); try{(out._assessmentFrom||(out._assessmentFrom={}))[c.name]=(sib.column&&sib.column.name)||c.name;}catch(_){} }
+          }
+          const max=this.n(c.max_mark)||0;
+          /* ROUND 82 — "C/A 1" tokenised to `c_a_1`, which none of the band regexes
+             below match, so C/A 1 and C/A 2 were filed under each other's band. "CA"
+             and "C/A" are the same heading; the tokeniser is told so. */
+          const t=token(String(c.name||'').replace(/\bC\s*\/\s*A\b/gi,'CA').replace(/\bC\.?A\.?\s*(?=\d)/gi,'CA ')); let field='';
           if(/project|practical|assignment/.test(t))field='project';
           else if(/(^|_)ca_?1($|_)|first_ca|first_test|test_?1/.test(t))field='ca1';
           else if(/(^|_)ca_?2($|_)|second_ca|second_test|test_?2/.test(t))field='ca2';
           else if(/(^|_)ca_?3($|_)|third_ca|third_test|cbt|mid_?term/.test(t))field='cbt';
           else if(/exam|terminal|paper/.test(t))field='paper';
           else field=['ca1','ca2','cbt','project','paper'].find(x=>!used.has(x))||'project';
-          used.add(field); out._assessmentMax[field]+=max; out._assessmentValues[c.name]=value;out._assessmentCells.push({id:c.id,name:c.name,max_mark:max,position:Number(c.position||index),value,present:hasScore,source:c.source||''});
+          used.add(field); out._assessmentMax[field]+=max; out._assessmentValues[c.name]=value;
+          if(!hasScore&&!out._assessmentEmpty)out._assessmentEmpty=[];
+          out._assessmentCells.push({id:c.id,name:c.name,field,max_mark:max,position:Number(c.position||index),value,present:hasScore,source:c.source||''});
+          if(!hasScore){out._assessmentEmpty.push(out._assessmentCells[out._assessmentCells.length-1]);}
           if(hasScore){out[field]=(out[field]==null?0:out[field])+value;out._assessmentPresent[field]=true;out.total+=value;out.max+=max;}
         });
+        /* ROUND 82 — the pre-existing record fills only what the template left empty */
+        try{
+          const _fleg=x=>String(x==null?'':x).toLowerCase().replace(/[^a-z0-9]+/g,'');
+          const leg=legacyByKey[this.studentKey({admission_no:g.student_id_ref,student_name:g.student_name,student_id:g.student_id})+'|'+_fleg(g.subject)];
+          if(leg){
+            const map={ca1:leg.ca1,ca2:leg.ca2,cbt:leg.ca3,paper:leg.exam};
+            Object.keys(map).forEach(f=>{
+              const v=map[f];
+              if(v==null||out._assessmentPresent[f])return;
+              const cell=(out._assessmentEmpty||[]).find(c=>c.field===f);
+              if(!cell)return;
+              cell.value=this.n(v); cell.present=true; cell.fromLegacy=true;
+              out[f]=cell.value; out._assessmentPresent[f]=true;
+              out.total+=cell.value; out.max+=(this.n(cell.max_mark)||0);
+              legacyFill++;
+            });
+            if(Object.keys(map).some(f=>map[f]!=null))out._fromLegacy=true;
+          }
+        }catch(_){ }
         const st=(students||[]).find(s=>(s.id&&String(s.id)===String(g.student_id))||(s.admission_no&&s.admission_no===g.student_id_ref)||(s.full_name&&String(s.full_name).toLowerCase()===String(g.student_name).toLowerCase()));
         if(st){out.student_id=out.student_id||st.id;out.student_name=out.student_name||st.full_name;out.admission_no=st.admission_no||g.student_id_ref;out.gender=st.gender||'';out.photo_url=st.photo_url||'';}
         else out.admission_no=g.student_id_ref;
@@ -406,8 +569,10 @@ const ReportEngine = {
       } catch (_) { }
       if(_noSubjectRows) this._noSubjectRows=_noSubjectRows;
       try{ _unattached.forEach(x=>this._noteUnattached(x)); }catch(_){ }
+      this._legacyFill=legacyFill;
       return {rows:_final,configured:true,columns:cols,scoreRows:scoped.length,allColumns:allCols,noSubjectRows:_noSubjectRows,
-              subjectFallback:_subjFallback,unattached:_unattached};
+              subjectFallback:_subjFallback,unattached:_unattached,
+              columnsRead:colsRead.length,legacyFill:legacyFill};
     }catch(e){console.warn('Assessment-score adapter failed:',e);return {rows:[],configured:false,columns:[],error:e};}
   },
 
@@ -643,6 +808,40 @@ const ReportEngine = {
     // only official source. Legacy results is a fallback solely for old contexts
     // that have never been configured in Report Cards.
     let normalized=assessmentPack.configured?assessmentNormalized:legacyNormalized;
+    /* ==================================================================
+       ROUND 82 (V13.6) — THE LEARNER WHOSE MARKS NEVER WENT THROUGH A PUSH.
+       ------------------------------------------------------------------
+       A row on the sheet was made from a report_scores row. A learner whose marks
+       predate the template (they live in `results` and nobody has pushed them) had
+       no such row, so his card printed a dash in every column — a full, authentic
+       record replaced by an empty one. Every learner with a pre-existing record for
+       this period now keeps his row; the marks inside it are filled from that record
+       by `loadAssessmentRows` (a pushed mark always wins). Nothing is invented: the
+       row exists because the school recorded it.
+       ================================================================== */
+    let _legacyRowsAdded=0;
+    if(assessmentPack.configured){
+      try{
+        const _fk=(r)=>this.studentKey(r)+'|'+String(r&&r.subject||'').toLowerCase().replace(/[^a-z0-9]+/g,'');
+        const have=new Set(normalized.map(_fk));
+        const extra=(legacyNormalized||[]).filter(r=>r&&String(r.subject||'').trim()&&!have.has(_fk(r)));
+        if(extra.length){
+          normalized=normalized.concat(extra.map(r=>Object.assign({},r,{_fromLegacy:true})));
+          _legacyRowsAdded=extra.length;
+        }
+      }catch(_){ }
+    }
+    /* the note counts what the sheet actually carries, whichever pass produced it */
+    try{
+      let _legRows=0, _legCells=0;
+      (normalized||[]).forEach(r=>{
+        let any=!!(r&&r._fromLegacy);
+        ((r&&r._assessmentCells)||[]).forEach(c=>{ if(c&&c.fromLegacy){ _legCells++; any=true; } });
+        if(any)_legRows++;
+      });
+      this._legacyRowsAdded=Math.max(this.n(this._legacyRowsAdded),_legRows,_legacyRowsAdded);
+      this._legacyFill=Math.max(this.n(this._legacyFill),_legCells);
+    }catch(_){ this._legacyRowsAdded=_legacyRowsAdded; }
     /* V12.94 (round 61) — THREE FAULTS, ONE PLACE.
        1. OTHER CLASSES ON THIS SHEET. Every admin column is school-wide now, so the
           rows arrive by column and a JSS 1 sheet was printing SSS 3 learners whose
@@ -977,7 +1176,7 @@ const ReportEngine = {
     if(!this._unattachedSeen.has(k)) this._unattachedSeen.set(k,x);
     this._unattached.push(x);
   },
-  resetUnattached(){ this._unattached=[]; this._unattachedSeen=new Map(); this._otherPeriod=null; this._periodNote=''; },
+  resetUnattached(){ this._unattached=[]; this._unattachedSeen=new Map(); this._otherPeriod=null; this._periodNote=''; this._legacyRowsAdded=0; this._legacyFill=0; },
 
   /* ====================================================================
      ROUND 78 — "YOUR MARKS FOR THE OTHER PERIOD ARE HERE."
@@ -1050,6 +1249,21 @@ const ReportEngine = {
     const n=this._periodNote;
     if(!n) return '';
     return '<div class="re-why" style="margin-top:6px;font-size:11px;color:#475569"><b>Why these columns:</b> '+this.esc(n)+'</div>';
+  },
+
+  /* ROUND 82 — the sheet must say where a pre-existing mark came from.
+     A learner whose record pre-dates the template keeps his row and his marks; this
+     sentence says so instead of letting the reader wonder why some cells are full and
+     others empty, and it says the marks were NOT converted or overwritten. */
+  legacyNote(){
+    const n=this.n(this._legacyRowsAdded), f=this.n(this._legacyFill);
+    if(!n&&!f) return '';
+    const bits=[];
+    if(n) bits.push('<b>'+n+'</b> '+(n===1?'learner on this sheet has a record that pre-dates the report-card template':'learners on this sheet have records that pre-date the report-card template'));
+    if(f) bits.push('<b>'+f+'</b> mark'+(f===1?'':'s')+' printed from that record');
+    return '<div class="re-note re-legacy" style="margin-top:8px;font-size:12px;color:#14532d;border:1px solid #86efac;background:#f0fdf4;border-radius:8px;padding:8px">'
+      + bits.join(' and ') + '. Nothing was converted, replaced or deleted: a pushed mark always wins, and the '
+      + 'original record is still in Results exactly as it was saved.</div>';
   },
 
   otherPeriodNote(){
@@ -4082,6 +4296,7 @@ document.addEventListener('DOMContentLoaded',()=>ReportPolicy.initAll());
           try { if (out.indexOf('re-note') === -1) out += ReportEngine.unattachedNote(); } catch(_){}
           try { if (out.indexOf('re-other') === -1) out += ReportEngine.otherPeriodNote(); } catch(_){}
           try { if (out.indexOf('re-why') === -1) out += ReportEngine.whyNote(); } catch(_){}
+          try { if (out.indexOf('re-legacy') === -1) out += ReportEngine.legacyNote(); } catch(_){}
         }
         return out;
       } finally { depth--; }
