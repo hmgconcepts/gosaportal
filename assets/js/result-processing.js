@@ -671,7 +671,9 @@
       const subjects = Array.from(new Set(cols.filter(c => c.subject).map(c => String(c.subject))));
       const existing = {};
       sc.forEach(r => { if (r && r.column_id && r.student_id) existing[r.student_id + '|' + r.column_id] = r.score; });
-      const p = A.plan({ klass: cls, term, session, rows: att, columns: cols, subjects, existing, openingDays });
+      /* V13.5 — hand the plan the roll so every line carries the learner's admission
+         number: that number is part of the row's real unique key. */
+      const p = A.plan({ klass: cls, term, session, rows: att, columns: cols, subjects, existing, openingDays, students: stu });
       p.term = term; p.session = session;
       const warn = p.counts.overwrite ? '\n\n⚠ ' + p.counts.overwrite + ' existing mark(s) WILL BE REPLACED by the attendance score.' : '';
       const miss = p.missingColumns.length ? '\n\nSubjects with no attendance column (they will be listed, not created): ' + p.missingColumns.join(', ') : '';
