@@ -1,0 +1,65 @@
+{
+  "name": "God of Seed Academy",
+  "short_name": "GoSA",
+  "description": "God of Seed Academy \u2014 school management, results, CBT and attendance.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "minimal-ui",
+    "browser"
+  ],
+  "orientation": "portrait-primary",
+  "background_color": "#ffffff",
+  "theme_color": "#0f766e",
+  "categories": [
+    "education",
+    "productivity"
+  ],
+  "lang": "en",
+  "icons": [
+    {
+      "src": "assets/img/logo-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/img/logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/img/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/img/logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Dashboard",
+      "short_name": "Home",
+      "url": "./dashboard.html"
+    },
+    {
+      "name": "Report Cards",
+      "short_name": "Results",
+      "url": "./report-cards.html"
+    },
+    {
+      "name": "Attendance",
+      "short_name": "Attendance",
+      "url": "./attendance.html"
+    }
+  ],
+  "prefer_related_applications": false
+}
