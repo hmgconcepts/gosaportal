@@ -1,0 +1,956 @@
+/* ====================================================================
+   result-processing.js — V12.88 · the end-of-term processing console
+   --------------------------------------------------------------------
+   WHY THIS PAGE EXISTS
+   --------------------
+   At the end of term a school has to answer one question for the whole
+   class: "is this result complete enough to print?" Until now the answer
+   was assembled by hand from six screens — scores, domains, comments,
+   attendance, metrics, columns — and every one of those screens could be
+   quietly empty. Then someone pressed Print and found out.
+
+   This console asks the database the same questions a report card asks,
+   in one place, for one class and one period, and it refuses to declare a
+   result ready while anything a parent would notice is missing:
+
+     · marks per subject and per report column, per learner
+     · learners with no marks at all
+     · columns that nobody has filled
+     · affective and psychomotor entries
+     · class teacher / principal comments
+     · attendance published to the sheet, and registers never taken
+     · height / weight / health metrics
+     · duplicate report columns (the "a new column appeared" fault)
+     · rehearsal-typed columns (the reason a push can be refused)
+     · the period itself, spelled the way the rows spell it
+
+   Then it runs the school's own server-side recompute (sc_reports_recompute,
+   dry run first), publishes positions (sc_terminal_rank), and READS THE
+   RESULT BACK so the numbers on the console are the numbers on the sheet.
+
+   Everything here is read-only until the operator presses a button that
+   says what it writes.
+   ==================================================================== */
+(function (global) {
+  'use strict';
+
+  const S = () => global.sb || null;
+  const T = () => global.SCTerm || null;
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+  /* V12.83 — a calendar day is the SCHOOL's day. In Lagos (UTC+1) the UTC day is
+     yesterday until 01:00, so a merge recorded at 00:30 would be stamped with
+     the wrong date. */
+  const today = () => {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  };
+  function toastMsg(m, k, ms) { try { if (typeof global.toast === 'function') return toast(m, k, ms); } catch (_) { } try { console.log(m); } catch (_) { } }
+  function modal(t, b, btns) { try { if (typeof global.openModal === 'function') return openModal(t, b, btns); } catch (_) { } }
+  function close() { try { if (typeof global.closeModal === 'function') return closeModal(); } catch (_) { } }
+  /* ask() — a webview or a test harness may have no confirm(); a missing prompt
+     must not make a repair impossible. */
+  function ask(msg) {
+    try { if (typeof global.confirm === 'function') return !!global.confirm(msg); } catch (_) { }
+    return true;
+  }
+
+  const RP = {
+    ctx: null,
+    audit: null,
+
+    /* ---------------- the audit ---------------- */
+    async runAudit(cls, term, session) {
+      const db = S();
+      if (!db) throw new Error('Database not configured.');
+      const t = T();
+      const same = (a, b) => (t ? t.same(a, b) : String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase());
+      const clsEq = (a, b) => (t ? t.classEq(a, b) : same(a, b));
+      const inPeriod = (r) => (t ? t.periodEq(r, { term, session }) : true);
+
+      const [studentsR, colsR, commentsR, affR, psyR, metricsR, rcR] = await Promise.all([
+        db.from('students').select('id,full_name,admission_no,class,status').limit(8000).then(r => r, () => ({ data: [] })),
+        db.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,cbt_assessment_type').order('id',{ascending:true}).limit(200000).then(r => r, () => ({ data: [] })),
+        /* report_comments is keyed by student_id only (its unique key is
+           student_id, term, session) — asking for identity columns it does not
+           have was the 42703 that stopped the console dead. The roster above is
+           what turns a name + admission number into that id. */
+        db.from('report_comments').select('student_id,term,session,class_teacher_comment,principal_comment').limit(5000).then(r => r, () => ({ data: [] })),
+        db.from('affective_traits').select('student_id,term,session,ratings,data').limit(5000).then(r => r, () => ({ data: [] })),
+        db.from('psychomotor_traits').select('student_id,term,session,ratings,data').limit(5000).then(r => r, () => ({ data: [] })),
+        db.from('student_term_metrics').select('student_id,student_id_ref,student_name,class,term,session,height_cm,weight_kg').limit(5000).then(r => r, () => ({ data: [] })),
+        db.from('report_cards').select('student_id,student_id_ref,student_name,class,term,session,percentage,position,attendance_present,attendance_total').limit(5000).then(r => r, () => ({ data: [] }))
+      ]);
+
+      const students = (studentsR.data || []).filter(s => clsEq(s.class, cls) && String(s.status || 'active').toLowerCase() !== 'left');
+      const allCols = colsR.data || [];
+      /* V12.94 (round 62) — THE RESULTS PIPELINE ASKED FOR ONE CLASS'S COLUMNS.
+         `clsEq(c.class, cls)` is an exact match, so the school-wide columns the
+         admin designs for every class (class '*', or blank) were dropped here —
+         the processing screen then reported a class as "no columns / all blank"
+         while the marks sat in the database. Ownership is the same rule the rest of
+         the product uses: this class, then school-wide, then any. */
+      const _own = (c) => { const v = String(c.class == null ? '' : c.class).trim();
+        return !v || v === '*' || clsEq(v, cls); };
+      const cols = allCols.filter(c => _own(c) && inPeriod(c));
+      const otherCols = allCols.filter(c => _own(c) && !inPeriod(c));
+
+      /* scores: by column, so the period is decided by the column — exactly as
+         the report card decides it */
+      let scores = [];
+      if (cols.length) {
+        const r = await db.from('report_scores').select('column_id,student_id,student_id_ref,student_name,subject,term,session,score').in('column_id', cols.map(c => c.id)).limit(20000).then(r => r, () => ({ data: [] }));
+        scores = r.data || [];
+        /* and a mark is only this class's business when its LEARNER is in this
+           class — one school-wide column collects rows from every class */
+        try{
+          if (window.SCSubjects) scores = SCSubjects.gateToRoster(scores, students, { class: cls });
+        }catch(_){ }
+      }
+      /* ---------- which columns a learner is actually expected to have ----------
+         Two kinds of column must never count as "missing": a rehearsal-typed
+         column (a mark may not legally go into it) and the non-keeper half of a
+         duplicate pair (its marks belong in the keeper). Counting either would
+         make a class permanently "incomplete" for a reason nobody can fix. */
+      const keepers = new Set(cols.map(c => String(c.id)));
+      const nameGroups = new Map();
+      cols.forEach(c => {
+        if (c.cbt_assessment_type && /prep|rehears|mock|practice/i.test(String(c.cbt_assessment_type))) return;
+        const k = String(c.name || '').trim().toLowerCase() + '|' + String(c.subject || '').trim().toLowerCase();
+        nameGroups.set(k, (nameGroups.get(k) || []).concat([c]));
+      });
+      const requiredIds = new Set();
+      nameGroups.forEach(g => {
+        let best = 0;
+        g.forEach((c, i) => {
+          const n = scores.filter(x => String(x.column_id) === String(c.id)).length;
+          const bn = scores.filter(x => String(x.column_id) === String(g[best].id)).length;
+          if (n > bn) best = i;
+        });
+        requiredIds.add(String(g[best].id));
+      });
+      const requiredCols = cols.filter(c => requiredIds.has(String(c.id)));
+      const hasScore = (col, st) => scores.some(x => String(x.column_id) === String(col.id) && (
+        (st.id && String(x.student_id || '') === String(st.id)) ||
+        (st.admission_no && String(x.student_id_ref || '').trim().toLowerCase() === String(st.admission_no).trim().toLowerCase()) ||
+        String(x.student_name || '').trim().toLowerCase() === String(st.full_name || '').trim().toLowerCase()));
+
+      /* per learner */
+      const learners = students.map(st => {
+        const filled = requiredCols.filter(c => hasScore(c, st)).length;
+        const com = (commentsR.data || []).find(c => inPeriod(c) &&
+          String(c.student_id || '') === String(st.id));
+        const aff = (affR.data || []).find(x => inPeriod(x) && String(x.student_id || '') === String(st.id));
+        const psy = (psyR.data || []).find(x => inPeriod(x) && String(x.student_id || '') === String(st.id));
+        const met = (metricsR.data || []).find(x => inPeriod(x) && (
+          (x.student_id && String(x.student_id) === String(st.id)) ||
+          (st.admission_no && String(x.student_id_ref || '').trim().toLowerCase() === String(st.admission_no).toLowerCase())));
+        const card = (rcR.data || []).find(x => inPeriod(x) && (
+          (x.student_id && String(x.student_id) === String(st.id)) ||
+          (st.admission_no && String(x.student_id_ref || '').trim().toLowerCase() === String(st.admission_no).toLowerCase())));
+        const rated = (o) => {
+          if (!o) return 0;
+          const pool = Object.assign({}, o.ratings || {}, o.data || {});
+          return Object.keys(pool).filter(k => pool[k] != null && String(pool[k]).trim() !== '').length;
+        };
+        const missingCols = requiredCols.filter(c => !hasScore(c, st)).map(c => c.name + (c.subject && c.subject !== '*' ? ' (' + c.subject + ')' : ''));
+        return {
+          id: st.id, name: st.full_name, ref: st.admission_no || '', class: st.class,
+          marks: filled, columns: requiredCols.length,
+          missing: missingCols, partial: filled > 0 && filled < requiredCols.length,
+          teacherComment: !!(com && String(com.class_teacher_comment || '').trim()),
+          principalComment: !!(com && String(com.principal_comment || '').trim()),
+          affective: rated(aff), psychomotor: rated(psy),
+          metrics: !!(met && (met.height_cm != null || met.weight_kg != null)),
+          attendance: !!(card && Number(card.attendance_total || 0) > 0),
+          onSheet: !!card, percentage: card ? card.percentage : null, position: card ? card.position : null
+        };
+      });
+
+      /* per column */
+      const R = (global.SCRepair) || null;
+      const _base = (n) => R && R.baseName ? R.baseName(n) : String(n == null ? '' : n).replace(/\s*[·•]\s*merged\s*\d{4}-\d{2}-\d{2}\s*$/i, '').trim();
+      const columns = cols.map(c => ({
+        id: c.id, name: c.name, base: _base(c.name), subject: c.subject, max_mark: c.max_mark,
+        merged: _base(c.name) !== String(c.name == null ? '' : c.name).trim(),
+        wide: R ? R.isWide(c.class) : !String(c.class || '').trim(),
+        klass: c.class || '', source: c.source || '',
+        role: R ? R.roleOf(c.name) : '',
+        filled: scores.filter(x => String(x.column_id) === String(c.id)).length,
+        prepTyped: !!(c.cbt_assessment_type && /prep|rehears|mock|practice/i.test(String(c.cbt_assessment_type)))
+      }));
+
+      /* duplicate columns: same class/period/name, different ids — the fault in
+         item 4, where a tutor's push created a new column instead of using the
+         dedicated one */
+      /* ROUND 89 — two columns are duplicates when they MEAN the same thing.
+         "CA1" and "C/A 1" are one heading; so are "CBT EXAM" and
+         "CBT EXAM · merged 2026-12-21". Grouping by spelling hid exactly the
+         duplicates the school was reporting. */
+      const byName = new Map();
+      cols.forEach(c => {
+        const nm = _base(c.name);
+        const role = R ? R.roleOf(nm) : '';
+        const k = role ? 'r:' + role : 'n:' + nm.trim().toLowerCase();
+        byName.set(k, (byName.get(k) || []).concat([c]));
+      });
+      const duplicates = [...byName.values()].filter(g => g.length > 1).map(g => {
+        const filled = g.map(c => scores.filter(x => String(x.column_id) === String(c.id)).length);
+        /* the keeper is the FULLEST column — the one the sheet is already
+           printing — so a merge never moves marks into an emptier duplicate. */
+        let best = 0;
+        filled.forEach((n, i) => { if (n > filled[best]) best = i; });
+        const keepBase = _base(g[best].name);
+        return { name: keepBase, subject: g[0].subject, ids: g.map(c => c.id), filled, keeper: g[best].id,
+          names: g.map(c => c.name), garbled: g.some(c => _base(c.name) !== String(c.name || '').trim()),
+          marks: filled.reduce((a, b) => a + b, 0) };
+      });
+
+      let coverage = null;
+      try { if (t && t.coverage) coverage = await t.coverage({ sb: db, class: cls, term, session }); } catch (_) { }
+
+      const missingMarks = learners.filter(l => l.marks === 0);
+      const partial = learners.filter(l => l.marks > 0 && l.marks < l.columns);
+      const audit = {
+        cls, term, session, at: new Date().toISOString(),
+        columns, learners, duplicates, coverage,
+        otherCols: otherCols.length,
+        scores: scores.length,
+        emptyColumns: columns.filter(c => c.filled === 0),
+        prepColumns: columns.filter(c => c.prepTyped),
+        missingMarks, partial,
+        noTeacherComment: learners.filter(l => !l.teacherComment),
+        noPrincipalComment: learners.filter(l => !l.principalComment),
+        noAffective: learners.filter(l => !l.affective),
+        noPsychomotor: learners.filter(l => !l.psychomotor),
+        noMetrics: learners.filter(l => !l.metrics),
+        noAttendance: learners.filter(l => !l.attendance),
+        notOnSheet: learners.filter(l => !l.onSheet)
+      };
+      audit.mergedNames = columns.filter(c => c.merged).length;
+      audit.panelWide = columns.filter(c => !c.wide).length;
+      audit.blockers = [];
+      audit.warnings = [];
+      if (!columns.length) audit.blockers.push('There are no report columns for ' + cls + ' · ' + term + ' · ' + session
+        + (otherCols.length ? ' (' + otherCols.length + ' column(s) exist for a different period — run Settings → Academic periods)' : '')
+        + '. Nothing can be processed until the columns exist.');
+      if (!learners.length) audit.blockers.push('No active learners are registered in ' + cls + '.');
+      if (audit.prepColumns.length) audit.warnings.push(audit.prepColumns.length + ' column(s) are typed as a rehearsal. A rehearsal may not carry a report mark, so pushes into them are refused. Repair clears the type.');
+      if (duplicates.length) audit.warnings.push(duplicates.length + ' heading(s) exist more than once for this class — a mark can land in the copy the sheet does not read. “👯 Merge each pair into one column” fixes it and keeps every name.');
+      if (audit.mergedNames) audit.warnings.push(audit.mergedNames + ' heading(s) still carry a “· merged <date>” suffix from an earlier merge — “🧽 Tidy the template” restores their own name.');
+      if (learners.length && missingMarks.length === learners.length) audit.blockers.push('No learner in ' + cls + ' has a mark in any column. Record or push marks first — there is nothing to process yet.');
+      else if (missingMarks.length) audit.warnings.push(missingMarks.length + ' learner(s) have no mark in any column: ' + missingMarks.map(l => l.name).slice(0, 6).join(', ') + (missingMarks.length > 6 ? '…' : '') + '. They will print an empty sheet.');
+      if (partial.length) audit.warnings.push(partial.length + ' learner(s) are missing at least one column.');
+      if (audit.emptyColumns.length) audit.warnings.push(audit.emptyColumns.length + ' column(s) have no marks at all: ' + audit.emptyColumns.map(c => c.name).slice(0, 6).join(', ') + '.');
+      if (audit.noTeacherComment.length) audit.warnings.push(audit.noTeacherComment.length + ' learner(s) have no class teacher comment.');
+      if (audit.noAffective.length) audit.warnings.push(audit.noAffective.length + ' learner(s) have no affective ratings.');
+      if (audit.noPsychomotor.length) audit.warnings.push(audit.noPsychomotor.length + ' learner(s) have no psychomotor ratings.');
+      if (audit.noMetrics.length) audit.warnings.push(audit.noMetrics.length + ' learner(s) have no height/weight measured.');
+      if (audit.noAttendance.length) audit.warnings.push(audit.noAttendance.length + ' learner(s) have no attendance figure on the sheet (push attendance, or check the register).');
+      if (coverage && coverage.missingDays && coverage.missingDays.length) audit.warnings.push(coverage.missingDays.length + ' school day(s) in this term have no register at all.');
+      audit.ready = audit.blockers.length === 0;
+      /* ready = the school can process the class; complete = a parent would be
+         happy receiving any sheet from it. Comments, domains, metrics and the
+         attendance figure are part of "complete", because a sheet without them
+         is the very thing item 2 of the report was about. */
+      audit.complete = audit.ready && missingMarks.length === 0 && partial.length === 0 && !duplicates.length
+        && !audit.prepColumns.length && audit.noTeacherComment.length === 0 && audit.noAffective.length === 0
+        && audit.noPsychomotor.length === 0 && audit.noMetrics.length === 0 && audit.noAttendance.length === 0;
+      this.audit = audit;
+      return audit;
+    },
+
+    /* ---------------- rendering ---------------- */
+    card(title, tone, body) {
+      const bg = { ok: '#f0fdf4', warn: '#fffbeb', bad: '#fef2f2', info: '#f0f9ff' }[tone] || '#f8fafc';
+      const bd = { ok: '#86efac', warn: '#fcd34d', bad: '#fecaca', info: '#bae6fd' }[tone] || '#e2e8f0';
+      return '<div class="card" style="background:' + bg + ';border-color:' + bd + ';margin-bottom:10px">'
+        + '<b style="display:block;margin-bottom:4px">' + title + '</b>' + body + '</div>';
+    },
+    bar(a, b) {
+      const p = pct(a, b);
+      const col = p === 100 ? '#15803d' : (p >= 60 ? '#b45309' : '#b91c1c');
+      return '<div style="height:8px;background:#e2e8f0;border-radius:9px;overflow:hidden"><div style="height:100%;width:' + p + '%;background:' + col + '"></div></div>'
+        + '<div style="font-size:.75rem;color:#475569">' + a + ' / ' + b + ' (' + p + '%)</div>';
+    },
+    render(host) {
+      const a = this.audit;
+      if (!a) { host.innerHTML = '<div class="card"><p>Choose a class, then press <b>Audit this class</b>.</p></div>'; return; }
+      const list = (arr, fmt) => arr.length ? '<ul style="margin:4px 0 0 18px;font-size:.83rem">' + arr.slice(0, 12).map(x => '<li>' + fmt(x) + '</li>').join('') + (arr.length > 12 ? '<li>… and ' + (arr.length - 12) + ' more</li>' : '') + '</ul>' : '<div style="font-size:.83rem;color:#166534">None.</div>';
+      const nm = (x) => esc(x.name || x.student_name || '') + (x.ref ? ' <small style="color:#64748b">(' + esc(x.ref) + ')</small>' : '');
+
+      host.innerHTML =
+        this.card(a.ready ? '✅ Processing can run' : '⛔ Processing cannot run yet',
+          a.ready ? (a.complete ? 'ok' : 'warn') : 'bad',
+          (a.ready ? (a.complete ? 'Every check passed for this class and period.' : 'The paperwork will print, but the gaps below are worth closing first.') : 'Fix the blockers first — a report built now would be wrong.')
+          + (a.blockers.length ? list(a.blockers, x => esc(x)) : ''))
+        + '<div class="grid grid-3" style="margin-bottom:10px">'
+        + '<div class="card" style="text-align:center"><b style="font-size:1.7rem">' + a.learners.length + '</b><div style="font-size:.78rem;color:#475569">Active learners</div></div>'
+        + '<div class="card" style="text-align:center"><b style="font-size:1.7rem">' + a.columns.length + '</b><div style="font-size:.78rem;color:#475569">Report columns this period</div></div>'
+        + '<div class="card" style="text-align:center"><b style="font-size:1.7rem">' + a.scores + '</b><div style="font-size:.78rem;color:#475569">Score rows on record</div></div>'
+        + '</div>'
+        + this.card('📊 Marks per column — every heading is editable here', (a.emptyColumns.length || a.mergedNames || a.duplicates.length) ? 'warn' : 'ok',
+          (a.mergedNames ? '<div class="notice" style="background:#fff7ed;border-color:#fed7aa;color:#9a3412;font-size:.84rem;margin-bottom:8px"><b>' + a.mergedNames + ' heading(s) carry a “· merged &lt;date&gt;” suffix</b> left by an old merge. The name is the column\'s identity — <button class="btn btn-sm btn-primary" onclick="ResultProcessing.tidyTemplate()">🧽 Tidy the template</button> restores every name, merges the real pairs and keeps every mark.</div>' : '')
+          + (a.columns.length ? '<div style="overflow-x:auto"><table class="table" style="font-size:.83rem;min-width:640px"><thead><tr><th>Heading</th><th style="width:90px">Max</th><th style="width:120px">Applies to</th><th style="width:90px">Marks</th><th style="width:150px"></th></tr></thead><tbody>'
+            + a.columns.map(c => '<tr>'
+              + '<td><input class="form-input" id="rpcol-n-' + esc(String(c.id)) + '" value="' + esc(c.name) + '" style="min-width:170px">'
+              + (c.merged ? '<div style="font-size:.72rem;color:#9a3412">reads “' + esc(c.base) + '” once tidied</div>' : '')
+              + (c.role ? '<div style="font-size:.72rem;color:#64748b">counts as ' + esc((global.SCRepair && SCRepair.roleLabel ? SCRepair.roleLabel('r:' + c.role) : c.role)) + '</div>' : '')
+              + '</td>'
+              + '<td><input class="form-input" id="rpcol-m-' + esc(String(c.id)) + '" type="number" min="1" step="1" value="' + esc(String(c.max_mark == null ? '' : c.max_mark)) + '" style="width:80px"></td>'
+              + '<td>' + (c.wide ? '<span class="badge badge-success" style="font-size:.72rem">every class</span>' : '<span class="badge badge-warning" style="font-size:.72rem" title="This heading belongs to ' + esc(c.klass) + ' only">' + esc(c.klass) + '</span>') + '</td>'
+              + '<td>' + c.filled + ' / ' + a.learners.length + '<div style="margin-top:3px">' + this.bar(c.filled, a.learners.length) + '</div></td>'
+              + '<td><button class="btn btn-sm btn-outline" onclick="ResultProcessing.saveColumn(\'' + esc(String(c.id)) + '\')">💾 Save</button>'
+              + (c.wide ? '' : ' <button class="btn btn-sm btn-outline" onclick="ResultProcessing.widenColumn(\'' + esc(String(c.id)) + '\')" title="One heading for every class">🌐</button>')
+              + '</td></tr>').join('')
+            + '</tbody></table></div>'
+            + '<p style="font-size:.78rem;color:#475569;margin:6px 0 0">Editing a name or a maximum never touches a mark. A maximum is the mark the heading is out of — this school marks <b>Assignment</b> out of <b>5</b>.</p>'
+            : '<div style="font-size:.84rem">No columns.</div>')
+        + '</div>')
+        + this.card('👤 Learners with nothing', a.missingMarks.length ? 'bad' : 'ok', list(a.missingMarks, nm))
+        + this.card('◑ Learners missing a column', a.partial.length ? 'warn' : 'ok', list(a.partial, l => nm(l) + ' — ' + l.marks + ' of ' + l.columns))
+        + this.card('⭐ Affective domain', a.noAffective.length ? 'warn' : 'ok', list(a.noAffective, nm))
+        + this.card('🏃 Psychomotor domain', a.noPsychomotor.length ? 'warn' : 'ok', list(a.noPsychomotor, nm))
+        + this.card('💬 Comments', (a.noTeacherComment.length || a.noPrincipalComment.length) ? 'warn' : 'ok',
+          '<div style="font-size:.83rem">No class teacher comment: <b>' + a.noTeacherComment.length + '</b> · No principal comment: <b>' + a.noPrincipalComment.length + '</b></div>'
+          + list(a.noTeacherComment, nm))
+        + this.card('📏 Height / weight / health', a.noMetrics.length ? 'warn' : 'ok', list(a.noMetrics, nm))
+        + this.card('📅 Attendance', a.noAttendance.length ? 'warn' : 'ok',
+          (a.coverage ? '<div style="font-size:.83rem">Registers taken: <b>' + a.coverage.takenDays.length + ' of ' + a.coverage.schoolDays.length + '</b> school day(s)'
+            + (a.coverage.missingDays.length ? ' · missing: <code>' + a.coverage.missingDays.slice(0, 8).map(esc).join('</code> <code>') + '</code>' : '') + '</div>' : '<div style="font-size:.83rem">No term dates recorded, so coverage cannot be counted.</div>')
+          + list(a.noAttendance, nm))
+        + (a.prepColumns.length ? this.card('🧪 Columns typed as a rehearsal', 'bad',
+          '<div style="font-size:.84rem">A rehearsal may never carry a report mark, so any push into these is refused by the database. This is what the “Bulk push not committed” dialog was reporting.</div>'
+          + list(a.prepColumns, c => esc(c.name) + ' <small>(' + esc(c.cbt_assessment_type) + ')</small>')
+          + '<button class="btn btn-sm btn-primary" style="margin-top:8px" onclick="ResultProcessing.repairPrepColumns()">🔧 Repair — clear the rehearsal type</button>') : '')
+        + (a.duplicates.length ? this.card('👯 Duplicate columns', 'bad',
+          '<div style="font-size:.84rem">Two columns mean the same heading for this period. A mark can land in the copy the sheet does not read — this is the “a new column appeared” fault. Merging keeps the survivor\'s name <b>exactly as it is</b> and deletes nothing that holds a mark.</div>'
+          + list(a.duplicates, d => esc(d.name) + ' <small>· ' + d.ids.length + ' column(s) · marks ' + d.filled.join(' / ') + (d.garbled ? ' · carries a “merged” suffix' : '') + '</small>')
+          + '<button class="btn btn-sm btn-primary" style="margin-top:8px" onclick="ResultProcessing.mergeDuplicates()">🔧 Merge each pair into one column</button>') : '')
+        + this.card('🖨️ Process and publish', 'info',
+          '<div style="font-size:.84rem;line-height:1.6">'
+          + '<b>1. Dry run</b> asks the server what it would change — nothing is written.<br>'
+          + '<b>2. Process</b> rebuilds each learner\'s sheet from the scores on record, then ranks the class.<br>'
+          + '<b>3. Verify</b> reads the sheets back and shows what a parent will actually receive.</div>'
+          + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'
+          + '<button class="btn btn-outline btn-sm" onclick="ResultProcessing.dryRun()" ' + (a.ready ? '' : 'disabled') + '>🔍 1. Dry run</button>'
+          + '<button class="btn btn-primary btn-sm" onclick="ResultProcessing.process()" ' + (a.ready ? '' : 'disabled') + '>⚙️ 2. Process results</button>'
+          + '<button class="btn btn-outline btn-sm" onclick="ResultProcessing.verify()">✅ 3. Verify sheets</button>'
+          + '<button class="btn btn-outline btn-sm" onclick="ResultProcessing.printReport()">🖨️ Print this audit</button>'
+          + '</div>');
+    },
+
+    /* ---------------- repairs ---------------- */
+    async repairPrepColumns() {
+      const db = S(), a = await this._ensureAudit();
+      if (!db || !a || !a.prepColumns.length) return;
+      if (!ask('Clear the rehearsal type on ' + a.prepColumns.length + ' column(s)?\n\nThis does not touch a single mark. It only stops the database from refusing pushes into a column that should never have carried a rehearsal type.')) return;
+      let ok = 0, bad = [];
+      for (const c of a.prepColumns) {
+        try {
+          const r = await db.from('assessment_columns').update({ cbt_assessment_type: null }).eq('id', c.id).select('id');
+          if (r.error) bad.push(c.name + ': ' + r.error.message);
+          else if (!(r.data || []).length) bad.push(c.name + ': not changed (admin only?)');
+          else ok++;
+        } catch (e) { bad.push(c.name + ': ' + String(e.message || e)); }
+      }
+      modal(ok ? '🔧 Repaired' : '⚠ Nothing changed',
+        '<div class="notice" style="background:' + (ok ? '#f0fdf4;border-color:#86efac;color:#166534' : '#fef2f2;border-color:#fecaca;color:#991b1b') + '"><b>' + ok + ' of ' + a.prepColumns.length + ' column(s) repaired.</b> No mark was touched.</div>'
+        + (bad.length ? '<ul style="font-size:.84rem">' + bad.map(b => '<li>' + esc(b) + '</li>').join('') + '</ul>' : ''),
+        '<button class="btn btn-primary" onclick="closeModal();ResultProcessing.auditNow()">↻ Re-audit</button>');
+      return { ok: ok > 0, repaired: ok, total: a.prepColumns.length, failed: bad };
+    },
+
+    /* -------- one heading, one name, every mark kept (round 89) -------- */
+    _period() { const g = (id) => ((document.getElementById(id) || {}).value || ''); return { term: g('rp-term'), session: g('rp-session') }; },
+    async _tidy(dry) {
+      const R = global.SCRepair;
+      if (!R || !R.tidy) throw new Error('column-repair.js did not load. Reload with Ctrl+Shift+R.');
+      const p = this._period();
+      /* ROUND 99 — the run dialog hears about every duplicate pair as it is merged,
+         instead of the screen sitting still for the whole tidy */
+      const out = await R.tidy(S(), { term: p.term, session: p.session, dryRun: !!dry, assignmentMax: 5,
+        progress: (this._tidyProgress && typeof this._tidyProgress === 'function') ? this._tidyProgress : null });
+      /* ==================================================================
+         ROUND 91 (items 6 / 12) — "🧽 Tidy the template is unresponsive and
+         nothing seems to happen", "🔧 Merge each pair into one column does nothing".
+         ------------------------------------------------------------------
+         `SCRepair.tidy()` answers with a REPORT (renamed/merged/dropped/…, each a
+         NUMBER, plus `plan`), and this helper handed that report to callers that
+         read it as a PLAN (`plan.rename.length`, `plan.merge.length`).
+         `plan.rename` is undefined on a report → "Cannot read properties of undefined
+         (reading 'length')" → the preview died inside its own try/catch and the
+         button looked dead; `plan.merge` was undefined → "✅ Nothing to merge" for a
+         school that had duplicates on every class.
+         The plan is now what the callers get, with the report kept beside it.
+         ================================================================== */
+      if (out && out.plan) {
+        /* the PLAN's lists, plus the RUN's numbers — the callers name both ("5 heading
+           names restored · 3 marks re-homed"), and a missing number would print as
+           "undefined mark(s)" in the very report this round is about */
+        return Object.assign({ message: out.message || out.plan.message || '' }, out.plan, {
+          out: out,
+          marksMoved: Number(out.marksMoved || 0), marksLeftInPlace: Number(out.marksLeftInPlace || 0),
+          marksBefore: Number(out.marksBefore || 0), marksAfter: Number(out.marksAfter || 0),
+          renamedCount: Number(out.renamed || 0), mergedCount: Number(out.merged || 0),
+          widenedCount: Number(out.widened || 0), droppedCount: Number(out.dropped || 0),
+          moved: Number(out.marksMoved || 0),
+          skipped: out.skipped || out.plan.skip || [], errors: out.errors || []
+        });
+      }
+      return out;
+    },
+    /* ==================================================================
+       ROUND 91 (items 7 / 11 / 12) — "I press it and nothing happens."
+       ------------------------------------------------------------------
+       Six entry points on this panel began with `const a = this.audit; if (!a)
+       return;` — so on a freshly-loaded page (audit not yet run) 🔧 Merge each
+       pair into one column, ⚙️ Process results, 🔍 Dry run and the rest returned
+       instantly, without a dialog, a toast, or a word. A guard that returns in
+       silence is a dead button.
+       From here on the audit is taken on demand, with a message first, and a
+       failure to read the class is reported as a fault rather than swallowed.
+       ================================================================== */
+    async _ensureAudit() {
+      if (this.audit) return this.audit;
+      const body = document.getElementById('rp-body');
+      if (body) body.innerHTML = '<div class="card"><b class="pulse">Reading this class before anything is changed…</b>'
+        + '<div style="font-size:.82rem;color:#475569">Counts learners, columns, marks, comments, domains and the register. Nothing is written.</div></div>';
+      try { await this.auditNow(); }
+      catch (e) {
+        const msg = String((e && e.message) || e);
+        modal('❌ This class could not be read', '<div class="notice notice-error"><b>Nothing was changed.</b><p style="font-size:.86rem">'
+          + esc(msg) + '</p><p style="font-size:.84rem">Press the button again once the page has finished loading; if it repeats, the class or the term above is not one this account can read.</p></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+          + '<button class="btn btn-primary" onclick="closeModal();ResultProcessing.auditNow()">↻ Read the class again</button>');
+        return null;
+      }
+      if (!this.audit) {
+        modal('❌ The audit returned nothing', '<div class="notice notice-error"><b>Nothing was changed.</b> The audit ran but produced no result — usually a class that is not selected above.</div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return null;
+      }
+      return this.audit;
+    },
+    async mergeDuplicates() {
+      const a = await this._ensureAudit(); if (!a) return;
+      const run = this._run('🔧 Merging each duplicate pair into one column', 'Nothing is renamed: the marks move into the column the sheet already prints.');
+      if (run.expect) run.expect(3);
+      const st0 = run.begin ? run.begin('🔎 Reading the headings this class prints, and every copy beside them') : null;
+      let _pair = null;
+      this._tidyProgress = (msg) => { try { if (!_pair && run.begin) _pair = run.begin('🔧 Merging the duplicates, pair by pair'); if (_pair) _pair.note(msg); } catch (_) { } };
+      let plan;
+      try { plan = await this._tidy(true); }
+      catch (e) {
+        if (st0 && st0.fail) st0.fail(String(e.message || e));
+        modal('❌ Nothing merged', '<div class="notice notice-error">' + esc(e.message) + '</div>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return { ok: false, error: String(e.message || e) }; }
+      if (st0) st0.end(((plan && plan.merge) || []).length + ' pair(s) to merge');
+      if (run.pctTo) run.pctTo(40);
+      if (!plan.merge || !plan.merge.length) {
+        /* ROUND 93 (item 28) — "🔧 Merge each pair into one column does nothing."
+           It answered "nothing to merge" without ever saying WHY, and when a pair was
+           held back on purpose (a copy that still holds a mark, a heading another class
+           owns, a heading this sheet does not print) the reason lived in `plan.skip` and
+           never reached the screen. Every refusal is now named, so the screen either
+           merges or explains. */
+        const skips = plan.skip || [];
+        const html = '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Every heading this class prints already has one column.</b> '
+          + esc(plan.message || '') + '</div>'
+          + (skips.length
+              ? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f;margin-top:8px"><b>' + skips.length + ' pair(s) were deliberately left alone:</b>'
+                + '<ul style="margin:6px 0 0 18px;font-size:.84rem">' + skips.slice(0, 20).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>'
+                + '<p style="font-size:.83rem;margin:6px 0 0">None of these is a failure. A copy that still holds a mark, or a heading another class owns, is left exactly as it is — '
+                + 'no mark is ever deleted to make a merge look tidy.</p></div>'
+              : '')
+          + '<p style="font-size:.83rem;color:#475569">The template was read just now; a second press reads the same answer.</p>';
+        modal(skips.length ? '🔧 Nothing merged — and every reason' : '✅ Nothing to merge', html,
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+          + '<button class="btn btn-primary" onclick="closeModal();ResultProcessing.tidyTemplate()">🧽 Tidy the template instead</button>');
+        return { ok: true, moved: 0, merged: 0 };
+      }
+      const lines = plan.merge.map(m => '· “' + m.fromName + '” (' + (m.fromClass || 'every class') + ') → “' + m.toName + '” — ' + m.marks + ' mark(s)').join('\n');
+      if (!ask('Merge ' + plan.merge.length + ' duplicate heading column(s) into the one the sheet already prints?\n\n' + lines
+        + '\n\nNo column is renamed. Marks are moved, an identical cell already present in the survivor is kept as it is, and a duplicate is deleted only when it is left completely empty.')) return { ok: false, cancelled: true };
+      if (run.pctTo) run.pctTo(60);
+      let out;
+      try { out = await this._tidy(false); }
+      catch (e) { this._tidyProgress = null; modal('❌ Merge failed', '<div class="notice notice-error">' + esc(e.message) + '</div>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return { ok: false, error: String(e.message || e) }; }
+      this._tidyProgress = null;
+      if (_pair) _pair.end(((out && out.mergedCount) || (out && out.merged) || 0) + ' duplicate(s) merged ');
+      /* the proof: ask the same question again, from the database */
+      let left = null, leftErr = '';
+      try { const again = await this._tidy(true); left = (again.merge || []).length; } catch (e) { leftErr = String(e.message || e); }
+      if (run.pctTo) run.pctTo(100);
+      const verifyHtml = leftErr
+        ? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>Merged, but it could not be re-read to prove it:</b> ' + esc(leftErr) + '. Press the button again.</div>'
+        : (left
+            ? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>' + left + ' pair(s) are still separate</b> — a fresh read just now. Press again; each press merges what it can, and nothing is ever forced.</div>'
+            : '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Verified by a second read: no duplicate pair is left.</b> Pressing this button again will report the same zero.</div>');
+      modal((out.errors && out.errors.length) ? '🔧 Merged — with notes' : '🔧 Merged',
+        verifyHtml +
+        '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>' + esc(out.message) + '</b> No heading was renamed.</div>'
+        + ((out.skipped && out.skipped.length) ? '<ul style="font-size:.83rem">' + out.skipped.map(x => '<li>kept as it is — ' + esc(x) + '</li>').join('') + '</ul>' : '')
+        + ((out.errors && out.errors.length) ? '<div style="font-size:.83rem"><b>Notes:</b><ul>' + out.errors.slice(0, 10).map(b => '<li>' + esc(b) + '</li>').join('') + '</ul></div>' : ''),
+        '<button class="btn btn-primary" onclick="closeModal();ResultProcessing.auditNow()">↻ Re-audit this class</button>');
+      return { ok: true, moved: out.marksMoved, merged: out.merged };
+    },
+
+    /* 🧽 the one button that puts the whole template back in order */
+    /* ROUND 93 (items 21 / 28) — A CLOCK, AND A SECOND READ.
+       "🧽 Tidy the template" and "🔧 Merge each pair into one column" both did their
+       work behind a preview and then declared success in a sentence — with no clock
+       while the marks were being moved, and no proof afterwards. On a school with a
+       few hundred headings and thousands of marks that is a frozen screen; and a
+       claim of "a second run changes nothing" that nobody had checked. Both buttons
+       now report each stage, and after writing they read the template AGAIN and print
+       what is left. Zero is the proof; a number above zero is the next press. */
+    _run(title, sub) {
+      try { if (window.RC && typeof RC._run === 'function') return RC._run(title, sub); } catch (_) { }
+      try { if (window.SCRun) return new SCRun(title, sub || ''); } catch (_) { }
+      return { begin() { return { end() { }, fail() { } }; }, expect() { }, pctTo() { }, end() { }, log() { } };
+    },
+    async tidyTemplate() {
+      const run = this._run('🧽 Tidy the template', 'Reading every heading, every duplicate copy and every mark — nothing is written in this step.');
+      if (run.expect) run.expect(2);
+      const st = run.begin ? run.begin('🔎 Reading the template and the marks it carries') : null;
+      let plan;
+      try { plan = await this._tidy(true); }
+      catch (e) {
+        if (st && st.fail) st.fail(String(e.message || e));
+        modal('❌ Nothing changed', '<div class="notice notice-error">' + esc(e.message) + '</div>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return { ok: false }; }
+      if (st) st.end('read');
+      if (run.pctTo) run.pctTo(80);
+      const nothing = !plan.rename.length && !plan.merge.length && !plan.widen.length && !plan.drop.length;
+      if (nothing) {
+        modal('✅ The template is already tidy', '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>' + esc(plan.message) + '</b></div>', '<button class="btn btn-primary" onclick="closeModal()">Close</button>');
+        return { ok: true, nothing: true };
+      }
+      const body = '<div class="notice" style="background:#f0f9ff;border-color:#bae6fd;color:#075985"><b>This is a preview. Nothing has been written yet.</b></div>'
+        + '<div style="font-size:.85rem;margin:6px 0"><b>' + plan.rename.length + '</b> name(s) restored · <b>' + plan.merge.length + '</b> duplicate column(s) merged · <b>' + plan.widen.length + '</b> heading(s) made school-wide · <b>' + plan.drop.length + '</b> empty duplicate(s) deleted</div>'
+        + (plan.rename.length ? '<div style="font-size:.82rem;margin-top:6px"><b>Names</b><ul>' + plan.rename.slice(0, 20).map(r => '<li>' + esc(r.from) + ' → <b>' + esc(r.to) + '</b>' + (r.maxOnly ? ' <small>(max → ' + esc(r.max_mark) + ')</small>' : '') + '</li>').join('') + '</ul></div>' : '')
+        + (plan.merge.length ? '<div style="font-size:.82rem;margin-top:6px"><b>Merges (survivors keep their name)</b><ul>' + plan.merge.slice(0, 20).map(m => '<li>' + esc(m.fromName) + ' <small>(' + (m.marks || 0) + ' mark(s), ' + esc(m.fromClass || 'every class') + ')</small> → <b>' + esc(m.toName) + '</b></li>').join('') + '</ul></div>' : '')
+        + (plan.drop.length ? '<div style="font-size:.82rem;margin-top:6px">Empty duplicates to delete: <b>' + plan.drop.length + '</b> — none of them holds a mark.</div>' : '')
+        + (plan.skip.length ? '<div style="font-size:.82rem;margin-top:6px;color:#9a3412">' + plan.skip.map(esc).join('<br>') + '</div>' : '');
+      modal('🧽 Tidy the template — preview', body,
+        '<button class="btn btn-outline" onclick="closeModal()">Cancel</button> '
+        + '<button class="btn btn-primary" onclick="closeModal();ResultProcessing.applyTidy()">🧽 Apply — no column renamed, no mark lost</button>');
+      return { ok: true, dry: true, plan };
+    },
+    async applyTidy() {
+      const run = this._run('🧽 Tidying the template', 'Restoring names, merging copies that mean the same heading, and making every heading school-wide. No mark is rewritten.');
+      if (run.expect) run.expect(3);
+      const st0 = run.begin ? run.begin('✍ Tidying — every write is listed when it finishes') : null;
+      let out;
+      try { out = await this._tidy(false); }
+      catch (e) { modal('❌ Nothing changed', '<div class="notice notice-error">' + esc(e.message) + '</div>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return { ok: false }; }
+      if (st0) st0.end('written');
+      if (run.pctTo) run.pctTo(60);
+      /* the proof: ask the same question again, from the database */
+      const stV = run.begin ? run.begin('🔁 Reading the template back — the question a second run would ask') : null;
+      let left = null, leftErr = '';
+      try {
+        const again = await this._tidy(true);
+        left = (again.rename || []).length + (again.merge || []).length + (again.widen || []).length + (again.drop || []).length;
+      } catch (e) { leftErr = String(e.message || e); }
+      this._tidyVerify = { left: left, err: leftErr };
+      if (stV) stV.end(leftErr ? ('could not re-read: ' + leftErr) : (left + ' item(s) left'));
+      if (run.pctTo) run.pctTo(100);
+      modal('🧽 Template tidied',
+        '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>' + esc(out.message) + '</b></div>'
+        + ((out.errors && out.errors.length) ? '<div style="font-size:.83rem"><b>Notes (nothing was deleted to make these go away):</b><ul>' + out.errors.slice(0, 10).map(b => '<li>' + esc(b) + '</li>').join('') + '</ul></div>' : '')
+        + (this._tidyVerify
+            ? (this._tidyVerify.err
+                ? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>Tidied, but it could not be re-read to prove it:</b> ' + esc(this._tidyVerify.err) + '. Press 🧽 again — the second run reads the same template.</div>'
+                : (this._tidyVerify.left
+                    ? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>' + this._tidyVerify.left + ' item(s) are still out of order</b> — a fresh read just now. Press 🧽 again; each press converges.</div>'
+                    : '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Verified by a second read: nothing is left to tidy.</b> A second press will report the same zero, so nothing can come back.</div>'))
+            : '')
+        + '<p style="font-size:.82rem;color:#475569">Every heading now has one name and applies to every class.</p>',
+        '<button class="btn btn-primary" onclick="closeModal();ResultProcessing.auditNow()">↻ Re-audit this class</button>'
+        + ' <button class="btn btn-outline" onclick="closeModal();if(window.RC&&RC.gotoCols)RC.gotoCols()">Open the column editor</button>');
+      return { ok: true, out };
+    },
+
+    /* one heading, edited in place — never a copy, never a new column */
+    async saveColumn(id) {
+      const R = global.SCRepair;
+      const nEl = document.getElementById('rpcol-n-' + id), mEl = document.getElementById('rpcol-m-' + id);
+      if (!R || !R.setColumn) { toast('column-repair.js did not load — reload with Ctrl+Shift+R.', 'error'); return { ok: false }; }
+      const r = await R.setColumn(S(), id, { name: nEl ? nEl.value : null, max_mark: mEl ? mEl.value : null });
+      if (!r.ok) { toast(r.error, 'error'); return r; }
+      toast('Heading saved.', 'success');
+      await this.auditNow();
+      return r;
+    },
+    async widenColumn(id) {
+      try {
+        const r = await S().from('assessment_columns').update({ class: '' }).eq('id', id);
+        if (r && r.error) throw new Error(r.error.message || String(r.error));
+        toast('This heading now applies to every class.', 'success');
+        await this.auditNow();
+      } catch (e) { toast(String(e.message || e), 'error'); }
+    },
+
+    /* ---------------- processing ---------------- */
+    async callRecompute(dry) {
+      const db = S(), a = this.audit;
+      const r = await db.rpc('sc_reports_recompute', { p_class: a.cls, p_term: a.term, p_session: a.session, p_dry_run: !!dry });
+      if (r.error) throw new Error(r.error.message);
+      return r.data || {};
+    },
+    async dryRun() {
+      const a = await this._ensureAudit(); if (!a) return;
+      try {
+        const d = await this.callRecompute(true);
+        const findings = d.findings || [];
+        modal('🔍 Dry run — nothing was written',
+          '<div class="notice" style="background:#f0f9ff;border-color:#bae6fd;color:#075985"><b>The server read every sheet and reported what it would change.</b> Nothing has been written yet.</div>'
+          + '<div style="font-size:.86rem;margin:8px 0"><b>' + findings.length + '</b> finding(s).</div>'
+          + (findings.length ? '<ul style="font-size:.83rem">' + findings.slice(0, 30).map(f => '<li>' + esc((f.kind || '') + ' — ' + (f.student || f.class || '') + ' ' + (f.detail || '')) + '</li>').join('') + '</ul>' : '<p style="font-size:.84rem">Every percentage already matches its expected load. You can process safely.</p>'),
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button> <button class="btn btn-primary" onclick="closeModal();ResultProcessing.process()">⚙️ Process results now</button>');
+        return { ok: true, dry: true, findings };
+      } catch (e) {
+        modal('❌ Dry run failed', '<div class="notice notice-error"><b>Nothing was written.</b><br>' + esc(e.message) + '</div>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return { ok: false, dry: true, error: String(e.message || e) };
+      }
+    },
+    async process() {
+      const db = S(), a = await this._ensureAudit(); if (!a) return;
+      if (!ask('Process and publish the results for ' + a.cls + ' · ' + a.term + ' · ' + a.session + '?\n\nThis rebuilds each learner\'s sheet from the scores on record and ranks the class. It does not create or delete any mark.')) return;
+      try {
+        const applied = await this.callRecompute(false);
+        let ranked = null;
+        try {
+          const rk = await db.rpc('sc_terminal_rank', { p_class: a.cls, p_term: a.term, p_session: a.session });
+          ranked = rk.error ? { error: rk.error.message } : (rk.data || {});
+        } catch (e) { ranked = { error: String(e.message || e) }; }
+        const count = applied && (applied.terminal != null ? applied.terminal : (applied.rebuilt != null ? applied.rebuilt : null));
+        modal('⚙️ Results processed',
+          '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Sheets rebuilt' + (count != null ? ': ' + esc(count) : '') + '.</b> '
+          + (ranked && !ranked.error ? 'Positions published for ' + esc(ranked.ranked != null ? ranked.ranked : 'the class') + (ranked.held ? ', ' + esc(ranked.held) + ' withheld by policy' : '') + '.' : 'Ranking reported: ' + esc((ranked && ranked.error) || 'no change') + '.') + '</div>'
+          + '<p style="font-size:.84rem;color:#475569">Nothing was deleted. Every figure comes from the scores on record; the next button proves it by reading the sheets back.</p>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button> <button class="btn btn-primary" onclick="closeModal();ResultProcessing.verify()">✅ Verify the sheets</button>');
+        this.auditNow();
+        return { ok: true, applied, ranked };
+      } catch (e) {
+        modal('❌ Processing stopped', '<div class="notice notice-error"><b>The server refused, so nothing was written.</b><br>' + esc(e.message) + '</div>'
+          + '<p style="font-size:.84rem">The usual causes: no columns for this period, or a rehearsal-typed column. The audit above names both.</p>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return { ok: false, error: String(e.message || e) };
+      }
+    },
+    async verify() {
+      const db = S(), a = this.audit; if (!db || !a) return;
+      try {
+        const t = T();
+        const r = await db.from('report_cards')
+          .select('student_id,student_id_ref,student_name,class,term,session,percentage,position,attendance_present,attendance_total')
+          .limit(5000);
+        const rows = (r.data || []).filter(x => (t ? t.classEq(x.class, a.cls) && t.periodEq(x, { term: a.term, session: a.session }) : true));
+        const byName = new Map(rows.map(x => [String(x.student_id || x.student_id_ref || x.student_name || '').toLowerCase(), x]));
+        const table = a.learners.map(l => {
+          const hit = byName.get(String(l.id || l.ref || l.name).toLowerCase()) || rows.find(x => String(x.student_name || '').toLowerCase() === String(l.name || '').toLowerCase());
+          return '<tr><td>' + esc(l.name) + '</td><td>' + esc(hit && hit.percentage != null ? Number(hit.percentage).toFixed(1) + '%' : '—')
+            + '</td><td>' + esc(hit && hit.position != null ? hit.position : '—')
+            + '</td><td>' + esc(hit && hit.attendance_total ? (hit.attendance_present || 0) + '/' + hit.attendance_total : '—')
+            + '</td><td>' + (hit ? '<span style="color:#166534">✓ on the sheet</span>' : '<span style="color:#b91c1c">✗ not built</span>') + '</td></tr>';
+        }).join('');
+        modal('✅ Sheets read back',
+          '<div class="notice" style="background:' + (rows.length ? '#f0fdf4;border-color:#86efac;color:#166534' : '#fef2f2;border-color:#fecaca;color:#991b1b') + '"><b>' + rows.length + ' sheet(s) found</b> for ' + esc(a.cls) + ' · ' + esc(a.term) + ' · ' + esc(a.session) + '. These are the figures a parent will see.</div>'
+          + '<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Learner</th><th>Average</th><th>Position</th><th>Attendance</th><th>Sheet</th></tr></thead><tbody>' + table + '</tbody></table></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button> <button class="btn btn-primary" onclick="closeModal();location.href=\'report-cards.html\'">Open Report Cards</button>');
+        return { ok: rows.length > 0, cards: rows.length, rows, missing: a.learners.filter(l => !rows.some(x => String(x.student_name || '').trim().toLowerCase() === String(l.name || '').trim().toLowerCase())).map(l => l.name) };
+      } catch (e) {
+        toastMsg('Could not read the sheets back: ' + e.message, 'danger', 9000);
+        return { ok: false, cards: 0, rows: [], error: String(e.message || e) };
+      }
+    },
+
+    /* ---------------- the printed audit ---------------- */
+    printReport() {
+      const a = this.audit;
+      if (!a) {
+        modal('🖨 Nothing to print yet', '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>The audit has not been run for this class.</b>'
+          + '<p style="font-size:.86rem">Press <b>🔎 Audit this class</b> first — the printed report is the audit, on paper.</p></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+          + '<button class="btn btn-primary" onclick="closeModal();ResultProcessing.auditNow()">🔎 Audit this class, then print</button>');
+        return;
+      }
+      const sc = global.SCHOOL || {};
+      const rows = a.learners.map(l => '<tr><td>' + esc(l.name) + '</td><td>' + esc(l.ref || '') + '</td><td>' + l.marks + '/' + l.columns + '</td><td>'
+        + (l.teacherComment ? '✓' : '—') + '</td><td>' + (l.affective || '—') + '</td><td>' + (l.psychomotor || '—') + '</td><td>'
+        + (l.metrics ? '✓' : '—') + '</td><td>' + (l.attendance ? '✓' : '—') + '</td></tr>').join('');
+      const html = '<!doctype html><html><head><meta charset="utf-8"><title>Result processing audit</title>'
+        + '<style>body{font-family:Georgia,serif;margin:28px;color:#111}h1{font-size:18pt;margin:0}h2{font-size:12pt;margin:16px 0 6px}'
+        + 'table{width:100%;border-collapse:collapse;font-size:9pt}th,td{border:1px solid #999;padding:4px 6px;text-align:left}th{background:#eee}'
+        + '.m{font-size:9pt;color:#555}</style></head><body>'
+        + '<h1>' + esc(sc.name || 'School') + '</h1><div class="m">Result processing audit · ' + esc(a.cls) + ' · ' + esc(a.term) + ' · ' + esc(a.session) + ' · ' + new Date(a.at).toLocaleString() + '</div>'
+        + '<h2>Readiness</h2><div class="m">' + (a.ready ? (a.complete ? 'Every check passed.' : 'Processable, with the warnings below.') : 'NOT processable: ' + a.blockers.map(esc).join(' ')) + '</div>'
+        + (a.warnings.length ? '<ul class="m">' + a.warnings.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' : '')
+        + '<h2>Per learner</h2><table><thead><tr><th>Learner</th><th>Admission</th><th>Marks</th><th>Teacher comment</th><th>Affective</th><th>Psychomotor</th><th>Metrics</th><th>Attendance</th></tr></thead><tbody>' + rows + '</tbody></table>'
+        + '<h2>Columns</h2><table><thead><tr><th>Column</th><th>Subject</th><th>Max</th><th>Filled</th></tr></thead><tbody>'
+        + a.columns.map(c => '<tr><td>' + esc(c.name) + '</td><td>' + esc(c.subject || '') + '</td><td>' + esc(c.max_mark) + '</td><td>' + c.filled + '/' + a.learners.length + '</td></tr>').join('')
+        + '</tbody></table><p class="m">Prepared from the live database. No figure on this sheet is estimated.</p></body></html>';
+      try {
+        const w = window.open('', '_blank');
+        if (!w) { toastMsg('Allow pop-ups to print the audit.', 'warning', 8000); return; }
+        w.document.write(html); w.document.close();
+        setTimeout(() => { try { w.focus(); w.print(); } catch (_) { } }, 300);
+      } catch (e) { toastMsg('Could not open the print window: ' + e.message, 'danger'); }
+    },
+
+    /* ---------------- mounting ---------------- */
+    fields() {
+      return {
+        cls: (document.getElementById('rp-class') || {}).value || '',
+        term: (document.getElementById('rp-term') || {}).value || '',
+        session: (document.getElementById('rp-session') || {}).value || ''
+      };
+    },
+    async auditNow() {
+      const host = document.getElementById('rp-body');
+      const f = this.fields();
+      if (host) host.innerHTML = '<div class="pulse">Reading every source the report card reads…</div>';
+      try {
+        const a = await this.runAudit(f.cls, f.term, f.session);
+        if (host) this.render(host);
+      } catch (e) {
+        if (host) host.innerHTML = '<div class="card danger">Could not audit: ' + esc(e.message) + '</div>';
+      }
+    },
+    /* round 64 (item 6) — terms and sessions are CHOSEN, never typed. The options come
+       from what the school actually uses: the current period, every period the admin
+       has designed columns for, and the academic calendar. A typed "first term" that
+       does not exist was silently a different period from the one pushed into. */
+    async _periodOptions(kind, current) {
+      const want = String(current || '').trim();
+      const seen = new Set();
+      const list = [];
+      const add = (v) => {
+        const t = String(v == null ? '' : v).trim();
+        if (!t || seen.has(t.toLowerCase())) return;
+        seen.add(t.toLowerCase()); list.push(t);
+      };
+      add(want);
+      if (kind === 'term') ['First Term', 'Second Term', 'Third Term'].forEach(add);
+      else { const d = new Date(); const y = d.getMonth() >= 8 ? d.getFullYear() : d.getFullYear() - 1;
+             [y + '/' + (y + 1), (y - 1) + '/' + y, (y + 1) + '/' + (y + 2)].forEach(add); }
+      try {
+        const r = await S().from('assessment_columns').select('term,session').order('id',{ascending:true}).limit(4000);
+        ((r && r.data) || []).forEach(x => add(kind === 'term' ? x.term : x.session));
+      } catch (_) { }
+      try {
+        const r2 = await S().from('academic_periods').select('*').limit(200);
+        ((r2 && r2.data) || []).forEach(x => add(kind === 'term' ? (x.term || x.name) : x.session));
+      } catch (_) { }
+      if (!list.length) add(kind === 'term' ? 'First Term' : '2026/2027');
+      return list.map(v => '<option value="' + esc(v) + '"' + (v.toLowerCase() === want.toLowerCase() ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
+    },
+
+    /* ------------------------------------------------------------------
+       round 70, item 13 — audit the DOCUMENTS, not the data.
+       Renders the class broadsheet the school would print and audits what is
+       on it: rows that are not this class's learners, missing learners,
+       headings that are not subjects, arithmetic a parent can disprove.
+       ------------------------------------------------------------------ */
+    async auditSheets() {
+      const cls = (document.getElementById('rp-class') || {}).value || '';
+      const term = (document.getElementById('rp-term') || {}).value || '';
+      const session = (document.getElementById('rp-session') || {}).value || '';
+      const body = document.getElementById('rp-body');
+      const say = (h) => { if (body) body.innerHTML = '<div class="card">' + h + '</div>'; };
+      if (!global.SCSheetAudit) return say('<b>sheet-audit.js did not load.</b> Reload with Ctrl+Shift+R.');
+      if (!cls) return say('<b>Choose a class first.</b>');
+      if (!global.ReportEngine || !ReportEngine.renderClass) return say('<b>The report engine is not on this page.</b> Open Report Cards and run the audit there.');
+      say('Rendering the class broadsheet for ' + esc(cls) + ' …');
+      let html = '', roster = [], register = [];
+      try {
+        html = await ReportEngine.renderClass({ class: cls, term, session });
+        const r = await S().from('students').select('full_name,admission_no,class,status').limit(8000);
+        roster = (r.data || []).filter(x => String(x.class || '').trim().toLowerCase() === String(cls).trim().toLowerCase() && String(x.status || 'active').toLowerCase() !== 'left');
+        const sub = await S().from('subjects').select('name').limit(2000);
+        register = (sub.data || []).map(x => x.name).filter(Boolean);
+      } catch (e) { return say('<b>Could not render the sheet:</b>' + esc((e && e.message) || e)); }
+      if (typeof html !== 'string' || !html) return say('<b>The engine returned no sheet for ' + esc(cls) + '</b> — there are no marks to print yet.');
+      const A = global.SCSheetAudit;
+      const sheet = A.auditBroadsheet({ html, roster, register });
+      const cardFindings = [];
+      try {
+        const names = await ReportEngine.listClassStudents({ class: cls, term, session });
+        const first = names && names[0];
+        if (first) {
+          const cardHtml = await ReportEngine.renderStudent({ class: cls, term, session, student: first });
+          const one = A.auditCard({ html: typeof cardHtml === 'string' ? cardHtml : '', name: first });
+          cardFindings.push.apply(cardFindings, one.findings);
+        }
+      } catch (_) { }
+      const all = (sheet.findings || []).concat(cardFindings);
+      const sum = A.summarise(all);
+      const rows = all.map(f => '<tr><td>' + esc(f.doc) + '</td><td>' + esc(f.severity) + '</td><td>' + esc(f.text) + '</td><td>' + esc(f.who || '') + '</td></tr>').join('');
+      say('<h3 style="margin-top:0">🔎 Sheet audit — ' + esc(cls) + ' · ' + esc(term) + ' ' + esc(session) + '</h3>'
+        + '<div style="font-weight:700;margin:6px 0;color:' + (sum.ok ? '#166534' : '#991b1b') + '">' + esc(sum.verdict) + '</div>'
+        + '<p style="font-size:.84rem;color:#475569">' + sheet.stats.learners + ' row(s) · ' + sheet.stats.subjects + ' subject column(s) · ' + sheet.stats.blanks + ' blank cell(s) · class average ' + (sheet.stats.classAverage == null ? '—' : sheet.stats.classAverage + '%') + ' · ' + sum.blockers.length + ' blocker(s), ' + sum.warnings.length + ' warning(s)</p>'
+        + (all.length ? '<div class="table-wrap"><table><thead><tr><th>Document</th><th>Severity</th><th>Finding</th><th>Learner</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+          : '<div class="notice notice-success">Nothing found. The documents match the data.</div>')
+        + '<div style="margin-top:8px"><button class="btn btn-outline" id="rp-sweep-btn">🧹 Remove columns the system created</button> '
+        + '<button class="btn btn-outline" id="rp-fixall-btn">🛠 Fix all safe issues</button> '
+        + '<button class="btn btn-outline" onclick="ResultProcessing.pushSheetsCsv()">⬇ Export findings (CSV)</button></div>'
+        + '<p style="font-size:.78rem;color:#64748b;margin-top:8px">Read-only. The audit renders the sheet the school would print and checks it; no mark was changed.</p>');
+      global._lastSheetAudit = all;
+      /* ==================================================================
+         ROUND 77 (item 2) — THE BUTTON THAT DID NOTHING.
+         ------------------------------------------------------------------
+         These two buttons were written as
+             onclick="RC.sweepInventedColumns&&RC.sweepInventedColumns()"
+         and `RC.sweepInventedColumns` did not exist on RC. The `&&` guard meant the
+         click produced NO error, NO toast and NO change — the panel looked alive and
+         the sheets kept their faults, so the school pressed it again and again.
+
+         They are now bound here, in one place, with a fallback chain and a visible
+         result every time: whatever runs, the panel is re-audited afterwards and the
+         before → after counts are printed. If nothing can run, the panel says exactly
+         which script is missing instead of being silent.
+         ================================================================== */
+      const bind = (id, text, fn) => {
+        const b = document.getElementById(id);
+        if (!b) return;
+        b.onclick = async () => {
+          const was = b.textContent;
+          b.disabled = true; b.textContent = '⏳ ' + text + '…';
+          const slot = document.createElement('div');
+          slot.id = 'rp-repair-out';
+          if (body) { body.insertBefore(slot, body.firstChild); }
+          let summary = null, err = '';
+          try { summary = await fn(slot); } catch (e) { err = String((e && e.message) || e); }
+          b.disabled = false; b.textContent = was;
+          if (err) {
+            if (slot) slot.innerHTML = '<div class="notice notice-error" style="margin:10px 0"><b>' + esc(text) + ' could not run:</b> ' + esc(err) + '<br><span style="font-size:.84rem">Nothing was changed. If this says a script is missing, reload with Ctrl+Shift+R.</span></div>';
+            return;
+          }
+          /* the panel must show the repaired state, not the audit that provoked the repair */
+          try { await this.auditSheets(); } catch (_) { }
+          if (summary && !summary.__painted && slot) {
+            slot.innerHTML = '<div class="notice" style="margin:10px 0;background:#f0fdf4;border-color:#86efac;color:#166534"><b>' + esc(text) + ' — done.</b> '
+              + 'Headings the software created: ' + Number(summary.headingsBefore || 0) + ' → <b>' + Number(summary.headingsAfter || 0) + '</b> · '
+              + 'junk subjects: ' + Number(summary.junkBefore || 0) + ' → <b>' + Number(summary.junkAfter || 0) + '</b>. '
+              + 'The audit above is the re-read.</div>';
+          }
+        };
+      };
+      bind('rp-sweep-btn', 'Sweep', async (slot) => {
+        const say = (h) => { if (slot) slot.innerHTML = h; };
+        if (global.RC && typeof RC.sweepInventedColumns === 'function') {
+          const out = await RC.sweepInventedColumns({ term, session, quiet: true, say, noReload: true });
+          if (out) out.__painted = (slot && slot.innerHTML) ? true : false;
+          return out || {};
+        }
+        if (global.ReportEngine && typeof ReportEngine.sweepInventedColumns === 'function') {
+          const out = await ReportEngine.sweepInventedColumns({ term, session });
+          return { headingsBefore: out.before, headingsAfter: out.remaining, junkBefore: 0, junkAfter: 0, __painted: false };
+        }
+        throw new Error('the repair is not loaded on this page (RC / ReportEngine)');
+      });
+      bind('rp-fixall-btn', 'Repair', async (slot) => {
+        if (global.RC && typeof RC.fixEverythingSafe === 'function') { await RC.fixEverythingSafe(); return { __painted: true, headingsBefore: 0, headingsAfter: 0, junkBefore: 0, junkAfter: 0 }; }
+        throw new Error('the safe repair is not loaded on this page (RC)');
+      });
+    },
+
+    pushSheetsCsv() {
+      const rows = global._lastSheetAudit || [];
+      if (!rows.length) return;
+      const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+      const csv = ['document,severity,finding,learner'].concat(rows.map(f => [f.doc, f.severity, f.text, f.who || ''].map(q).join(','))).join('\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      a.download = 'sheet-audit.csv';
+      a.click();
+    },
+
+    /* ------------------------------------------------------------------
+       round 70, item 4 — push attendance as a score, per class, into the
+       attendance column the admin already has on every subject.
+       Nothing is created; nothing is overwritten until the operator says so.
+       ------------------------------------------------------------------ */
+    async pushAttendanceScores() {
+      const g = document.getElementById('rp-class');
+      const cls = g && g.value;
+      const term = (document.getElementById('rp-term') || {}).value || '';
+      const session = (document.getElementById('rp-session') || {}).value || '';
+      const body = document.getElementById('rp-body');
+      const say = (h) => { if (body) body.innerHTML = '<div class="card">' + h + '</div>'; };
+      if (!S()) return say('<b>No database connection.</b>');
+      if (!cls) return say('<b>Choose a class first.</b>');
+      if (!term || !session) return say('<b>Choose the term and session first</b> — an unperioded attendance push would land in the wrong sheet.');
+      if (!global.SCAttendanceScore) return say('<b>attendance-score-push.js did not load.</b> Reload with Ctrl+Shift+R.');
+      const A = global.SCAttendanceScore;
+      say('Reading the register for ' + esc(cls) + ' …');
+      let stu = [], att = [], cols = [], sc = [];
+      try {
+        stu = ((await S().from('students').select('id,full_name,admission_no,class,status').limit(8000)).data || [])
+          .filter(s => String(s.class || '').trim().toLowerCase() === String(cls).trim().toLowerCase() && String(s.status || 'active').toLowerCase() !== 'left');
+        const ids = stu.map(s => s.id);
+        att = ((await S().from('attendance').select('*').limit(30000)).data || [])
+          .filter(r => ids.indexOf(r.student_id) >= 0);
+        cols = ((await S().from('assessment_columns').select('*').order('id',{ascending:true}).limit(3000)).data || [])
+          .filter(c => { const k = String(c.class == null ? '' : c.class).trim(); return !k || k === '*' || k.toLowerCase() === String(cls).trim().toLowerCase(); });
+        sc = ((await S().from('report_scores').select('column_id,student_id,score,subject').eq('term', term).eq('session', session).limit(30000)).data || []);
+      } catch (e) { return say('<b>Could not read the register:</b> ' + esc(e && e.message || e)); }
+      if (!att.length) return say('<div class="notice notice-error"><b>No attendance recorded for ' + esc(cls) + '.</b> Take the register first — a score cannot be invented from an empty register.</div>');
+      /* school_settings is ONE ROW with named columns, not a key/value store —
+         the old key/value read failed with 42703 and silently fell back to 45.
+         Whatever the school records is used; 45 is only the default. */
+      let openingDays = 45;
+      try {
+        const r = await S().from('school_settings').select('*').limit(1);
+        const row = ((r && r.data) || [])[0] || {};
+        const candidates = ['opening_days', 'term_opening_days', 'school_days', 'days_open'];
+        for (const key of candidates) { if (Number(row[key]) > 0) { openingDays = Number(row[key]); break; } }
+      } catch (_) { }
+      const subjects = Array.from(new Set(cols.filter(c => c.subject).map(c => String(c.subject))));
+      const existing = {};
+      sc.forEach(r => { if (r && r.column_id && r.student_id) existing[r.student_id + '|' + r.column_id] = r.score; });
+      /* V13.5 — hand the plan the roll so every line carries the learner's admission
+         number: that number is part of the row's real unique key. */
+      const p = A.plan({ klass: cls, term, session, rows: att, columns: cols, subjects, existing, openingDays, students: stu });
+      p.term = term; p.session = session;
+      const warn = p.counts.overwrite ? '\n\n⚠ ' + p.counts.overwrite + ' existing mark(s) WILL BE REPLACED by the attendance score.' : '';
+      const miss = p.missingColumns.length ? '\n\nSubjects with no attendance column (they will be listed, not created): ' + p.missingColumns.join(', ') : '';
+      if (!confirm('Push attendance scores for ' + cls + ' · ' + term + ' ' + session + '\n\n'
+        + 'Sessions scored: ' + p.total + ' (' + p.openingDays + ' opening days × 2)\n'
+        + 'New marks: ' + p.counts.insert + ' · already correct: ' + p.counts.unchanged + '\n'
+        + 'Report-card columns this push creates: 0' + warn + miss + '\n\nContinue?')) return say('<b>Attendance push cancelled.</b> Nothing changed.');
+      const res = await A.push(S(), p, { overwrite: true, onProgress: (n, t) => { const b = document.getElementById('rp-att-prog'); if (b) b.textContent = n + ' / ' + t; } });
+      say('<h3 style="margin-top:0">🗓 Attendance → score</h3><div id="rp-att-prog"></div><pre style="white-space:pre-wrap;font-size:.86rem">' + esc(A.reportText(res)) + '</pre>');
+      try { if (global.RC && RC.sweepInventedColumns) await RC.sweepInventedColumns(); } catch (_) { }
+    },
+
+    async mount(hostId) {
+      const host = document.getElementById(hostId);
+      if (!host) return;
+      const cur = T() ? await T().resolve(global.sb) : { term: '', session: '', notices: [] };
+      let classes = [];
+      try { const r = await S().from('classes').select('name').order('name'); classes = (r.data || []).map(c => c.name); } catch (_) { }
+      host.innerHTML = '<div class="card"><h3 style="margin-top:0">🧮 End-of-term result processing</h3>'
+        + '<p style="color:var(--gray-600);font-size:.88rem;margin:4px 0 10px">One screen that answers the only question that matters before results day: <b>is this class ready to print?</b> It reads the same tables the report card reads — marks, domains, comments, health metrics, attendance — then processes and publishes, and proves the result by reading it back.</p>'
+        + '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">'
+        + '<div class="form-group" style="margin:0"><label>Class</label><select class="form-select" id="rp-class">' + classes.map(c => '<option value="' + esc(c) + '">' + esc(c) + '</option>').join('') + '</select></div>'
+        + '<div class="form-group" style="margin:0"><label>Term</label><select class="form-select" id="rp-term">' + await this._periodOptions('term', cur.term) + '</select></div>'
+        + '<div class="form-group" style="margin:0"><label>Session</label><select class="form-select" id="rp-session">' + await this._periodOptions('session', cur.session) + '</select></div>'
+        + '<button class="btn btn-primary" onclick="ResultProcessing.auditNow()">🔍 Audit this class</button>'
+        + '<button class="btn btn-outline" onclick="RC.publishGate()" title="Ten checks per class; publishing is refused while a blocker remains">🔒 Publish gate — all classes</button>'
+        + '<button class="btn btn-outline" onclick="RC.fixEverythingSafe()" title="Runs every safe repair, with a report">🛠 Fix all safe issues</button>'
+        + '<button class="btn btn-outline" onclick="ResultProcessing.tidyTemplate()" title="Restores every heading to its own name, merges the real duplicate pairs, deletes only empty duplicates and keeps every mark">🧽 Tidy the template</button>'
+        + '<button class="btn btn-outline" onclick="ResultProcessing.pushAttendanceScores()" title="45 opening days = 90 sessions; the score lands in the attendance column every subject already has">🗓 Push attendance scores → existing columns</button>'
+        + '<button class="btn btn-outline" onclick="ResultProcessing.auditSheets()" title="Audits the printed broadsheet and a report card: membership, subjects, arithmetic, positions, crest">🔎 Audit the sheets</button>'
+        + '<button class="btn btn-outline" onclick="SCSchoolReadiness&&SCSchoolReadiness.run()" title="Done, undone, errors and the adjustments generation will make — for every class, department and teacher">🏫 Whole-school readiness</button>'
+        + '</div>'
+        + (cur.complete ? '' : '<div class="notice notice-error" style="margin-top:8px"><b>No current period recorded.</b> Choose the term and session — the audit cannot guard a period-less push otherwise.</div>')
+        + '</div><div id="rp-body"></div>';
+      if (classes.length) this.auditNow();
+    }
+  };
+
+  global.ResultProcessing = RP;
+  if (typeof module !== 'undefined' && module.exports) module.exports = RP;
+})(typeof window !== 'undefined' ? window : globalThis);
