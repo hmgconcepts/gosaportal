@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- =====================================================================
+     THE SCHOOL'S FRONT DOOR — round 100 (item 1)
+
+     WHY THIS FILE EXISTS
+     --------------------
+     "I uploaded the GoSA portal zip to the GoSA repo and, when I visited it, I
+      saw the School Connect site. That is wrong."
+
+     It was not a file from another repository: it was our own PRODUCT HOMEPAGE.
+     Every client build took its `index.html` from the vendor's marketing page, so
+     the first thing a parent, a head teacher or an inspector saw at the school's
+     own address was an advertisement for somebody else's product — with the school
+     name only in the browser tab.
+
+     A deployed school needs a SCHOOL front door: its name, its motto, its address,
+     one obvious way to sign in, and the parts of the platform it actually uses.
+     That is what this template is. It carries the generator's demo name in the text
+     (`God of Seed Academy`), which the build replaces with each deployment's
+     own name from `assets/js/config.js` — GoSA's becomes God of Seed Academy, the
+     demonstration college keeps its own. `assets/js/brand.js` then corrects the tab
+     title and every data-brand element from the same config at runtime, so the page
+     cannot show another school's name even if a build step is ever skipped.
+     ===================================================================== -->
+<script>/* pre-paint theme — no flash of the wrong colours */(function(){try{var m=null;try{m=localStorage.getItem('sc-theme');}catch(e){}if(!m){try{m=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}catch(e){m='light';}}m=(m==='dark'?'dark':'light');document.documentElement.setAttribute('data-theme',m);document.documentElement.dataset.theme=m;}catch(e){}})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>God of Seed Academy — Portal</title>
+<meta name="description" content="God of Seed Academy — results, attendance, fees, CBT and admissions in one portal. Sign in as staff, a parent or a student.">
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="assets/img/logo.png">
+<style>
+  :root{--ink:#0f172a;--muted:#475569;--line:#e2e8f0;--paper:#ffffff;--wash:#f8fafc;--brand:#0f766e;--brand2:#f59e0b}
+  [data-theme="dark"]{--ink:#f1f5f9;--muted:#94a3b8;--line:#1e293b;--paper:#0b1220;--wash:#0f172a;--brand:#2dd4bf;--brand2:#fbbf24}
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--wash);color:var(--ink)}
+  a{color:var(--brand)}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+  header.hero{background:linear-gradient(150deg,var(--brand) 0%,#0b3b36 55%,#06231f 100%);color:#fff;padding:44px 0 40px}
+  .badge{display:inline-block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;background:rgba(255,255,255,.16);padding:5px 11px;border-radius:999px}
+  h1{margin:14px 0 6px;font-size:clamp(26px,4.6vw,40px);line-height:1.15}
+  .motto{margin:0;opacity:.92;font-size:clamp(15px,2vw,18px)}
+  .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
+  .btn{display:inline-block;padding:12px 22px;border-radius:12px;text-decoration:none;font-weight:800;font-size:15px}
+  .btn-main{background:#fff;color:#0b3b36}
+  .btn-ghost{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.35)}
+  main{padding:34px 0 10px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+  .card h3{margin:8px 0 4px;font-size:16px}
+  .card p{margin:0;color:var(--muted);font-size:14px}
+  .card a{text-decoration:none;font-weight:700;font-size:14px}
+  h2{font-size:clamp(19px,2.6vw,24px);margin:30px 0 12px}
+  .who{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  .who .card{border-left:4px solid var(--brand2)}
+  footer{margin-top:34px;padding:22px 0 34px;border-top:1px solid var(--line);color:var(--muted);font-size:13.5px}
+  footer .row{display:flex;gap:18px;flex-wrap:wrap}
+  .note{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:12px;padding:12px 14px;font-size:14px;margin:18px 0}
+  [data-theme="dark"] .note{background:#0b1e3a;border-color:#1e40af;color:#bfdbfe}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <span class="badge">School portal</span>
+    <h1 data-brand="name">God of Seed Academy</h1>
+    <p class="motto" data-brand="motto">Excellence in Learning and Character</p>
+    <div class="cta">
+      <a class="btn btn-main" href="login.html">Sign in</a>
+      <a class="btn btn-ghost" href="apply.html">Apply for admission</a>
+      <a class="btn btn-ghost" href="results.html">Check a result</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="note">
+    <b>This is the front door of the school, not a product page.</b> Everything here belongs to
+    <b data-brand="name">God of Seed Academy</b>. Staff, parents and students sign in with one button — the same
+    account they have always used.
+  </div>
+
+  <h2>What you can do here</h2>
+  <div class="grid">
+    <div class="card"><div style="font-size:22px">🧾</div><h3>Report cards &amp; results</h3>
+      <p>Term results, broadsheets and report cards, printed on the school&rsquo;s own headings.</p>
+      <a href="results.html">Check a result →</a></div>
+    <div class="card"><div style="font-size:22px">🗓</div><h3>Attendance</h3>
+      <p>Daily marking, the register and the attendance column on every report card.</p>
+      <a href="login.html">Open the register →</a></div>
+    <div class="card"><div style="font-size:22px">💳</div><h3>Fees</h3>
+      <p>Bills, part payments, receipts and the balance a parent actually owes.</p>
+      <a href="login.html">See the fees →</a></div>
+    <div class="card"><div style="font-size:22px">🖥</div><h3>CBT &amp; assignments</h3>
+      <p>Computer-based tests, practice papers and class assignments, marked as they are taken.</p>
+      <a href="login.html">Start a test →</a></div>
+    <div class="card"><div style="font-size:22px">📚</div><h3>Digital library</h3>
+      <p>Textbooks and past papers, readable on a phone without downloading anything.</p>
+      <a href="login.html">Open the library →</a></div>
+    <div class="card"><div style="font-size:22px">📝</div><h3>Admissions</h3>
+      <p>Apply online; the office receives the application with the documents attached.</p>
+      <a href="apply.html">Apply now →</a></div>
+  </div>
+
+  <h2>Who is this for?</h2>
+  <div class="who">
+    <div class="card"><h3>Parents &amp; students</h3>
+      <p>One sign-in shows the child&rsquo;s results, attendance, fees and homework. Nothing is posted home that is not also here.</p></div>
+    <div class="card"><h3>Teachers</h3>
+      <p>Enter marks once. The same figures reach the report card, the broadsheet and the scoresheet — no re-typing, no second copy.</p></div>
+    <div class="card"><h3>Office &amp; management</h3>
+      <p>The register, the fees, the staff list and the term&rsquo;s readiness in one place, with a report for every action taken.</p></div>
+  </div>
+</main>
+
+<footer class="wrap">
+  <div class="row">
+    <span>📍 <span data-brand="address">63B, Ishaga Abosule Street, Agbado Crossing, Ogun State</span></span>
+    <span>☎ <a data-brand="phone" href="tel:+2348000000000">+234 800 000 0000</a></span>
+    <span>✉ <a data-brand="email" href="mailto:office@example.com">office@example.com</a></span>
+  </div>
+  <p style="margin-top:10px">© <span id="sc-year">2026</span> <span data-brand="name">God of Seed Academy</span> ·
+    <a href="login.html">Sign in</a> ·
+    <a href="apply.html">Admissions</a> ·
+    <a href="feature-guide.html">Help</a></p>
+</footer>
+
+<script src="assets/js/config.js"></script>
+<script src="assets/js/brand.js"></script>
+<script src="assets/js/legibility.js"></script>
+<script src="assets/js/pwa-install.js"></script>
+<script>try{document.getElementById('sc-year').textContent=new Date().getFullYear();}catch(e){}</script>
+</body>
+</html>
