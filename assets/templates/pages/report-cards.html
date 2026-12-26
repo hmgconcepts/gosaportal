@@ -1614,9 +1614,21 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         el.style.background = fail ? '#7f1d1d' : (done ? '#14532d' : '#0f172a');
         el.innerHTML = '<div style="display:flex;gap:8px;align-items:flex-start"><span style="font-size:15px">'
           + (fail ? '⚠' : (done ? '✅' : '⏳')) + '</span><div><b>' + esc(msg) + '</b>'
-          + '<div style="font-size:11.5px;opacity:.75;margin-top:2px">' + secs() + (done ? ' · finished' : ' elapsed') + '</div></div></div>';
+          + '<div style="font-size:11.5px;opacity:.75;margin-top:2px">' + secs() + (done ? ' · finished' : ' elapsed')
+          + (!done && el._read ? ' · ' + esc(el._read) : '') + '</div></div></div>';
       };
       paint(false, false);
+      /* ROUND 100 — an in-page audit reports its reads too, not only its seconds */
+      try {
+        if (window.SCData && SCData.setReporter) {
+          SCData.setReporter(function (e) {
+            if (!e) return;
+            var what = e.table === 'report_scores' ? 'mark(s)' : e.table === 'assessment_columns' ? 'heading(s)' : 'row(s)';
+            el._read = 'read ' + Number(e.rows || 0).toLocaleString() + (e.total ? ' of ' + Number(e.total).toLocaleString() : '') + ' ' + what;
+            paint(false, false);
+          });
+        }
+      } catch (_) { }
       const tick = setInterval(() => { if (!el._done) paint(false, false); }, 1000);
       const api = {
         step(m) { msg = m || msg; paint(false, false); return api; },
@@ -1761,6 +1773,18 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       return false;
     },
     /* a progress panel that exists even if repair-console.js does not */
+    /* ROUND 101 (items 1 / 24) — ONE PLACE THAT READS THE SCHOOL FOR A SCREEN.
+       "Content audit" and "which class is this learner really in" each read
+       `report_scores` with `select('*')` and `.limit(20000)` — a ceiling that silently
+       measures a TRUNCATED school on any term with more marks than that, so the audit
+       could report gaps that are not there and miss ones that are. Every screen read goes
+       through the data plane now: narrow fields, uncapped, cached for the whole sweep. */
+    _plane(table, opts) {
+      opts = opts || {};
+      const sb0 = (typeof window !== 'undefined' && window.sb) ? window.sb : null;
+      if (window.SCData && SCData.read && sb0) return SCData.read(sb0, table, Object.assign({ page: 1000, par: 4 }, opts));
+      return Promise.resolve(sb0.from(table).select(opts.select || '*').limit(opts.max || 200000).then(r => (r && r.data) || []));
+    },
     _run(title, subtitle) {
       try { if (window.SCRun) return new SCRun(title, subtitle || ''); } catch (_) { }
       const started = Date.now();
@@ -1783,7 +1807,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         _fallback: true,
         expect() { return api; },
         pctTo(p) { paint('Working…', p); return api; },
-        begin(msg) { paint(msg, null); return { count() { return this; }, end(m) { if (m) paint(String(m), null); return this; }, fail(m) { paint('⚠ ' + m, null); return this; } }; },
+        begin(msg) { paint(msg, null); return { count() { return this; }, note(t) { if (t) paint(String(t), null); return this; }, end(m) { if (m) paint(String(m), null); return this; }, fail(m) { paint('⚠ ' + m, null); return this; } }; },
         end(html, footer, title2) { try { openModal(title2 || title, html, footer || '<button class="btn btn-outline" onclick="closeModal()">Close</button>'); } catch (_) { } return api; },
         log() { return api; }
       };
@@ -1983,6 +2007,12 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
     },
     async load(){
       if (!window.sb) { toast('Database not configured. Add your Supabase keys in assets/js/config.js.', 'warning'); return; }
+      /* ROUND 100 (item 2/5–10) — A LOAD IS A FRESH START.
+         The read plane caches what it read for the rest of a run; a new Load (or a
+         Build, which ends in a Load) must never be answered from the previous one,
+         otherwise a repair that just wrote would be "verified" against the picture
+         taken before it — the classic "I fixed it and it is still there". */
+      try { if (window.SCData) SCData.newEpoch(); } catch (_) { }
       try { await this.flushPending(); } catch (_) {}
       if (!this._loaded) await this.init();
       this.ctx = this.ctxVals();
@@ -2259,11 +2289,22 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         this._rowWide[c.id] = copies.some(_isWideCol);
       });
       const _oneClass=(this._panelCols||[]).filter(c=>{ const v=String(c.class==null?'':c.class).trim(); return v && v!=='*' && v!=='all' && v!=='all classes'; });
-      const _wideCount=(this._panelCols||[]).length-_oneClass.length;
+      const _stored=(this._panelCols||[]).length;
+      const _distinct=(this._wideRows||[]).length;
+      const _copies=Math.max(0,_stored-_distinct);
+      const _wideCount=_stored-_oneClass.length;
+      /* ROUND 101 (item 22) — "THE ADMIN CREATED SIX COLUMNS; THE PAGE SAYS 22."
+         Both numbers were true and neither was explained: 22 ROWS are stored, 6 of them are
+         distinct headings, and the other 16 are copies of "Attendance". Leading with the
+         stored count made the page look as if it had invented columns. It now leads with
+         the headings the admin actually created and names the copies, with the one press
+         that merges them. */
       const audit='<div class="notice" style="margin:8px 0;background:'+(_oneClass.length?'#fffbeb':'#f0fdf4')+';border-color:'+(_oneClass.length?'#fcd34d':'#86efac')+';color:'+(_oneClass.length?'#78350f':'#166534')+'">'
-        +'<b>'+_wideCount+' of '+((this._panelCols||[]).length||0)+' heading(s) apply to every class.</b> '
+        + '<b>'+_distinct+' heading(s) — the ones you created.'+(_copies? ' '+_copies+' duplicate copy(ies) are also stored ('+_stored+' rows in all), so a heading looks repeated below and “16 more column(s) mean this” appears beside it.': '')+'</b> '
+        +'<span style="display:block;font-size:.85rem;margin-top:2px">'+_wideCount+' of '+_stored+' stored row(s) apply to every class.'+'</span> '
         +(_oneClass.length? '<b style="color:#b45309">'+_oneClass.length+' apply to ONE class only</b> — '+_oneClass.map(c=>esc(String(c.name))+' → '+esc(String(c.class))+' <small>(one class only · press 🌐)</small>').slice(0,6).join(' · ')+(_oneClass.length>6?' …':'')+'. Each class must carry the same columns: press <b>🌐 One template for every class</b> below — every mark is kept, nothing is renamed.'
           : 'Every class carries the same columns.')
+        + (_copies ? '<button type="button" class="btn btn-sm btn-primary" style="margin-top:6px" onclick="ResultProcessing.tidyTemplate()">🧽 Make it one column per heading (' + _copies + ' copy(ies))</button>' : '')
         +'</div>'
         +'<div class="notice" style="margin:8px 0;background:'+(suspicious.length||duplicates.length?'#fef2f2':'#f0fdf4')+';border-color:'+(suspicious.length||duplicates.length?'#fca5a5':'#86efac')+';color:'+(suspicious.length||duplicates.length?'#991b1b':'#166534')+'"><b>Configured maximum: '+configuredTotal+'</b>. Printed headings use these exact names/maxima. '+(suspicious.length?'Review unusual maximum: '+suspicious.map(c=>esc(c.name)+' ('+(c.max_mark==null||c.max_mark===''?'no maximum set':'maximum '+esc(String(c.max_mark)))+')').join(', ')+'. ':'')+(duplicates.length?'Duplicate-like headings detected; rename or delete duplicates.':'Structure looks consistent.')+'</div>';
       $('rc-cols').innerHTML =
@@ -2741,7 +2782,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         +'<p style="font-size:.82rem;color:#475569;margin-top:8px">Every line above is <b>fixable by the button</b>. The repair re-files nothing that is already right, deletes no comment, rating or register, and never creates a column. It also tidies the template itself — a heading that still carries an old “· merged &lt;date&gt;” suffix is restored to its own name, two columns meaning one thing become one, and a duplicate that holds a mark is never deleted. Afterwards the plan is counted again.</p>',
         '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'
         + (plan.repairTotal
-          ? '<button class="btn btn-primary" onclick="RC.runSafeRepairs(\''+esc(term0).replace(/'/g,"\\'")+'\',\''+esc(session0).replace(/'/g,"\\'")+'\')">🛠 Repair these '+plan.repairTotal+' item(s)</button>'
+          ? '<button class="btn btn-primary" onclick="RC.runSafeRepairs(\''+esc(term0).replace(/'/g,"\\'")+'\',\''+esc(session0).replace(/'/g,"\\'")+'\')">🛠 Repair these '+plan.repairTotal+' thing(s) to do'+(plan.affectedRows?' ('+Number(plan.affectedRows).toLocaleString()+' mark(s) affected)':'')+'</button>'
           : '<button class="btn btn-primary" onclick="closeModal()">Nothing to do</button>'));
     },
     /* ==================================================================
@@ -3046,7 +3087,14 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       }catch(_){}
       try{ reg=Array.isArray(this._subjectReg)?this._subjectReg:[]; }catch(_){}
       const isAtt=x=>/attend/i.test(String(x.name||''));
-      const opt=x=>'<option value="'+esc(x.name)+'">'+esc(x.name)+' · max '+esc(String(x.max_mark||''))+(x.class&&String(x.class)!=='*'?' · '+esc(String(x.class)):' · whole school')+(x.subject&&String(x.subject)!=='*'?' · '+esc(String(x.subject)):'')+'</option>';
+      /* ROUND 100 (item 11) — “THE CLASS'S OWN ATTENDANCE COLUMN” AND “ATTENDANCE · MAX 5 · WHOLE
+         SCHOOL” ARE THE SAME HEADING, AND THE LABEL NOW SAYS SO.
+         `class: ''` means the school's template: every class reads it, and each class's
+         marks stay their own rows. Calling one “the class's own” and the other “whole
+         school” made them sound like two competing columns, so an admin reasonably
+         expected a conflict. Nothing conflicts — there is one heading — and the two
+         descriptions are now “school template (every class)” and “only <class>”. */
+      const opt=x=>'<option value="'+esc(x.name)+'">'+esc(x.name)+' · max '+esc(String(x.max_mark||''))+(x.class&&String(x.class)!=='*'?' · only '+esc(String(x.class)):' · school template (every class)')+(x.subject&&String(x.subject)!=='*'?' · '+esc(String(x.subject)):'')+'</option>';
       const att=cols.filter(isAtt), other=cols.filter(x=>!isAtt(x));
       /* ==================================================================
          ROUND 93 (item 11) — ONE ATTENDANCE HEADING, SAID OUT LOUD.
@@ -3083,7 +3131,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           + '<div><button class="btn btn-sm btn-primary" style="margin-top:6px" onclick="closeModal();RC.unifyAttendanceAndPush()">✚ Make them one column, then push</button></div></div>'
         : '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534;margin:0 0 10px">'
           + (oneAtt
-              ? '<b>One attendance heading, one figure.</b> The card reads <b>' + esc(oneAtt.name) + '</b> (max ' + esc(String(oneAtt.max_mark||'—')) + ', ' + (wide(oneAtt) ? 'the school\u2019s template — every class' : 'class ' + esc(oneAtt.class)) + '). '
+              ? '<b>One attendance heading, one figure — there is nothing to conflict with.</b> The card reads <b>' + esc(oneAtt.name) + '</b> (max ' + esc(String(oneAtt.max_mark||'—')) + ', ' + (wide(oneAtt) ? 'the school\u2019s template — every class' : 'class ' + esc(oneAtt.class)) + '). '
                 + 'This push writes into it; it never creates a second one.'
               : '<b>No attendance heading yet for this period.</b> Press the button below and one is created for the school\u2019s template — never one per class, so there is nothing to duplicate.')
           + '</div>';
@@ -4189,8 +4237,35 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
            rest are counted and listed under the grid with their figures, and one button
            brings their columns onto the screen. Nothing is written, nothing is guessed.
            ================================================================== */
+        /* ROUND 100 (item 3) — THE BAND THAT KEPT COMING BACK.
+           ------------------------------------------------------------------
+           Two faults lived in these ten lines.
+
+           ONE: `select('*').limit(20000)` — the WHOLE table, every column, on every
+           Load of every subject. On a school with tens of thousands of marks that is
+           the single most expensive thing this page ever does, and it is done before
+           the grid can be drawn. It is now read through SCData: the nine columns used
+           here, four windows in flight, cached for the rest of the run.
+
+           TWO: the band asked only "is this row drawn right now?" — not "can it EVER be
+           drawn for this class?". So every mark belonging to another SUBJECT's heading
+           counted as "outside" on this subject's sheet. Pressing ➕ then re-filed those
+           marks into this subject's heading — a real change to a colleague's marks — and
+           the band came back the moment a different subject was opened, for ever. The
+           question is now the correct one: a mark is outside only when the heading it
+           sits in cannot print for this class at all (the heading is gone, it belongs to
+           another term, or it is tied to another class). A mark in another subject's
+           heading is NOT outside — it prints on that subject's sheet, and the band says
+           so and leaves it alone. Each reason is kept, so the report can name it. */
         try {
-          const r2 = await window.sb.from('report_scores').select('*').limit(20000);
+          const ROWSEL = 'id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score';
+          let r2rows;
+          if (window.SCData && typeof SCData.read === 'function') {
+            r2rows = await SCData.read(window.sb, 'report_scores', { select: ROWSEL, order: 'id', page: 1000, par: 4 });
+          } else {
+            const r2 = await window.sb.from('report_scores').select(ROWSEL).limit(200000);
+            r2rows = (r2 && r2.data) || [];
+          }
           const _T2 = window.SCTerm || null;
           const _blank2 = v => !String(v == null ? '' : v).trim();
           const sameCls = x => {
@@ -4202,12 +4277,32 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
             : _T2 ? _T2.periodEq(x, { term: this.ctx.term, session: this.ctx.session })
                 : String(x.term || '').toLowerCase() === String(this.ctx.term || '').toLowerCase();
           const seen = new Set((r && r.data || []).map(x => String(x.id || (x.student_id_ref + '|' + x.column_id))));
-          this._outside = ((r2 && r2.data) || []).filter(x => {
+          const colById = {};
+          (this._allColsCache || []).forEach(c => { colById[String(c.id)] = c; });
+          const wide = c => { const v = String(c && c.class == null ? '' : (c && c.class)).trim(); return !v || v === '*' || v === 'all' || v === 'all classes'; };
+          /* WHY a mark cannot print here — the words the band will use */
+          const why = x => {
+            const col = colById[String(x.column_id)];
+            if (!col) return 'its heading no longer exists in the template';
+            if (window.SCCols && SCCols.periodOk && !SCCols.periodOk(col)) return 'its heading belongs to another term or session';
+            if (wide(col)) return '';                       /* prints everywhere, including here */
+            const cc = String(col.class || '').trim();
+            const same = _T2 && _T2.classEq ? _T2.classEq(cc, this.ctx.class) : cc.toLowerCase() === String(this.ctx.class || '').toLowerCase();
+            if (same) return '';                            /* prints on this class's sheet */
+            return 'its heading is tied to ' + cc;          /* the real outside: stuck on one class */
+          };
+          this._outside = [];
+          this._outsideWhy = {};
+          r2rows.forEach(x => {
             const k = String(x.id || (x.student_id_ref + '|' + x.column_id));
-            if (seen.has(k)) return false;
-            return sameCls(x) && perOk2(x);
+            if (seen.has(k)) return;
+            if (!sameCls(x) || !perOk2(x)) return;
+            const w = why(x);
+            if (!w) return;                                  /* it prints somewhere legitimate */
+            this._outside.push(x);
+            this._outsideWhy[k] = w;
           });
-        } catch (_) { this._outside = []; }
+        } catch (_) { this._outside = []; this._outsideWhy = {}; }
         const T = window.SCTerm || null;
         const sameSub = (a, b) => a == null ? true : (T ? T.classEq(a, b) : String(a).trim().toLowerCase() === String(b || '').trim().toLowerCase());
         /* ==============================================================
@@ -4370,21 +4465,31 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         if (outside.length) {
           const cache = this._allColsCache || [];
           const colOf = {}; cache.forEach(c => { colOf[String(c.id)] = c; });
+          const whyOf = this._outsideWhy || {};
           const rowsHtml = outside.slice(0, 40).map(x => {
             const c = colOf[String(x.column_id)] || {};
+            const k = String(x.id || (x.student_id_ref + '|' + x.column_id));
             return '<tr><td class="left">' + esc(String(x.student_name || x.student_id_ref || '\u2014')) + '</td>'
               + '<td class="left">' + esc(String(x.subject || '(no subject)')) + '</td>'
               + '<td class="left">' + esc(String(c.name || ('column ' + String(x.column_id).slice(0, 8)))) + '</td>'
-              + '<td><b>' + esc(String(x.score)) + '</b></td></tr>';
+              + '<td><b>' + esc(String(x.score)) + '</b></td>'
+              + '<td class="left" style="font-size:.8rem;color:#92400e">' + esc(whyOf[k] || 'cannot print for this class') + '</td></tr>';
           }).join('');
+          /* ROUND 100 (item 3) — THE BAND NOW SAYS WHY, AND ONLY LISTS WHAT IS REALLY STUCK.
+             A mark sitting in a heading that can print for this class is not in this band at
+             all any more (it prints on its own subject's sheet), so "Show their columns" can
+             no longer re-file a colleague's subject marks into this subject's heading. */
           const canAdd = outside.some(x => colOf[String(x.column_id)]);
+          const whyCount = {};
+          outside.forEach(x => { const k = String(x.id || (x.student_id_ref + '|' + x.column_id)); const w = whyOf[k] || 'cannot print for this class'; whyCount[w] = (whyCount[w] || 0) + 1; });
           html += '<div class="card" style="margin-top:12px;border:2px solid #f59e0b;background:#fffbeb">'
             + '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">'
-            + '<h4 style="margin:0;color:#78350f">' + outside.length + ' saved mark(s) are in a column this screen does not list</h4>'
+            + '<h4 style="margin:0;color:#78350f">' + outside.length + ' saved mark(s) cannot print on ' + esc(String(this.ctx.class || 'this class')) + '\u2019s sheet yet</h4>'
             + (canAdd ? '<button type="button" class="btn btn-sm" id="rc-show-outside" onclick="RC.showOutsideColumns()" style="background:#b45309;color:#fff;border:0;font-weight:800">\u2795 Show their columns here</button>' : '')
             + '</div>'
-            + '<p style="margin:6px 0;font-size:.86rem;color:#92400e">They are <b>saved and safe</b> \u2014 they belong to a heading designed for another class, or whose class is spelled differently. They are listed here so nothing is invisible; one click brings their columns onto this screen.</p>'
-            + '<div class="table-wrap" style="max-height:200px;overflow:auto"><table><thead><tr><th>Learner</th><th>Subject</th><th>Column</th><th>Mark</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>'
+            + '<p style="margin:6px 0;font-size:.86rem;color:#92400e">They are <b>saved and safe</b>. Each one sits in a heading that cannot print for this class \u2014 the reason is on every line. Marks belonging to another subject\u2019s heading are <b>not</b> listed here: they print on that subject\u2019s own sheet, and this button will never touch them. One click re-files only the ones that truly cannot print, and a mark is never created, renamed or deleted.</p>'
+            + '<p style="margin:0 0 6px;font-size:.8rem;color:#78350f">' + Object.keys(whyCount).map(w => '<b>' + whyCount[w] + '</b> \u00d7 ' + esc(w)).join(' \u00b7 ') + '</p>'
+            + '<div class="table-wrap" style="max-height:200px;overflow:auto"><table><thead><tr><th>Learner</th><th>Subject</th><th>Column</th><th>Mark</th><th>Why it cannot print here</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>'
             + (outside.length > 40 ? '<p style="font-size:.8rem;color:#92400e">\u2026 and ' + (outside.length - 40) + ' more.</p>' : '')
             + '</div>';
         }
@@ -4509,6 +4614,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         }
       } catch (_) { }
       let moved = 0, held = 0, heldCleaned = 0, binned2 = 0, failed = 0, homeless = [];
+      const movedIds = [];
       const homelessSeen = {};
       for (const row of out) {
         const src = byId[String(row.column_id)] || { id: row.column_id, name: row.column_name || '' };
@@ -4581,6 +4687,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           }
           if (up && up.error) throw new Error(up.error.message || String(up.error));
           taken[String(target.id) + '|' + who(row)] = row;
+          if (row.id) movedIds.push(String(row.id));
           moved++;
         } catch (e) { failed++; }
       }
@@ -4591,22 +4698,47 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
          The finish line is therefore a fresh read of the very rows the band was built
          from. What is left is reported as a number — usually zero — and the band is
          only cleared when that number is zero. */
-      let leftOutside = null;
+      /* ROUND 100 (item 3) — THE PROOF IS THE MOVED ROWS, READ BACK BY ID.
+         The old check counted rows still sitting in the columns the band had named —
+         but every row that moved had just LEFT those columns, so the count was zero
+         whether the move worked or not. It counted the wrong thing, which is how "it
+         is fixed" and "it is back again" could both be true at once. The rows that were
+         moved are now read back by their own id and each one is checked against the
+         same rule the band uses. Anything that is still unreachable is NAMED. */
+      let leftOutside = null, leftNamed = [];
       try {
-        const ids = [...new Set((this._outside || []).map(r => String(r.column_id)).filter(Boolean))];
-        if (ids.length && window.sb) {
-          const rr2 = await window.sb.from('report_scores').select('id,column_id').in('column_id', ids).limit(20000);
-          if (!(rr2 && rr2.error)) leftOutside = ((rr2 && rr2.data) || []).length;
+        if (window.SCData) SCData.forget('report_scores');
+        const colByIdNow = {};
+        (this._allColsCache || []).forEach(c => { colByIdNow[String(c.id)] = c; });
+        if (movedIds.length && window.sb) {
+          const back = [];
+          for (let i = 0; i < movedIds.length; i += 200) {
+            const chunk = movedIds.slice(i, i + 200);
+            const q = await window.sb.from('report_scores').select('id,column_id,student_name,student_id_ref').in('id', chunk);
+            if (q && q.error) throw new Error(q.error.message || String(q.error));
+            ((q && q.data) || []).forEach(r => back.push(r));
+          }
+          const wideNow = c => { const v = String(c && c.class == null ? '' : (c && c.class)).trim(); return !v || v === '*' || v === 'all' || v === 'all classes'; };
+          leftOutside = 0;
+          back.forEach(r => {
+            const col = colByIdNow[String(r.column_id)];
+            const ok = col && wideNow(col);
+            if (!ok) { leftOutside++; if (leftNamed.length < 12) leftNamed.push(String(r.student_name || r.student_id_ref || r.id)); }
+          });
+        } else if (!movedIds.length) {
+          leftOutside = 0;
         }
-      } catch (_) { }
+      } catch (_) { leftOutside = null; }
       if (moved || widened.length || heldCleaned) { try { await this.load(); } catch (_) { } }
       const bits = [];
       if (moved) bits.push('<b>' + moved + ' saved mark(s) moved into the heading the sheet already prints</b> — saved in the database, so they cannot reappear on the next Load.');
       if (held) bits.push(held + ' mark(s) already had their cell in that heading, so the value on the sheet was kept and nothing was overwritten'
         + (heldCleaned ? ' — and the duplicate row itself was deleted' + (binned2 ? ' (' + binned2 + ' could not be copied to the recycle bin first)' : ' after being copied to the 🗄 recycle bin') + ', so the band cannot come back.' : '.'));
       if (leftOutside !== null) bits.push(leftOutside
-        ? '<b>' + leftOutside + ' mark(s) are still outside this screen</b> (re-read just now) — see the list below; they belong to headings this class does not print.'
-        : '<b>Nothing is outside this screen any more</b> — checked against the database just now, not against a list on the screen.');
+        ? '<b>' + leftOutside + ' moved mark(s) still cannot print for this class</b> (read back by their own id just now)'
+          + (leftNamed.length ? ': ' + esc(leftNamed.join(', ')) + (leftOutside > leftNamed.length ? ' …' : '') : '')
+          + '. The list below shows them again with the reason.'
+        : '<b>Verified, mark by mark:</b> every mark this button moved is now in a heading this class prints — read back from the database by its own id, not from a list on the screen. Pressing Load / Build again will not bring the band back.');
       if (failed) bits.push(failed + ' mark(s) could not be moved (the database refused) — they are listed again below.');
       if (widened.length) bits.push('<b>' + [...new Set(widened)].length + ' heading(s) were made school-wide</b> so this class carries them: ' + esc([...new Set(widened)].join(', ')) + ' — the heading already existed, nothing was created.');
       if (homeless.length) bits.push('<b>' + homeless.length + ' heading(s) on this screen are missing</b>: ' + esc(homeless.join(', ')) + '. A column is never created automatically — add or edit it once in the column editor and every class gets it.');
@@ -6213,6 +6345,9 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       const term = c.term || ($('rc-term') || {}).value || '';
       const session = c.session || ($('rc-session') || {}).value || '';
       if (!term || !session) { toast('Choose the term and session above first — readiness is measured per period.', 'warning', 9000); return; }
+      const run = this._run('🏁 Print readiness — every class', 'Reading the roster, the Subjects page, the marks and the columns for ' + term + (session ? ' · ' + session : '') + ' — nothing is written.');
+      if (run.expect) run.expect(3);
+      const stRead = run.begin ? run.begin('🔎 Reading the roster, the marks and the columns (once for the whole sweep)') : null;
       openModal('🏁 Print readiness — every class', '<p class="pulse">Reading the roster, the Subjects page, the marks and the columns for ' + esc(term) + (session ? ' · ' + esc(session) : '') + '…</p>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
       const T = window.SCTerm || null;
       const blank = v => !String(v == null ? '' : v).trim();
@@ -6221,11 +6356,15 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       const perOk = x => (blank(x.term) && blank(x.session)) ? true : (T ? T.periodEq(x, { term, session }) : fold(x.term) === fold(term));
       let classes = [], studentsAll = [], scoresAll = [], colsAll = [], regRows = [];
       try {
+        const readRows = (table, o) => {
+          if (window.SCData && SCData.read) return SCData.read(window.sb, table, Object.assign({ page: 1000, par: 4 }, o || {}));
+          return window.sb.from(table).select((o && o.select) || '*').limit((o && o.max) || 200000).then(r => (r && r.data) || []);
+        };
         const [cl, st, sc, ac, sbj] = await Promise.all([
-          window.sb.from('classes').select('name').limit(400),
-          window.sb.from('students').select('id,full_name,admission_no,class,status').limit(20000),
-          window.sb.from('report_scores').select('*').limit(20000),
-          (window.SCCols&&SCCols.all? SCCols.all(window.sb,{select:'id,name,class,subject,term,session,max_mark'}) : window.sb.from('assessment_columns').select('id,name,class,subject,term,session,max_mark').order('id',{ascending:true}).limit(200000)),
+          window.sb.from('classes').select('name').limit(400).then(r => r, () => ({ data: [] })),
+          readRows('students', { select: 'id,full_name,admission_no,class,status' }).then(d => ({ data: d })),
+          readRows('report_scores', { select: 'id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score' }).then(d => ({ data: d })),
+          (window.SCCols&&SCCols.all? SCCols.all(window.sb,{select:'id,name,class,subject,term,session,max_mark'}) : readRows('assessment_columns', { select: 'id,name,class,subject,term,session,max_mark' }).then(d => ({ data: d }))),
           window.sb.from('subjects').select('name,level,department,classes').limit(2000)
         ]);
         classes = [...new Set([...(((cl || {}).data) || []).map(x => String(x.name || '').trim()),
@@ -6240,6 +6379,9 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       }
       const periodScores = scoresAll.filter(perOk);
       const periodCols = colsAll.filter(x => (window.SCCols ? SCCols.periodOk(x, { term, session }) : true));
+      if (stRead) stRead.end(studentsAll.length + ' learner(s), ' + periodScores.length + ' mark(s), ' + periodCols.length + ' heading(s)');
+      const stLoop = run.begin ? run.begin('🧮 Measuring every class — broadsheet, one card, one teacher sheet') : null;
+      let stopNote = '';
       const rowsOut = [];
       for (const cls of classes) {
         const roster = studentsAll.filter(s => sameCls(s.class, cls) && String(s.status || 'active').toLowerCase() !== 'left');
@@ -6290,7 +6432,10 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           colsWithMarks, bsLen, bsOk, bsSubjects, cardLen, cardOk, sheetLen, sheetOk,
           missing: (fields ? fields.missing : []), blockers, ready: blockers.length === 0, errs });
         this._readinessBody(rowsOut, classes.length, term, session, true);
+        try { if (stLoop) stLoop.note('class ' + rowsOut.length + ' of ' + classes.length + ' · ' + rowsOut.filter(r => r.ready).length + ' ready'); } catch (_) { }
+        if (window.SCStop && SCStop.requested) { stopNote = 'stopped at your request after ' + rowsOut.length + ' class(es)'; break; }
       }
+      if (stLoop && stLoop.end) stLoop.end(rowsOut.length + ' class(es) measured' + (stopNote ? ' — ' + stopNote : ''));
       this._readiness = { term, session, rows: rowsOut };
       this._readinessBody(rowsOut, classes.length, term, session, false);
     },
@@ -6418,8 +6563,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       let students = [], scores = [], cols = [], cards = [], att = [], assignments = [], comments = [];
       try {
         const [st, sc, ac, rc, at, as, cm] = await Promise.all([
-          window.sb.from('students').select('id,full_name,admission_no,class,status').limit(20000),
-          window.sb.from('report_scores').select('*').limit(20000),
+          this._plane('students', { select: 'id,full_name,admission_no,class,status' }).then(d => ({ data: d })),
+          this._plane('report_scores', { select: 'id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score' }).then(d => ({ data: d })),
           (window.SCCols&&SCCols.all? SCCols.all(window.sb,{select:'id,name,class,subject,term,session,max_mark'}) : window.sb.from('assessment_columns').select('id,name,class,subject,term,session,max_mark').order('id',{ascending:true}).limit(200000)),
           window.sb.from('report_cards').select('*').limit(20000).then(r => r).catch(() => ({ data: [] })),
           window.sb.from('attendance').select('*').limit(30000).then(r => r).catch(() => ({ data: [] })),
@@ -6524,7 +6669,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         if (!c || c === '*') return;
         tally[c] = (tally[c] || 0) + 1;
       };
-      try { const r = await window.sb.from('report_scores').select('*').limit(20000); ((r && r.data) || []).forEach(add); } catch (_) { }
+      try { (await this._plane('report_scores', { select: 'id,column_id,student_id,student_id_ref,student_name,class,term,session,score' })).forEach(add); } catch (_) { }
       if (!Object.keys(tally).length) {
         try { (await this._allResults()).forEach(add); } catch (_) { }
       }
