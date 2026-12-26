@@ -516,6 +516,9 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
           <button class="btn btn-primary" onclick="GD.backup()">☁️⬇ Back up now to Google Drive</button>
           <button class="btn btn-outline" onclick="GD.list()">📂 List Drive backups (restore)</button>
+          <!-- ROUND 101 (item 19) — the copy that never needs Google. If the sign-in window
+               is blocked, the school can still take its data away today. -->
+          <button class="btn btn-outline" onclick="GD.device()" title="Save the same archive to this computer or phone — works even when the Google sign-in window is blocked.">💾 Back up to this device instead</button>
         </div>
         <div id="gd-progress" style="color:var(--gray-600);font-size:.9rem;margin-bottom:8px"></div>
         <div id="gd-progress-wrap" style="display:none;margin-bottom:12px;background:#e2e8f0;border-radius:999px;height:10px;overflow:hidden"><div id="gd-progress-bar" style="height:100%;width:0%;background:linear-gradient(90deg,#4f46e5,#06b6d4);transition:width .25s"></div></div>
@@ -711,6 +714,33 @@ window.DataTools = DataTools;
 <script src="assets/js/recovery.js"></script>
 <script>
 const GD={
+  /* ROUND 101 (item 19) — a copy to the device, with the same live progress line */
+  async device(){
+    const out=document.getElementById('gd-progress'), wrap=document.getElementById('gd-progress-wrap'),
+      bar=document.getElementById('gd-progress-bar'), detail=document.getElementById('gd-progress-detail');
+    if(out) out.textContent='Saving a copy to this device… 0s';
+    if(wrap) wrap.style.display='block';
+    if(bar) bar.style.width='5%';
+    const t0=Date.now();
+    const clock=()=>{const s=Math.round((Date.now()-t0)/1000);return s<60? s+'s' : Math.floor(s/60)+'m '+(s%60)+'s';};
+    const beat=setInterval(()=>{ if(out && /Saving a copy/.test(out.textContent)) out.textContent='Saving a copy to this device… '+clock()+' elapsed'; },1000);
+    try{
+      const r=await DriveSync.backupToDevice({ onProgress:(label,info)=>{
+        if(out) out.textContent='Saving a copy to this device — '+label+' · '+clock()+' elapsed';
+        if(bar && info && info.pct) bar.style.width=Math.max(5,Math.min(100,info.pct))+'%';
+      }});
+      clearInterval(beat);
+      if(bar) bar.style.width='100%';
+      if(out) out.textContent='✅ Saved to this device: '+r.name+' ('+Math.round((r.bytes||0)/1024)+' KB). Keep it somewhere safe — it is a full copy of the school.';
+      if(detail) detail.textContent='A file has been downloaded. Google Drive was not contacted, so this works even when the sign-in window is blocked.';
+      if(typeof toast==='function') toast('Backup saved to this device.','success');
+      return r;
+    }catch(e){
+      clearInterval(beat);
+      if(out) out.textContent='⚠ '+String((e&&e.message)||e);
+      if(typeof toast==='function') toast(String((e&&e.message)||e),'error',9000);
+    }
+  },
   fmt(b){b=Number(b)||0;return b>1048576?(b/1048576).toFixed(2)+' MB':b>1024?(b/1024).toFixed(1)+' KB':b+' B';},
   prog(m,info){
     const e=document.getElementById('gd-progress');
