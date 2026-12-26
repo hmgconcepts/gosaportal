@@ -324,10 +324,34 @@
     /* 7 — headings that belong to no role and no design (reported, never deleted) */
     var unroled = columns.filter(function (c) { return !roleOf(c.name) && !isMachine(c.name, c.source); }).map(function (c) { return String(c.name || ''); });
 
-    var fixable =
-      invented.length + dupList.length + doubleStored.length + overMax.length + refile.length +
-      extraneous.reduce(function (a, e) { return a + e.marks.length; }, 0);
-    var totalItems = fixable + unroled.length;
+    /* ROUND 101 (item 24) — “REPAIR THESE 55034 ITEM(S)” IS NOT A REPAIR, IT IS A CENSUS.
+       --------------------------------------------------------------------------------
+       Every figure here used to count ROWS. One wrong maximum on a heading that holds
+       nine hundred marks produced nine hundred "items"; sixteen duplicated Attendance
+       copies holding the whole school's attendance produced tens of thousands. The
+       operator read 55,034, pressed the button, and reasonably concluded that a machine
+       which claims fifty-five thousand separate jobs is never going to finish.
+       The count is now in ACTIONS — the things the repair actually does — with the rows
+       they touch reported beside it. Sixteen copies are ONE merge. A thousand marks over
+       a wrong maximum are ONE raised maximum. The number the button shows is work you
+       can watch finish. */
+    var dblCells = {};
+    doubleStored.forEach(function (d) {
+      var r = d.drop || {};
+      dblCells[[String(r.student_id || r.student_id_ref || r.student_name), key(r.subject), key(nameOf[String(r.column_id)])].join('|')] = 1;
+    });
+    var doubleStoredCells = Object.keys(dblCells).length;
+    var overMaxCols = {};
+    overMax.forEach(function (o) { overMaxCols[String(o.column || '')] = 1; });
+    var overMaxHeadings = Object.keys(overMaxCols).length;
+    var extraneousMarks = extraneous.reduce(function (a, e) { return a + e.marks.length; }, 0);
+    var repairActions =
+      invented.length + dupList.length + doubleStoredCells + overMaxHeadings + refile.length + extraneous.length;
+    var affectedRows =
+      invented.reduce(function (a, h) { return a + Number(h.marks || 0); }, 0) + dupList.length + doubleStored.length +
+      overMax.length + refile.length + extraneousMarks;
+    var fixable = repairActions;
+    var totalItems = repairActions + unroled.length;
 
     return {
       term: term, session: session,
@@ -345,6 +369,10 @@
         unroled: unroled.length
       },
       fixable: fixable, total: totalItems,
+      /* actions = the button's number; affected = the rows those actions move */
+      repairActions: repairActions, affectedRows: affectedRows, doubleStoredCells: doubleStoredCells,
+      overMaxHeadings: overMaxHeadings, overMaxMarks: overMax.length,
+      extraneousMarks: extraneousMarks,
       /* the number the repair must be able to move. A repair that cannot move this
          must say why, item by item — never reprint it as if nothing happened. */
       repairTotal: fixable
@@ -609,7 +637,9 @@
     var extNames = rep.extraneous.slice(0, 5).map(function (e) { return esc(e.subject) + ' @ ' + esc(e.class); }).join(' · ') + (rep.extraneous.length > 5 ? ' · …' : '');
     return '<div class="notice" style="background:' + (rep.repairTotal ? '#fffbeb;border-color:#fcd34d;color:#78350f' : '#f0fdf4;border-color:#86efac;color:#166534') + '">'
       + (rep.repairTotal
-        ? '<b>' + rep.repairTotal + ' fault(s) can be repaired by the button below.</b> Every one of them is fixable — after the repair the list is counted again and must reach zero.'
+        ? '<b>' + rep.repairTotal + ' thing(s) to do can be repaired by the button below.</b>'
+          + (rep.affectedRows ? ' They touch ' + Number(rep.affectedRows).toLocaleString() + ' stored row(s) — the counts on the right are actions, not rows, so sixteen copies of one heading read as one merge.' : '')
+          + ' Every one of them is fixable — after the repair the list is counted again and must reach zero.'
         : '<b>Nothing is wrong.</b> No invented heading, no duplicate heading, no mark stored twice, no mark above its maximum, no mark under a subject the class does not take — counted just now, across every class and every heading.')
       + '</div>'
       + '<div class="table-wrap" style="max-height:360px;overflow:auto"><table><thead><tr><th>Count</th><th>Fault</th><th>What it is</th></tr></thead><tbody>'

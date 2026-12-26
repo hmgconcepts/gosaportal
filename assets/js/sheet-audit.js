@@ -362,6 +362,32 @@
     return { blockers: b, warnings: w, infos: i, ok: b.length === 0, verdict: b.length ? 'ERRORS FOUND' : (w.length ? 'CLEAN (with warnings)' : 'CLEAN') };
   }
 
+  /* ROUND 101 (the note that repeated) — ONE LINE PER PROBLEM, NOT ONE PER LEARNER.
+     "Ada: 39 is above the maximum of 18" eighteen times is not eighteen problems; it is
+     one wrong maximum, and printing it eighteen times makes the report unreadable and the
+     job look endless. Identical text is grouped; the group says how many documents share
+     it and names the first few, and every individual line is still available in
+     `res.findings`. */
+  function groupFindings(list) {
+    var by = Object.create(null), order = [];
+    (list || []).forEach(function (f) {
+      var t = String(f.text || '');
+      var i = t.indexOf(':');
+      var head = i > 0 ? t.slice(0, i) : '';
+      var key = (f.doc || '') + '|' + (f.code || '') + '|' + (i > 0 ? t.slice(i + 1).trim() : t).toLowerCase();
+      if (!by[key]) { by[key] = { doc: f.doc, severity: f.severity, code: f.code, body: i > 0 ? t.slice(i + 1).trim() : t, whole: t, names: [], n: 0 }; order.push(key); }
+      var g = by[key]; g.n++;
+      if (head && g.names.length < 4) g.names.push(head.trim());
+    });
+    return order.map(function (k) {
+      var g = by[k];
+      if (g.n === 1) return { severity: g.severity, doc: g.doc, code: g.code, text: g.whole, who: null, count: 1 };
+      return { severity: g.severity, doc: g.doc, code: g.code, count: g.n,
+        text: g.n + ' × ' + g.body + ' — ' + g.names.join(', ') + (g.n > g.names.length ? ', and ' + (g.n - g.names.length) + ' more' : ''),
+        who: null };
+    });
+  }
+
   function reportText(res) {
     if (!res) return 'No audit was run.';
     var s = res.summary || summarise(res.findings);
@@ -369,6 +395,10 @@
     out.push('SHEET AUDIT — ' + s.verdict);
     out.push('Blockers: ' + s.blockers.length + ' · Warnings: ' + s.warnings.length + ' · Notes: ' + s.infos.length);
     var line = function (f) { return '  [' + f.doc + '] ' + f.text + (f.who ? '  → ' + f.who : ''); };
+    /* group before printing so a repeated reason is one line with a count */
+    if (s.blockers.length) s.blockers = groupFindings(s.blockers);
+    if (s.warnings.length) s.warnings = groupFindings(s.warnings);
+    if (s.infos.length) s.infos = groupFindings(s.infos);
     if (s.blockers.length) out.push('BLOCKERS\n' + s.blockers.map(line).join('\n'));
     if (s.warnings.length) out.push('WARNINGS\n' + s.warnings.map(line).join('\n'));
     if (s.infos.length) out.push('NOTES\n' + s.infos.map(line).join('\n'));
@@ -379,6 +409,6 @@
   return {
     SEV: SEV, stripTags: stripTags, cells: cells, parseBroadsheet: parseBroadsheet,
     auditBroadsheet: auditBroadsheet, auditSubjectSheet: auditSubjectSheet, auditCard: auditCard,
-    summarise: summarise, reportText: reportText, gradeOf: gradeOf, machineHeading: machineHeading
+    summarise: summarise, reportText: reportText, groupFindings: groupFindings, gradeOf: gradeOf, machineHeading: machineHeading
   };
 });

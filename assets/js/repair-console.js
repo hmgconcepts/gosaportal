@@ -64,6 +64,14 @@
      ========================================================================== */
   function Run(title, subtitle, opts) {
     opts = opts || {};
+    /* ROUND 101 (item 7) — "STOP AFTER THIS STEP" MUST REACH THE ENGINE, NOT JUST THE BUTTON.
+       The button has been bound to its element since round 99 and it changes its own label,
+       but a repair that is already inside a loop over 22 headings or 900 rows never looked
+       at it — so the click "did nothing". A run now publishes a stop flag on `window.SCStop`,
+       and the long loops in the repair engines read it between items. The flag is cleared
+       the moment a new run starts, so it can never leak into the next one. */
+    root.SCStop = root.SCStop || { requested: false };
+    root.SCStop.requested = false;
     this.title = title || 'Working…';
     this.subtitle = subtitle || '';
     this.t0 = nowMs();
@@ -194,6 +202,7 @@
   Run.prototype.requestStop = function () {
     if (this.finished) return false;
     this.cancelled = true;
+    try { root.SCStop = root.SCStop || { requested: false }; root.SCStop.requested = true; } catch (_) { }
     this.log('stop requested — finishing the step in hand, then reporting');
     try {
       var btn = doc && doc.getElementById('scr-cancel');
@@ -240,8 +249,10 @@
   Run.prototype.stop = function () { this.finished = true; if (this.timer) { clearInterval(this.timer); this.timer = null; } };
   Run.prototype.end = function (bodyHtml, footerHtml, title) {
     this.stop();
-    /* the dialog is over: the read plane must not keep talking to it */
+    /* the dialog is over: the read plane must not keep talking to it, and the stop flag
+       is cleared so the next run starts unstoppable until it is asked to stop */
     try { if (root.SCData && root.SCData.setReporter) root.SCData.setReporter(null); } catch (_) { }
+    try { if (root.SCStop) root.SCStop.requested = false; } catch (_) { }
     if (!doc) return;
     try {
       if (typeof root.openModal === 'function') {
@@ -293,14 +304,26 @@
     return (rows || []).filter(function (c) { return C.periodOk(c, ctx); });
   }
 
+  /* ROUND 101 — THE MARKS OF THIS PERIOD, READ ONCE AND IN PARALLEL.
+     This was a one-window-at-a-time loop with a 60-window ceiling: on a school with more
+     than 60,000 marks the diagnosis silently analysed a truncated school, and it could
+     spend most of a minute just waiting. It is now ONE filtered read — the headings of
+     this period only — through the data plane (four windows in flight, cached for the run,
+     resumable if a window is cut short). */
   async function allScores(db, colIds) {
     if (!colIds.length) return [];
+    var SEL = 'id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score';
+    if (root.SCData && typeof root.SCData.read === 'function') {
+      try {
+        return await root.SCData.read(db, 'report_scores', { select: SEL, eq: { column_id: colIds }, page: 1000, par: 4 });
+      } catch (_) { /* fall through to the plain loop */ }
+    }
     var out = [], from = 0, page = 1000, guard = 0;
     while (guard++ < 60) {
       var r;
       try {
         r = await db.from('report_scores')
-          .select('id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score')
+          .select(SEL)
           .in('column_id', colIds).order('id', { ascending: true }).range(from, from + page - 1);
       } catch (_) { break; }
       var rows = (r && r.data) || [];
@@ -499,18 +522,42 @@
        A read that cannot finish in `diagMs` is now a reported failure, not a hang. */
     function unreachable(err) {
       var why = String((err && err.message) || err || 'the database did not answer');
+      var st = null;
+      try { st = (root.SCData && root.SCData.stats) ? root.SCData.stats() : null; } catch (_) { st = null; }
+      var detail = st && st.last
+        ? ' (' + Number(st.last.rows || 0).toLocaleString() + ' row(s) had arrived in '
+          + ((Number(st.last.ms || 0)) / 1000).toFixed(1) + ' s before it was cut; pressing again continues from there, it does not start over)'
+        : '';
       return {
         ctx: ctx, faults: [{ code: 'unreachable', title: 'The database could not be read', count: 1,
-          canFix: false, fix: '', why: why + ' — nothing was changed. Press the repair again when the connection is back.' , items: [] }],
+          canFix: false, fix: '', why: why + detail + ' — nothing was changed.' , items: [] }],
         fixable: 0, total: 1, columns: [], scores: [], marks: 0,
         message: 'The school could not be read: ' + why
       };
     }
-    var diagMs = Math.min(30000, Math.max(3000, budgetLeft()));
+    /* ROUND 101 (item 23) — “The school could not be read: Reading the school did not
+       answer within 30s.”
+       Thirty seconds was the whole allowance for reading the school, and on a phone with
+       a quiet connection that is simply not enough for a large term — so the run gave up
+       before it had counted anything, and pressing the button again began at zero.
+       Three things changed:
+         · the allowance is 120 s (a deployment can raise it with SC_FIX_DIAG_BUDGET_MS);
+         · the read is RESUMABLE — every window that arrived is kept, so the retry asks
+           only for what is missing instead of paying for it twice;
+         · a timeout is retried once automatically, and if it still fails the report now
+           says how much of the school was read, not just that it failed.
+       The dialog is never silent while this happens: every window announces itself. */
+    var diagMs = Math.max(8000, Math.min(num(root.SC_FIX_DIAG_BUDGET_MS) || 120000, budgetLeft()));
     var before;
     try {
       var s0 = ui ? ui.begin('🔎 Counting what is wrong, before touching anything') : null;
-      before = await withTimeout(diagnose(db, ctx), diagMs, 'Reading the school');
+      try {
+        before = await withTimeout(diagnose(db, ctx), diagMs, 'Reading the school');
+      } catch (e1) {
+        if (ui) { try { s0.note('the first read was cut short — retrying without re-reading what already arrived'); } catch (_) { } }
+        await new Promise(function (r) { setTimeout(r, 400); });
+        before = await withTimeout(diagnose(db, ctx), diagMs, 'Reading the school (second attempt)');
+      }
       if (s0) s0.end(before.total + ' item(s) across ' + before.faults.length + ' kind(s)');
     } catch (e) {
       var miss = unreachable(e);

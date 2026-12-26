@@ -99,6 +99,26 @@ const ReportEngine = {
     opts = opts||{};
     const db = this.sb || (typeof sb!=='undefined'?sb:null);
     if(!db) return [];
+    /* ROUND 101 (items 1/2/9/13) — THE RENDERERS WERE RE-READING THE SCHOOL FOR EVERY SHEET.
+       "Print readiness — every class" renders three documents per class (broadsheet, one
+       learner's card, one teacher sheet), and each render called this loader from scratch:
+       N classes meant 3N full paged reads of `results`, `report_scores`, `students` and
+       `subjects`. On a real school that is the hour — not one slow query, but the same
+       queries asked hundreds of times.
+       Every paged read now goes through the data plane, which caches the answer for the
+       rest of the run and forgets it when the table is written. The first render pays for
+       the school; the other two hundred read it from memory. */
+    if (typeof window !== 'undefined' && window.SCData && typeof window.SCData.read === 'function') {
+      try {
+        const eq = Object.assign({}, opts.eq || {});
+        if (opts.in) Object.keys(opts.in).forEach(function (k) { eq[k] = opts.in[k]; });
+        return await window.SCData.read(db, table, {
+          select: opts.select || '*', eq: eq, order: opts.order || 'id',
+          page: Math.max(50, Number(opts.page) || 1000), max: Number(opts.cap) || 400000,
+          onProgress: opts.onProgress || null
+        });
+      } catch (_) { /* the plain loop below still works */ }
+    }
     const sel = opts.select||'*';
     const page = Math.max(50, Number(opts.page)||1000);
     const cap = Math.max(page, Number(opts.cap)||200000);
@@ -1033,7 +1053,11 @@ const ReportEngine = {
     // a second time alongside the pushed/scaled score.
     const familyFilter = (r) => this.allowRowForScope(r, scope);
 
-    let sq = db.from('students').select('*').limit(8000);
+    /* the roster is read once per run, not once per sheet, and only the fields used */
+    let sq = (typeof window !== 'undefined' && window.SCData && SCData.read)
+      ? SCData.read(db, 'students', { select: 'id,full_name,admission_no,class,arm,department,status,gender,photo_url', page: 1000, par: 4 })
+          .then(function (rows) { return { data: rows }; }, function () { return { data: [] }; })
+      : db.from('students').select('*').limit(8000);
     /* V7.6 #1 ROOT-CAUSE FIX (history access): load the WHOLE register, not
        just the current class roster. The roster gate below exists to hide
        DELETED students — but matching against a class-filtered list also

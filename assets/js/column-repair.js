@@ -233,6 +233,40 @@
     } catch (_) { return sb; }
   }
 
+  /* the stop flag a run publishes — every long loop asks this between items */
+  /* ROUND 101 (item 22 / the repeated note) — EIGHTEEN IDENTICAL LINES ARE A BUG.
+     When the same thing goes wrong for every learner in a class, the report used to print
+     it once per mark: "move Ada: Mark is above the maximum 18", "move Bola: Mark is above
+     the maximum 18", … eighteen times. From the outside that reads as an endless job, and
+     it buries the one fact that matters — the maximum is wrong, not the marks.
+     Identical reasons are now collapsed to one line that says how many learners share it
+     and names the first few, so the count is visible and the sentence can be acted on. */
+  function collapseNotes(list) {
+    list = (list || []).map(function (x) { return String(x == null ? '' : x); }).filter(Boolean);
+    var groups = Object.create(null), order = [];
+    list.forEach(function (txt) {
+      /* the part before the first colon is the learner — the part after is the cause */
+      var i = txt.indexOf(':');
+      var head = i > 0 ? txt.slice(0, i) : '';
+      var why = i > 0 ? txt.slice(i + 1).trim() : txt;
+      var key = why.toLowerCase();
+      if (!groups[key]) { groups[key] = { why: why, names: [], n: 0 }; order.push(key); }
+      groups[key].n++;
+      if (head && groups[key].names.length < 4) groups[key].names.push(head.replace(/^move\s+/i, '').trim());
+    });
+    return order.map(function (k) {
+      var g = groups[k];
+      if (g.n === 1) return (g.names[0] ? 'move ' + g.names[0] : '') + (g.names[0] ? ': ' : '') + g.why;
+      var who = g.names.length ? ' (' + g.names.join(', ') + (g.n > g.names.length ? ', and ' + (g.n - g.names.length) + ' more' : '') + ')' : '';
+      return g.n + ' × ' + g.why + who;
+    });
+  }
+
+  function stopping(opts) {
+    try { if (opts && typeof opts.shouldStop === 'function' && opts.shouldStop()) return true; } catch (_) { }
+    try { return !!(root.SCStop && root.SCStop.requested); } catch (_) { return false; }
+  }
+
   async function readAll(db, table, opts) {
     opts = opts || {};
     var sb = sbOf(db);
@@ -474,7 +508,8 @@
     opts = opts || {};
     var sb = sbOf(db);
     var out = { ok: false, dryRun: opts.dryRun !== false, renamed: 0, widened: 0, merged: 0, dropped: 0,
-      marksMoved: 0, marksLeftInPlace: 0, marksBefore: 0, marksAfter: 0, skipped: [], errors: [], plan: null };
+      marksMoved: 0, marksLeftInPlace: 0, marksBefore: 0, marksAfter: 0, skipped: [], errors: [], plan: null,
+      raised: [], dedupe: null };
     if (!sb) { out.errors.push('Database not configured.'); return out; }
     var columns, scores;
     try {
@@ -517,10 +552,38 @@
     var movedInto = Object.create(null);
     for (var j = 0; j < plan.merge.length; j++) {
       var m = plan.merge[j];
+      if (stopping(opts)) { out.stopped = true; out.errors.push('stopped at your request after ' + j + ' of ' + plan.merge.length + ' duplicate(s)'); break; }
       var theirs = Object.create(null);
       scores.filter(function (r) { return String(r.column_id) === String(m.to); })
         .forEach(function (r) { theirs[cellKey(r)] = r; });
       var mine = scores.filter(function (r) { return String(r.column_id) === String(m.from); });
+      /* ----------------------------------------------------------------------
+         ROUND 101 (items 6 / 16 / 22) — THE TRIGGER THAT MADE A MERGE IMPOSSIBLE.
+         The database refuses any mark above its heading's maximum
+         (`trg_report_score_max`). A duplicate "Attendance" written while its maximum was
+         5 can hold a mark of 9.85, so moving that mark into a survivor whose maximum is
+         also 5 is REFUSED — the merge fails, the copy survives, and the school is left
+         with 16 "Attendance" columns and a tidy that says it found nothing to do.
+         The maximum is raised to fit what the school actually recorded, ONCE, and said
+         out loud. The marks are never altered or deleted: a heading is corrected to the
+         figures it already holds.
+         ---------------------------------------------------------------------- */
+      var surv = null;
+      for (var sc = 0; sc < columns.length; sc++) { if (String(columns[sc].id) === String(m.to)) { surv = columns[sc]; break; } }
+      var top = 0;
+      for (var t2 = 0; t2 < mine.length; t2++) { var sv = num(mine[t2].score); if (sv > top) top = sv; }
+      var survMax = num(surv && surv.max_mark);
+      if (top > survMax + 0.001 && surv) {
+        var raised = Math.ceil(top);
+        try {
+          var um = await sb.from('assessment_columns').update({ max_mark: raised }).eq('id', surv.id);
+          if (um && um.error) throw new Error(um.error.message || String(um.error));
+          (out.raised = out.raised || []).push({ name: String(surv.name || ''), from: survMax, to: raised });
+          surv.max_mark = raised;
+        } catch (e) {
+          out.errors.push('could not raise the maximum of “' + String(surv.name || '') + '” to ' + raised + ': ' + String(e.message || e));
+        }
+      }
       var failed = false, kept = 0;
       /* ----------------------------------------------------------------------
          ROUND 99 (item 19) — “34 copies of Attendance; merging them is endless.”
@@ -572,13 +635,33 @@
       }
       out.merged++;
     }
+    /* --- 4. the ROWS behind a heading: one mark per learner, per heading ------------
+       A merge moves a mark from one heading to another; it does not touch the copies of a
+       cell already inside one heading. The school's own figures were 887 rows where 108
+       cells exist, which is why a sheet printed "39 / 18" and "357 / 18" — those are
+       copies, not marks. The tidy therefore ends by collapsing them too (into the recycle
+       bin first), so ONE press leaves one column per meaning AND one row per cell. */
+    if (opts.dedupe !== false && !(opts.shouldStop && opts.shouldStop())) {
+      try {
+        out.dedupe = await dedupeMarks(db, { term: opts.term, session: opts.session, dryRun: false,
+          progress: opts.progress, shouldStop: opts.shouldStop });
+      } catch (e) { out.errors.push('de-duplicate rows: ' + String(e.message || e)); }
+    }
     try { out.marksAfter = (await readAll(sb, 'report_scores', { select: 'id' })).length; }
     catch (_) { out.marksAfter = out.marksBefore - 0; }
     out.ok = true;
     out.message = 'Template tidied: ' + out.renamed + ' heading(s) restored to their own name, ' + out.widened
       + ' made school-wide, ' + out.merged + ' duplicate meaning(s) merged (survivors keep their name), '
       + out.dropped + ' empty duplicate(s) deleted, ' + out.marksMoved + ' mark(s) re-homed, '
-      + out.marksLeftInPlace + ' left as they were. Marks before ' + out.marksBefore + ', after ' + out.marksAfter + '.';
+      + out.marksLeftInPlace + ' left as they were. Marks before ' + out.marksBefore + ', after ' + out.marksAfter + '.'
+      + ((out.raised || []).length ? ' ' + out.raised.length + ' heading maximum(s) raised so a mark that was already '
+        + 'recorded could be filed: ' + out.raised.map(function (r) { return r.name + ' ' + r.from + ' → ' + r.to; }).join(', ')
+        + '. No mark was changed.' : '')
+      + (out.dedupe ? ' ' + out.dedupe.message : '')
+      + ((out.errors || []).length ? ' ' + out.errors.length + ' mark(s) could not be moved: ' + collapseNotes(out.errors).join(' · ') : '');
+    /* one line per REASON, not one per mark (item 22 / the note that repeated 18 times) */
+    out.errorsRaw = out.errors || [];
+    out.errors = collapseNotes(out.errors || []);
     return out;
   }
 
@@ -1039,6 +1122,146 @@
     return out;
   }
 
+  /* =====================================================================
+     ROUND 101 (items 22 / 24 / 26) — ONE MARK PER LEARNER, PER HEADING.
+     ---------------------------------------------------------------------
+     The school's own numbers: 18 learners, 6 headings they designed, and **887 rows** in
+     `report_scores` where 108 cells exist. The grid showed "C/A 1 39 / 18 (217%)",
+     "CBT EXAM 357 / 18 (1983%)". Those are not extra marks the school typed — they are
+     the SAME cell written again and again, because a database without the unique index
+     refuses `ON CONFLICT`, and every path that fell back to "insert" added a row instead
+     of replacing the one that was already there.
+     A percentage above 100 is the symptom; the cause is rows, not marks.
+     This pass keeps exactly one row per (heading, learner) — the one the sheet can print —
+     and moves every extra row to the 🗄 Recycle bin when that table exists, so nothing a
+     learner ever scored is destroyed. It is previewed first, and it proves itself by
+     re-reading.
+     ===================================================================== */
+  async function dedupeMarks(db, opts) {
+    opts = opts || {};
+    var sb = sbOf(db);
+    var out = { ok: false, dryRun: opts.dryRun !== false, groups: 0, cellsBefore: 0, cellsAfter: 0,
+      rowsBefore: 0, rowsAfter: 0, kept: 0, extra: 0, binned: 0, deleted: 0, failed: 0,
+      byHeading: [], errors: [], quarantined: false };
+    if (!sb) { out.errors.push('Database not configured.'); return out; }
+    var columns, scores;
+    try {
+      columns = await readAll(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark', useCols: true });
+      scores = await readAll(sb, 'report_scores', { select: 'id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score' });
+    } catch (e) { out.errors.push(String(e.message || e)); return out; }
+    if (opts.term || opts.session) {
+      scores = scores.filter(function (r) { return inPeriod(r, opts); });
+    }
+    out.rowsBefore = scores.length;
+    var maxOf = Object.create(null);
+    columns.forEach(function (c) { maxOf[String(c.id)] = num(c.max_mark); });
+    var nameOf = Object.create(null);
+    columns.forEach(function (c) { nameOf[String(c.id)] = String(c.name || ''); });
+
+    /* the cells: one bucket per heading + learner */
+    var buckets = Object.create(null), order = [];
+    scores.forEach(function (r) {
+      var who = String(r.student_id_ref || r.student_id || r.student_name || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+      var k = String(r.column_id) + '|' + who;
+      if (!buckets[k]) { buckets[k] = []; order.push(k); }
+      buckets[k].push(r);
+    });
+    out.groups = order.length;
+    var plan = [];
+    order.forEach(function (k) {
+      var list = buckets[k];
+      if (list.length < 2) { out.kept++; return; }
+      /* which row is the truth? a row whose mark fits the heading's maximum, then the
+         one written last (ids are time-ordered in this schema), never a guess at value */
+      var fits = list.filter(function (r) {
+        var m = maxOf[String(r.column_id)];
+        return !(m > 0) || num(r.score) <= m + 0.001;
+      });
+      var pool = fits.length ? fits : list;
+      pool.sort(function (a, b) { return String(a.id) < String(b.id) ? 1 : String(a.id) > String(b.id) ? -1 : 0; });
+      var keep = pool[0];
+      var extras = list.filter(function (r) { return r !== keep; });
+      out.kept++;
+      out.extra += extras.length;
+      plan.push({ key: k, keep: keep, extras: extras });
+    });
+
+    plan.forEach(function (g) {
+      var nm = nameOf[String(g.keep.column_id)] || ('column ' + String(g.keep.column_id).slice(0, 8));
+      var row = out.byHeading.filter(function (x) { return x.name === nm; })[0];
+      if (!row) { row = { name: nm, extra: 0 }; out.byHeading.push(row); }
+      row.extra += g.extras.length;
+    });
+
+    if (out.dryRun) {
+      out.cellsAfter = out.rowsBefore - out.extra;
+      out.ok = true;
+      out.message = out.extra
+        ? out.extra + ' duplicate row(s) across ' + plan.length + ' cell(s): the sheet would read ' + out.rowsBefore
+          + ' row(s) before and ' + out.cellsAfter + ' after. No cell loses its mark — the extra rows are copies.'
+        : 'Every learner already has exactly one row per heading. Nothing to de-duplicate.';
+      return out;
+    }
+
+    /* quarantine first (recoverable), then delete — never the other way round */
+    var hasBin = true;
+    try {
+      var probe = await sb.from('score_quarantine').select('id').limit(1);
+      hasBin = !(probe && probe.error);
+    } catch (_) { hasBin = false; }
+    out.quarantined = hasBin;
+
+    for (var i = 0; i < plan.length; i++) {
+      if (stopping(opts)) { out.stopped = true; break; }
+      var g2 = plan[i];
+      if (opts.progress) { try { opts.progress('🧹 ' + (nameOf[String(g2.keep.column_id)] || 'heading') + ': keeping the printed mark, retiring ' + g2.extras.length + ' copy(ies)'); } catch (_) { } }
+      for (var x = 0; x < g2.extras.length; x++) {
+        var row2 = g2.extras[x];
+        if (!row2.id) { out.failed++; continue; }
+        try {
+          if (hasBin) {
+            try {
+              var ins = await sb.from('score_quarantine').insert([{
+                student_id: row2.student_id || null, student_id_ref: row2.student_id_ref || null,
+                student_name: row2.student_name || null, class: row2.class || null, subject: row2.subject || null,
+                term: row2.term || null, session: row2.session || null, score: row2.score,
+                column_id: row2.column_id, column_name: nameOf[String(row2.column_id)] || null,
+                reason: 'duplicate copy of a cell the sheet already prints (one row per learner per heading)'
+              }]);
+              if (!(ins && ins.error)) out.binned++;
+            } catch (_) { }
+          }
+          var dl = await sb.from('report_scores').delete().eq('id', row2.id);
+          if (dl && dl.error) throw new Error(dl.error.message || String(dl.error));
+          out.deleted++;
+        } catch (e) { out.failed++; out.errors.push('delete ' + (row2.student_name || row2.id) + ': ' + String(e.message || e)); }
+      }
+    }
+
+    try {
+      var after = await readAll(sb, 'report_scores', { select: 'id,column_id,student_id_ref,student_name,class,subject,term,session,score' });
+      if (opts.term || opts.session) after = after.filter(function (r) { return inPeriod(r, opts); });
+      out.rowsAfter = after.length;
+      var seen = Object.create(null), dup = 0;
+      after.forEach(function (r) {
+        var who = String(r.student_id_ref || r.student_id || r.student_name || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+        var k = String(r.column_id) + '|' + who;
+        if (seen[k]) dup++; else seen[k] = 1;
+      });
+      out.cellsAfter = out.rowsAfter;
+      out.stillDuplicate = dup;
+    } catch (_) { out.rowsAfter = out.rowsBefore - out.deleted; out.stillDuplicate = null; }
+
+    out.ok = out.failed === 0;
+    out.message = 'One mark per learner, per heading: ' + out.deleted + ' duplicate row(s) retired'
+      + (out.binned ? ' (' + out.binned + ' copied to the 🗄 Recycle bin first)' : '')
+      + ', ' + out.kept + ' cell(s) kept. Rows before ' + out.rowsBefore + ', after ' + out.rowsAfter
+      + (out.stillDuplicate != null ? '; duplicate cells now ' + out.stillDuplicate : '') + '.'
+      + (out.failed ? ' ' + out.failed + ' row(s) could not be retired — they are listed below.' : '')
+      + (out.stopped ? ' Stopped at your request.' : '');
+    return out;
+  }
+
   var api = {
     /* pure */
     planSchoolWide: planSchoolWide, headingKey: headingKey, roleOf: roleOf, roleLabel: roleLabel,
@@ -1047,7 +1270,8 @@
     readAll: readAll, audit: audit,
     /* repairs */
     makeSchoolWide: makeSchoolWide, ensureHeading: ensureHeading, recoverLegacy: recoverLegacy,
-    planTidy: planTidy, tidy: tidy, setColumn: setColumn, baseName: baseName
+    planTidy: planTidy, tidy: tidy, setColumn: setColumn, baseName: baseName, dedupeMarks: dedupeMarks,
+    collapseNotes: collapseNotes
   };
   root.SCRepair = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

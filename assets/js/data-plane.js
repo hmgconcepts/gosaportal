@@ -47,6 +47,12 @@
   var epoch = 0;
   /* whoever is on screen — a run dialog, the page's chip — can listen to every read */
   var reporter = null;
+  /* ROUND 101 — A READ THAT IS CUT SHORT DOES NOT START AGAIN FROM ZERO.
+     The whole-school read is the long one, and a 30 s deadline used to throw away every
+     window it had already paid for; the retry re-fetched them all, which is how a school
+     could sit in front of the same dialog for an hour. Each window that arrives is kept
+     against its query, so the retry asks only for what is missing. */
+  var partial = Object.create(null);
   var cache = Object.create(null);
   var stats = { reads: 0, requests: 0, rows: 0, hits: 0, ms: 0, failed: 0, last: null };
 
@@ -85,8 +91,12 @@
     var q = sb.from(table).select(opts.select || '*');
     var eq = opts.eq || {};
     Object.keys(eq).forEach(function (k) {
-      if (eq[k] === undefined || eq[k] === null) return;
-      q = q.eq(k, eq[k]);
+      var v = eq[k];
+      if (v === undefined || v === null) return;
+      /* ROUND 101 — an array means `.in(...)`: "every mark in these 22 headings" must be
+         one filtered read, not the whole table filtered in the browser */
+      if (Array.isArray(v)) { if (v.length && typeof q.in === 'function') q = q.in(k, v); return; }
+      q = q.eq(k, v);
     });
     if (opts.ne) Object.keys(opts.ne).forEach(function (k) {
       if (typeof q.neq === 'function') q = q.neq(k, opts.ne[k]);
@@ -108,7 +118,14 @@
     try { q = sb.from(table).select('id', { count: 'exact', head: true }); } catch (e) { return Promise.resolve(null); }
     if (!q || typeof q.then !== 'function') return Promise.resolve(null);
     var eq = opts.eq || {};
-    try { Object.keys(eq).forEach(function (k) { if (eq[k] != null) q = q.eq(k, eq[k]); }); } catch (e) { }
+    try {
+      Object.keys(eq).forEach(function (k) {
+        var v = eq[k];
+        if (v == null) return;
+        if (Array.isArray(v)) { if (v.length && typeof q.in === 'function') q = q.in(k, v); return; }
+        q = q.eq(k, v);
+      });
+    } catch (e) { }
     return Promise.resolve(q).then(function (r) {
       if (!r || r.error) return null;
       var n = (typeof r.count === 'number') ? r.count : null;
@@ -138,6 +155,7 @@
     var max = Math.min(HARD_MAX, Math.max(pageSize, Number(opts.max) || HARD_MAX));
     var t0 = Date.now();
     var ck = keyOf(table, opts) + '|' + pageSize + '|' + max;
+    var part = partial[ck] || (partial[ck] = { pages: Object.create(null) });
 
     if (opts.reuse !== false && cache[ck] && cache[ck].epoch === epoch) {
       stats.hits++;
@@ -161,6 +179,7 @@
     }
 
     async function one(from, to) {
+      if (part.pages[from]) { pagesDone++; return part.pages[from]; }
       var attempt = 0;
       for (;;) {
         attempt++;
@@ -169,6 +188,7 @@
           var got = await timeout(page(sb, table, opts, from, to), opts.timeout || DEFAULT_TIMEOUT,
             table + ' page ' + (Math.floor(from / pageSize) + 1));
           pagesDone++;
+          part.pages[from] = got;
           return got;
         } catch (e) {
           if (attempt >= 2) throw e;
@@ -218,6 +238,7 @@
     stats.reads++; stats.requests += requests; stats.rows += rows.length; stats.ms += ms;
     stats.last = { table: table, rows: rows.length, requests: requests, ms: ms, total: want, cached: false };
     if (opts.reuse !== false) cache[ck] = { epoch: epoch, rows: cloneRows(rows) };
+    delete partial[ck];
     report();
     return rows;
   }
@@ -232,10 +253,11 @@
   /* a write happened: this table's cached copy is no longer the truth */
   function forget(table) {
     Object.keys(cache).forEach(function (k) { if (!table || k.indexOf(table + '|') === 0) delete cache[k]; });
+    Object.keys(partial).forEach(function (k) { if (!table || k.indexOf(table + '|') === 0) delete partial[k]; });
   }
 
   /* a new Load / Build: nothing may be answered from the previous one */
-  function newEpoch() { epoch++; cache = Object.create(null); }
+  function newEpoch() { epoch++; cache = Object.create(null); partial = Object.create(null); }
 
   function counters() { return Object.assign({}, stats, { epoch: epoch, cachedKeys: Object.keys(cache).length }); }
 
@@ -251,5 +273,7 @@
      every calling function having to thread a callback through */
   function setReporter(fn) { reporter = (typeof fn === 'function') ? fn : null; }
 
-  root.SCData = { read: read, setReporter: setReporter, count: count, forget: forget, newEpoch: newEpoch, stats: counters, sentence: sentence, DEFAULT_PAGE: DEFAULT_PAGE, DEFAULT_PAR: DEFAULT_PAR };
+  function pending() { var n = 0; Object.keys(partial).forEach(function (k) { n += Object.keys(partial[k].pages).length; }); return n; }
+
+  root.SCData = { read: read, setReporter: setReporter, pending: pending, count: count, forget: forget, newEpoch: newEpoch, stats: counters, sentence: sentence, DEFAULT_PAGE: DEFAULT_PAGE, DEFAULT_PAR: DEFAULT_PAR };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -370,7 +370,9 @@
       /* ROUND 99 — the run dialog hears about every duplicate pair as it is merged,
          instead of the screen sitting still for the whole tidy */
       const out = await R.tidy(S(), { term: p.term, session: p.session, dryRun: !!dry, assignmentMax: 5,
-        progress: (this._tidyProgress && typeof this._tidyProgress === 'function') ? this._tidyProgress : null });
+        progress: (this._tidyProgress && typeof this._tidyProgress === 'function') ? this._tidyProgress : null,
+        /* ROUND 101 (item 7) — the ✋ button reaches into the engine */
+        shouldStop: () => !!(window.SCStop && SCStop.requested) });
       /* ==================================================================
          ROUND 91 (items 6 / 12) — "🧽 Tidy the template is unresponsive and
          nothing seems to happen", "🔧 Merge each pair into one column does nothing".
@@ -395,7 +397,9 @@
           renamedCount: Number(out.renamed || 0), mergedCount: Number(out.merged || 0),
           widenedCount: Number(out.widened || 0), droppedCount: Number(out.dropped || 0),
           moved: Number(out.marksMoved || 0),
-          skipped: out.skipped || out.plan.skip || [], errors: out.errors || []
+          skipped: out.skipped || out.plan.skip || [],
+          raised: out.raised || [], dedupe: out.dedupe || null, stopped: !!out.stopped,
+          errors: out.errors || []
         });
       }
       return out;
@@ -520,12 +524,30 @@
         modal('❌ Nothing changed', '<div class="notice notice-error">' + esc(e.message) + '</div>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return { ok: false }; }
       if (st) st.end('read');
       if (run.pctTo) run.pctTo(80);
-      const nothing = !plan.rename.length && !plan.merge.length && !plan.widen.length && !plan.drop.length;
+      /* ROUND 101 (items 22 / 24) — THE COPIES INSIDE A HEADING.
+         A duplicate COLUMN is only half the duplication. `report_scores` can hold several
+         rows for the same learner in the same heading (the sheet then prints "39 / 18"),
+         and the preview never counted them, so "the template is already tidy" could be
+         true while the marks were still duplicated. The preview counts both. */
+      let dupRows = null;
+      try {
+        if (window.SCRepair && SCRepair.dedupeMarks) {
+          const d = await SCRepair.dedupeMarks(S(), { term: (this._period() || {}).term, session: (this._period() || {}).session, dryRun: true });
+          if (d && !d.errors.length) dupRows = { extra: d.extra, before: d.rowsBefore, after: d.cellsAfter };
+        }
+      } catch (_) { dupRows = null; }
+      const nothing = !plan.rename.length && !plan.merge.length && !plan.widen.length && !plan.drop.length
+        && !(dupRows && dupRows.extra > 0);
       if (nothing) {
         modal('✅ The template is already tidy', '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>' + esc(plan.message) + '</b></div>', '<button class="btn btn-primary" onclick="closeModal()">Close</button>');
         return { ok: true, nothing: true };
       }
       const body = '<div class="notice" style="background:#f0f9ff;border-color:#bae6fd;color:#075985"><b>This is a preview. Nothing has been written yet.</b></div>'
+        + (dupRows && dupRows.extra
+            ? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f;margin:6px 0"><b>' + dupRows.extra
+              + ' duplicate mark row(s)</b> — the same learner’s cell stored more than once (' + dupRows.before + ' rows where '
+              + dupRows.after + ' cells exist). The sheet prints these as "39 / 18". Applying moves the copies to the 🗄 Recycle bin; no mark is lost.</div>'
+            : '')
         + '<div style="font-size:.85rem;margin:6px 0"><b>' + plan.rename.length + '</b> name(s) restored · <b>' + plan.merge.length + '</b> duplicate column(s) merged · <b>' + plan.widen.length + '</b> heading(s) made school-wide · <b>' + plan.drop.length + '</b> empty duplicate(s) deleted</div>'
         + (plan.rename.length ? '<div style="font-size:.82rem;margin-top:6px"><b>Names</b><ul>' + plan.rename.slice(0, 20).map(r => '<li>' + esc(r.from) + ' → <b>' + esc(r.to) + '</b>' + (r.maxOnly ? ' <small>(max → ' + esc(r.max_mark) + ')</small>' : '') + '</li>').join('') + '</ul></div>' : '')
         + (plan.merge.length ? '<div style="font-size:.82rem;margin-top:6px"><b>Merges (survivors keep their name)</b><ul>' + plan.merge.slice(0, 20).map(m => '<li>' + esc(m.fromName) + ' <small>(' + (m.marks || 0) + ' mark(s), ' + esc(m.fromClass || 'every class') + ')</small> → <b>' + esc(m.toName) + '</b></li>').join('') + '</ul></div>' : '')
@@ -555,8 +577,19 @@
       this._tidyVerify = { left: left, err: leftErr };
       if (stV) stV.end(leftErr ? ('could not re-read: ' + leftErr) : (left + ' item(s) left'));
       if (run.pctTo) run.pctTo(100);
+      const rr = (out && out.raised) || [];
+      const dd = out && out.dedupe;
       modal('🧽 Template tidied',
         '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>' + esc(out.message) + '</b></div>'
+        + (dd ? '<div class="notice" style="background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a;margin-top:8px"><b>One mark per learner, per heading:</b> '
+            + dd.deleted + ' duplicate row(s) retired' + (dd.binned ? ' (' + dd.binned + ' copied to the 🗄 Recycle bin first)' : '')
+            + ' · rows ' + dd.rowsBefore + ' → ' + dd.rowsAfter
+            + (dd.stillDuplicate != null ? ' · duplicate cells left: <b>' + dd.stillDuplicate + '</b>' : '')
+            + (dd.failed ? ' · <b>' + dd.failed + ' could not be retired</b>' : '') + '</div>' : '')
+        + (rr.length ? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f;margin-top:8px"><b>'
+            + rr.length + ' heading maximum(s) raised</b> so a mark the school had already recorded could be filed: '
+            + esc(rr.map(x => x.name + ' ' + x.from + ' → ' + x.to).join(', ')) + '. No mark was changed.</div>' : '')
+        + (out && out.stopped ? '<div class="notice" style="background:#fef2f2;border-color:#fca5a5;color:#7f1d1d;margin-top:8px"><b>Stopped at your request.</b> What was written is listed above; press again to continue from here.</div>' : '')
         + ((out.errors && out.errors.length) ? '<div style="font-size:.83rem"><b>Notes (nothing was deleted to make these go away):</b><ul>' + out.errors.slice(0, 10).map(b => '<li>' + esc(b) + '</li>').join('') + '</ul></div>' : '')
         + (this._tidyVerify
             ? (this._tidyVerify.err

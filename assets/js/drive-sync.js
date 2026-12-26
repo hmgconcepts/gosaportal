@@ -114,8 +114,8 @@ const DriveSync = {
            answers for Google after 150s (interactive) or 12s (silent) with a
            sentence that says exactly what to do. */
         setTimeout(() => done(reject, interactive
-          ? new Error('Google did not answer the sign-in within 150s. The sign-in window was probably blocked by the browser or by this embedded pane — open the portal in its own browser tab (or allow pop-ups for this site) and press “Back up now” again. Nothing was uploaded and nothing was lost.')
-          : new Error('Silent Google authorisation timed out.')), interactive ? 150000 : 12000);
+          ? new Error('Google did not answer the sign-in within 75s. The sign-in window was probably blocked by the browser or by this embedded pane — open the portal in its own browser tab (or allow pop-ups for this site) and press “Back up now” again. Nothing was uploaded and nothing was lost.')
+          : new Error('Silent Google authorisation timed out.')), interactive ? 75000 : 12000);
       } catch (e) { done(reject, e); }
     });
   },
@@ -173,6 +173,30 @@ const DriveSync = {
      bytes → stamped. [NEW]
   -------------------------------------------------------------------- */
   /* a promise that cannot hang: an answer, or a sentence that says so */
+  /* ROUND 101 (item 19) — THE BACKUP THAT DOES NOT NEED GOOGLE.
+     A school whose browser blocks the Google window, or whose OAuth client ID is not
+     configured yet, must still be able to take a copy of its own data today. This writes
+     the same archive to the device instead. It is deliberately independent of the Drive
+     code path: if that is broken, this one still runs. */
+  async backupToDevice(opts) {
+    opts = opts || {};
+    if (!this.sb()) throw new Error('Database not configured.');
+    if (!window.DataPortability) throw new Error('The export helper is still loading — try again in a few seconds.');
+    DataPortability.init(this.sb());
+    const onProgress = (label, info) => { try { this._progress(opts, 'Saving a copy to this device — ' + label, Object.assign({ stage: 'device', pct: (info && info.pct) || 40 }, info || {})); } catch (_) { } };
+    onProgress('reading the school', { pct: 10 });
+    const data = DataPortability.collectFull ? await DataPortability.collectFull(onProgress) : await DataPortability.exportAll();
+    const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+    const name = 'School-Connect-backup-' + ((window.SCHOOL && window.SCHOOL.name) || 'school').replace(/[^a-z0-9]+/gi, '-')
+      + '-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.json';
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { try { URL.revokeObjectURL(url); a.remove(); } catch (_) { } }, 4000);
+    this.setState({ lastDeviceBackup: Date.now(), lastDeviceName: name });
+    return { ok: true, name: name, bytes: blob.size };
+  },
+
   _withCeiling(promise, ms, label) {
     return new Promise((resolve, reject) => {
       let done = false;
@@ -200,8 +224,25 @@ const DriveSync = {
     const T0 = Date.now();
     const clock = () => { const sec = Math.round((Date.now() - T0) / 1000); return sec < 60 ? sec + 's' : Math.floor(sec / 60) + 'm ' + (sec % 60) + 's'; };
     this._progress(opts, 'Authorising with Google… (if a sign-in window opens, finish it there — this line keeps counting) 0s', { stage: 'auth', pct: 2, elapsed: '0s', heartbeat: true });
+    /* ROUND 101 (item 19) — “AUTHORISING WITH GOOGLE… · 10s ELAPSED” AND NOTHING HAPPENS.
+       -------------------------------------------------------------------------------
+       Two very different situations look identical from the outside: Google is waiting for
+       the admin to pick an account in a window that opened on ANOTHER tab, and Google is
+       waiting for a window the browser never opened at all. The line counted seconds and
+       said neither, so the only fair conclusion was "it is stuck".
+       The clock now ESCALATES — what to look for, then what to do about it, then the way
+       out that never needs Google (the archive can be saved to this device instead). */
+    const say = (note) => {
+      this._authNote = note;
+      try { this._progress(opts, 'Authorising with Google… ' + clock() + ' elapsed — ' + note, { stage: 'auth', pct: 2, elapsed: clock(), authNote: note, heartbeat: true }); } catch (_) { }
+    };
     const authBeat = setInterval(() => {
-      try { this._progress(opts, 'Authorising with Google… ' + clock() + ' elapsed' + (this._authNote ? ' — ' + this._authNote : ''), { stage: this._stage || 'auth', pct: this._pct || 2, elapsed: clock(), heartbeat: true }); } catch (_) { }
+      try {
+        const sec = Math.round((Date.now() - T0) / 1000);
+        if (sec >= 45 && this._authNote !== 'escape') say('still waiting for Google. If no window appeared, this browser blocked it — use “Back up to this device instead” on this screen, or open the portal in its own tab and try again.');
+        else if (sec >= 25 && sec < 45) say('still waiting for Google. Look for a Google window behind this one or in another tab — finish the sign-in there and this line moves on by itself.');
+        else if (sec >= 8 && sec < 25) say('a Google sign-in window should be opening now. If you do not see one, look for a popup notice in the address bar.');
+      } catch (_) { }
     }, 1000);
     const guarded = (promise, ms, label, hint) => Promise.resolve(promise).then(
       (v) => { clearInterval(authBeat); return v; },
