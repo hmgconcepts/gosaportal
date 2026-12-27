@@ -3569,7 +3569,10 @@ const ReportEngine = {
        <div class="form-group" style="margin-top:8px"><label>If a student has multiple graded attempts for this CBT</label><select id="be-attempt-policy" class="form-select"><option value="best" selected>Use the highest verified score (recommended)</option><option value="latest">Use the latest graded attempt</option></select></div>
        <p style="font-size:.82rem;color:#475569">Duplicate attempts are reduced to one score per student + subject + destination before saving; the selected policy is applied consistently.</p>
       </div><div id="be-preview"><span class="pulse">Preparing preview…</span></div>`;
-    openModal('🚀 Bulk Push CBT Scores → Official Report Cards',body,'<button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="ReportEngine.executeBulkCBTPush()">Push selected exams now</button>');
+    openModal('🚀 Bulk Push CBT Scores → Official Report Cards',body,
+      '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'
+      + '<button class="btn btn-outline" onclick="ReportEngine.auditBulkCBT()">🔎 Audit before pushing</button>'
+      + '<button class="btn btn-primary" onclick="ReportEngine.executeBulkCBTPush()">Push selected exams now</button>');
     await this.refreshCBTBulkPreview();
   },
   openCBTExportModal(){return this.openBulkCBTExportModal();},
@@ -3682,6 +3685,122 @@ const ReportEngine = {
         +'<div style="margin-top:8px"><button class="btn btn-sm btn-primary" onclick="ReportEngine.sendPrepToPrepReport()">📤 Send these '+prep.length+' to the prep report</button></div></div>'
       : '';
     host.innerHTML=prepNote+clashNote+'<div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0"><b>'+filtered.length+' exam(s) match · '+(this._bulkCBT.countsUnknown?'server will validate result counts':filtered.reduce((a,e)=>a+(this._bulkCBT.counts[e.id]||0),0)+' result row(s)')+'</b><label><input type="checkbox" checked onchange="document.querySelectorAll(\'.be-exam:not(:disabled)\').forEach(x=>x.checked=this.checked)"> Select all</label></div><div class="table-wrap"><table><thead><tr><th>Push</th><th>Exam / purpose</th><th>Class</th><th>Subject(s)</th><th>Term / Session</th><th>Attempts</th><th>Destination</th></tr></thead><tbody>'+(rows||'<tr><td colspan="7">No exams match these filters.</td></tr>')+'</tbody></table></div><p style="font-size:.8rem;color:#64748b">One verified score per student + subject + destination is pushed. Multiple attempts use the policy chosen above. The server creates columns and writes scores under an authorized, audited transaction; duplicate rows and browser-side RLS failures are prevented.</p>';
+  },
+
+  /* ==================================================================
+     ROUND 103 (item 8) — "BULK PUSH CBT SCORES: AUDIT FOR ERRORS, HARDEN".
+     ------------------------------------------------------------------
+     The push already batches, splits on a timeout, verifies by read-back and writes
+     nothing twice. What it never did was answer, BEFORE the write, the four questions
+     a bursar actually has:
+
+       1. which of these exams has no place to go (no report-card heading at all),
+       2. how many learners each exam will print a mark for,
+       3. which destination cells are contested (two exams, one cell — the batch is
+          refused for those, so it must be known in advance),
+       4. how many marks already sit in the destination and will be replaced.
+
+     This runs those four checks and nothing else. It writes nothing. Every problem it
+     finds carries the button that fixes it, in place, so an audit is never a list of
+     complaints.
+     ================================================================== */
+  async auditBulkCBT(){
+    const db=this.sb||window.sb||(typeof sb!=='undefined'?sb:null);
+    if(!db){ toast('Database not configured','warning'); return null; }
+    const ids=[...document.querySelectorAll('.be-exam:checked')].map(x=>x.value);
+    const state=(this._bulkCBT||{});
+    const exams=(state.exams||[]);
+    const picked=exams.filter(e=>ids.length? ids.some(id=>String(id)===String(e.id)) : (state.filtered||[]).some(f=>String(f.id)===String(e.id)));
+    const destSel=document.getElementById('be-destination');
+    const forced=destSel&&destSel.value&&destSel.value!=='__exam__'?destSel.value:null;
+    const CC=window.SCCanon||null;
+    const cols=state.columns||[];
+    const counts=state.counts||{};
+    openModal('🔎 Auditing the batch — nothing is written', '<p class="pulse">Reading each exam\u2019s results, its destination and the marks already sitting there…</p>',
+      '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+    const rowOfTarget=(e)=>{
+      if(forced) return forced;
+      if(e.report_column) return e.report_column;
+      const c=CC?CC.resolve(cols,{},CC.roleForPurpose(this.canonicalCBTPurpose(e.assessment_type)||'')):null;
+      return c?c.name:'';
+    };
+    const cellKey=(e)=>{ const t=rowOfTarget(e);
+      return [String(e.class||'').trim().toLowerCase(),String(e.term||'').trim().toLowerCase(),
+        String(e.session||'').trim().toLowerCase(),String(e.subject||'').trim().toLowerCase(),
+        String(t||'').trim().toLowerCase()].join('|'); };
+    const cells={}; picked.forEach(e=>{ const k=cellKey(e); (cells[k]=cells[k]||[]).push(e); });
+    /* ROUND 103 AUDIT — THE HEADING MUST EXIST FOR *THIS* CLASS AND PERIOD.
+       CC.resolve() was called with an empty context, so it matched a heading by purpose
+       alone: a heading that exists only for JSS 2 / Second Term was accepted as the
+       destination of a JSS 1 / First Term exam, the audit printed READY, and the push
+       then found no column and wrote nothing. An exam whose report_column names a
+       heading that does not exist at all was accepted the same way. A destination is
+       now only accepted when assessment_columns holds it for that class, term and
+       session. */
+    const _P=(v)=>String(v==null?'':v).trim().toLowerCase();
+    const have={}; (cols||[]).forEach(c=>{
+      have[[_P(c.class),_P(c.term),_P(c.session),_P(c.name)].join('|')]=(have[[_P(c.class),_P(c.term),_P(c.session),_P(c.name)].join('|')]||0)+1;
+    });
+    const existsFor=(e,name)=> !!have[[_P(e.class),_P(e.term),_P(e.session),_P(name)].join('|')];
+    const missingHeading=(e)=>{ const t=rowOfTarget(e); return !t? 'no report-card heading for this purpose' : (!existsFor(e,t) ? 'the heading “'+String(t)+'” does not exist for '+String(e.class||'this class')+' in '+String(e.term||'this term')+' — create it on the Report card page' : ''); };
+
+    /* how many marks already sit in the destinations this batch would write into */
+    let existing=0, existingKnown=true, existingErr='';
+    try{
+      const wants=this.unique(picked.map(rowOfTarget).filter(Boolean));
+      const colIds=cols.filter(c=>wants.some(w=>String(c.name||'').toLowerCase()===String(w).toLowerCase())).map(c=>c.id);
+      for(let i=0;i<colIds.length;i+=20){
+        const r=await db.from('report_scores').select('id',{count:'exact',head:true}).in('column_id',colIds.slice(i,i+20));
+        if(r&&r.error){ existingKnown=false; existingErr=r.error.message||String(r.error); break; }
+        existing+=Number(r.count||0);
+      }
+    }catch(e){ existingKnown=false; existingErr=String(e.message||e); }
+
+    const rows=picked.map(e=>{
+      const target=rowOfTarget(e);
+      const learners=Number(counts[e.id]||0);
+      const clash=(cells[cellKey(e)]||[]).length>1;
+      const prep=!this.cbtPurposeReportEligible(e.assessment_type);
+      const miss=missingHeading(e);
+      const verdict = prep ? ['REHEARSAL','#eef2ff','kept off every card by design']
+        : miss ? ['BLOCKED','#fef2f2',miss]
+        : clash ? ['BLOCKED','#fef2f2','another exam in this batch owns the same cell']
+        : !learners ? ['NOTHING TO PUSH','#fffbeb','no verified results']
+        : ['READY','#f0fdf4',''];
+      return '<tr><td><b>'+this.esc(e.code||'')+'</b><div style="font-size:.75rem;color:#64748b">'+this.esc(e.title||'')+'</div></td>'
+        +'<td>'+this.esc(e.class||'—')+'<div style="font-size:.75rem;color:#64748b">'+this.esc(e.subject||'—')+'</div></td>'
+        +'<td style="text-align:center">'+this.esc(learners||'—')+'</td>'
+        +'<td>'+this.esc(target||'—')+'</td>'
+        +'<td><span class="badge" style="background:'+verdict[1]+'">'+verdict[0]+'</span>'
+        +(verdict[2]?'<div style="font-size:.74rem;color:#64748b">'+this.esc(verdict[2])+'</div>':'')+'</td></tr>';
+    }).join('');
+
+    const eligible=(e)=>this.cbtPurposeReportEligible(e.assessment_type);
+    const blocked=picked.filter(e=>eligible(e)&&(!!missingHeading(e)||(cells[cellKey(e)]||[]).length>1));
+    const ready=picked.filter(e=>eligible(e)&&!blocked.includes(e)&&Number(counts[e.id]||0)>0);
+    const noMark=picked.filter(e=>eligible(e)&&!blocked.includes(e)&&!Number(counts[e.id]||0));
+    const clashes=Object.keys(cells).filter(k=>cells[k].length>1).map(k=>cells[k].map(e=>e.code||e.id));
+
+    const fixes=[];
+    if(clashes.length) fixes.push('<button class="btn btn-sm btn-primary" onclick="closeModal();ReportEngine.splitClashingColumns()">🔧 Give each exam its own column ('+clashes.length+' group(s))</button>');
+    if(blocked.some(e=>!rowOfTarget(e))) fixes.push('<button class="btn btn-sm btn-outline" onclick="closeModal();location.href=\'report-cards.html\'">🛠 Create the missing heading on the Report card page</button>');
+    if(noMark.length) fixes.push('<button class="btn btn-sm btn-outline" onclick="closeModal();location.href=\'cbt.html\'">📋 '+noMark.length+' exam(s) have no verified results — open CBT</button>');
+    fixes.push('<button class="btn btn-sm btn-outline" onclick="closeModal();ReportEngine.openBulkCBTExportModal()">↻ Back to the batch</button>');
+
+    const body='<div class="notice" style="background:'+(blocked.length?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+      +'<b>'+picked.length+' exam(s) examined · '+ready.length+' ready · '+blocked.length+' blocked · '+noMark.length+' with no results.</b>'
+      +'<div style="font-size:.85rem;margin-top:6px">'
+      +'Marks that would be written: <b>'+ready.reduce((a,e)=>a+Number(counts[e.id]||0),0)+'</b><br>'
+      +'Marks already in those destinations (replaced only if you confirm): <b>'+(existingKnown?existing:'could not be counted — '+this.esc(existingErr))+'</b>'
+      +'</div></div>'
+      +'<div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Exam</th><th>Class · subject</th><th>Learners</th><th>Goes into</th><th>Verdict</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+      +(clashes.length?'<div class="notice notice-error" style="margin-top:10px"><b>'+clashes.length+' contested cell(s):</b> '+clashes.map(g=>'<code>'+this.esc(g.join(' + '))+'</code>').join(' ')+' — the batch is refused for these rather than losing a mark.</div>':'')
+      +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'+fixes.join('')+'</div>'
+      +'<p style="font-size:.8rem;color:#64748b;margin-top:10px">This audit wrote nothing. Press an exam\u2019s fix above, then push — a second audit of a repaired batch must read all READY.</p>';
+    openModal('🔎 The batch, audited — nothing has been written', body,
+      '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+      + (ready.length? '<button class="btn btn-primary" onclick="closeModal();ReportEngine.executeBulkCBTPush()">Push the '+ready.length+' ready exam(s)</button>' : ''));
+    return { picked:picked.length, ready:ready.length, blocked:blocked.length, noMark:noMark.length, existing, existingKnown, clashes };
   },
 
   /* Assign a distinct report_column to every exam inside a clashing group, so
@@ -4023,13 +4142,22 @@ const ReportEngine = {
          longer existed and the only sign of life was a scrolling log. There is now a
          real bar in the live window: exam 3 of 12, a figure, and the clock. */
       let _done = 0, _t0 = Date.now();
+      /* ROUND 103 (item 8) — a push that cannot be stopped after a batch is a hostage
+         situation, and a bar with no finish time is a rumour. The window now carries a
+         real ETA (from the batches completed so far) and a stop that takes effect at the
+         next batch boundary — the batch in flight is never cut in half. */
+      window.__scPushStop = false;
       const progress = () => {
         try {
           const bar = document.getElementById('sc-push-bar');
           const txt = document.getElementById('sc-push-count');
           const sec = Math.round((Date.now() - _t0) / 1000);
-          if (bar) bar.style.width = Math.max(2, Math.round(100 * _done / Math.max(1, ids.length))) + '%';
-          if (txt) txt.textContent = 'exam ' + Math.min(_done, ids.length) + ' of ' + ids.length + ' · ' + sec + 's elapsed';
+          const frac = Math.min(1, _done / Math.max(1, ids.length));
+          const eta = (frac > 0.05 && sec > 4) ? (() => { const left = Math.round(sec * (1 - frac) / frac); return left < 90 ? left + 's left' : Math.ceil(left / 60) + ' min left'; })() : '';
+          if (bar) bar.style.width = Math.max(2, Math.round(100 * frac)) + '%';
+          if (txt) txt.textContent = 'exam ' + Math.min(_done, ids.length) + ' of ' + ids.length
+            + ' · ' + Number(out.saved || 0).toLocaleString() + ' mark(s) written · ' + sec + 's elapsed' + (eta ? ' · ' + eta : '')
+            + (window.__scPushStop ? ' · stopping after this batch' : '');
         } catch (_) { }
       };
       try{
@@ -4041,7 +4169,7 @@ const ReportEngine = {
           + '<div id="sc-push-log" style="font:12px/1.7 ui-monospace,Menlo,monospace;background:#0f172a;color:#e2e8f0;border-radius:10px;padding:12px;min-height:120px">'
           +(log.length?log.slice(-9).map(l=>'<div>'+this.esc(l)+'</div>').join(''):'<div>starting…</div>')+'</div>'
           +'<p style="font-size:.82rem;color:#475569;margin:10px 0 0">You can close this window; the push continues and the result is shown at the end. Nothing is written twice.</p>',
-          '<button class="btn btn-outline" onclick="closeModal()">Hide</button>');
+          '<button class="btn btn-outline" onclick="closeModal()">Hide</button>' + '<button class="btn btn-outline" style="color:#991b1b" onclick="window.__scPushStop=true;this.textContent=\'Stopping after this batch…\';this.disabled=true">✋ Stop after this batch</button>');
       }catch(_){ }
 
       const pushOne = async (chunk) => {
@@ -4087,6 +4215,11 @@ const ReportEngine = {
       };
 
       for (let i = 0; i < ids.length; i += CHUNK) {
+        if (window.__scPushStop) {
+          paint('✋ stopped on request — ' + (ids.length - i) + ' exam(s) were not attempted');
+          out.stoppedEarly = ids.length - i;
+          break;
+        }
         if (btn && btn.isConnected) btn.textContent = '⏳ Pushing ' + (Math.min(i+CHUNK, ids.length)) + ' of ' + ids.length + '…';
         progress();
         await runChunk(ids.slice(i, i + CHUNK));
@@ -4186,12 +4319,19 @@ const ReportEngine = {
     /* V12.96 — the single push resolves the admin's heading for this exam's
        purpose; if the school designed none, the push stops here and says so. */
     const _CC=window.SCCanon;
-    let _cols=[]; try{ const _r=await this.sb.from('assessment_columns').select('*').order('id',{ascending:true}).limit(4000); _cols=(_r&&_r.data)||[]; }catch(_){ }
+    /* ROUND 103 AUDIT — a capped read can make an existing heading look absent, and the
+       message then blames the school. Read every heading when the repair reader is on
+       the page; if the capped read was used and came back full, say so instead. */
+    let _cols=[], _colsCapped=false;
+    try{
+      if(window.SCRepair && SCRepair.readAll){ _cols=await SCRepair.readAll(this.sb,'assessment_columns',{select:'*',reuse:false})||[]; }
+      else { const _r=await this.sb.from('assessment_columns').select('*').order('id',{ascending:true}).limit(4000); _cols=(_r&&_r.data)||[]; _colsCapped=_cols.length>=4000; }
+    }catch(_){ _colsCapped=true; }
     const _adminCol=_CC?_CC.resolve(_cols,{},_CC.roleForPurpose(this.canonicalCBTPurpose(exam.assessment_type)||'')):null;
     const targetName=column||exam.report_column||(_adminCol&&_adminCol.name)||'';
-    if(!targetName){
+    if(!targetName || _colsCapped){
       openModal('🚫 No report-card column for this exam',
-        '<div class="notice notice-error"><b>The school has not created the heading this exam belongs in.</b>'
+        '<div class="notice notice-error"><b>'+(_colsCapped? 'The list of headings could not be read in full, so nothing is written.' : 'The school has not created the heading this exam belongs in.')+'</b>'
         +'<p>Create it on the <b>Report card</b> page (Attendance · Assignment · C/A 1 · C/A 2 · CBT exam · Paper exam), then push again. '
         +'Nothing was written and no column was created.</p></div>',
         '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
@@ -4244,7 +4384,9 @@ const ReportEngine = {
       const _m=Number((destCol&&destCol.max_mark)||exam.max_score||10)||0;
       this._lastCBTPush={ok:true, column:targetName, maxMark:_m, written:_w,
         exam:String(exam.code||exam.title||exam.id||''), class:String(exam.class||''), preview:false, server:out};
-      toast('✅ '+_w+' CBT score row(s) written to the heading “'+targetName+'”'
+      toast('✅ '+(  _w || Number(out.unchanged||0)===0
+          ? _w+' CBT score row(s) written to the heading “'+targetName+'”'
+          : 'every one of '+Number(out.unchanged||0)+' CBT score row(s) was already correct in the heading “'+targetName+'” — nothing needed writing')
         +(	String(exam.class||'').trim()? ' for '+String(exam.class).trim():'')
         +' · max '+_m+'. No column was created — the sheet prints these marks on the next build.','success',10000);
       return this._lastCBTPush;

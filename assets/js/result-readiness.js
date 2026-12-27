@@ -33,17 +33,74 @@
   async function gather(cls, term, session) {
     const db = S();
     if (!db) throw new Error('Database not configured.');
+    /* ROUND 103 — READ EVERY ROW, ONCE.
+       These reads stopped at 4,000 headings / 50,000 marks. A school past that mark
+       got a verdict computed over part of its own data, so the same "blockers" came
+       back every run no matter what had been repaired: the rows that were fixed were
+       not the rows that were counted. SCRepair.readAll pages until the table is
+       exhausted and caches the result for this run, so the audit is both COMPLETE
+       and faster than six truncated queries. */
+    /* ROUND 103 AUDIT — THE READINESS READ IS THE ONE THE REPAIRS TRUST.
+       Two faults here had the same shape as the two this module already fixed:
+         · `reuse: true` cached the school for the rest of the session, so the readiness
+           run made straight after a repair (RR.repairSchool) judged the rows the repair
+           had already changed — the `reuse: false` fix was applied to readAllR and not
+           to this one;
+         · the fallback `.limit(200000)` reads only as far as the server's own max-rows
+           setting, and neither path said whether it had stopped early — a partial read
+           looked exactly like "the school has no such rows".
+       One epoch per gather (so the nine tables still share one snapshot) and a
+       `truncated` flag that the caller checks before it deletes anything. */
+    const _DP0 = global.SCData;
+    if (_DP0 && typeof _DP0.newEpoch === 'function') { try { _DP0.newEpoch(); } catch (_) { } }
+    const _partial = [];
+    const readAll = async (table, select) => {
+      const paged = global.SCRepair && global.SCRepair.readAll;
+      if (paged) {
+        try {
+          const rows = await paged(db, table, { select: select, reuse: true });
+          if (rows && rows.truncated) _partial.push(table + ' (' + rows.read + ' rows)');
+          return { data: rows };
+        } catch (_) { }
+      }
+      /* a client that cannot window still gets one honest read */
+      let canWindow = false;
+      try { const q0 = db.from(table).select(select); canWindow = typeof q0.order === 'function' && typeof q0.range === 'function'; } catch (_) { }
+      if (!canWindow) {
+        try { const r0 = await db.from(table).select(select).limit(200000); return { data: (r0 && r0.data) || [] }; }
+        catch (_) { return { data: [] }; }
+      }
+      const acc = []; let from = 0;
+      for (let guard = 0; guard < 400; guard++) {
+        let r; try { r = await db.from(table).select(select).order('id', { ascending: true }).range(from, from + 999); }
+        catch (_) { break; }
+        if (!r || r.error) break;
+        const page = (r && r.data) || [];
+        acc.push.apply(acc, page);
+        if (page.length < 1000) break;
+        from += 1000;
+      }
+      if (acc.length >= 400000) _partial.push(table + ' (' + acc.length + ' rows)');
+      return { data: acc };
+    };
     const get = (p, fb) => p.then(r => r, () => ({ data: fb || [] }));
-    const [stR, colR, subR, scR, comR, affR, psyR, metR, rcR] = await Promise.all([
-      get(db.from('students').select('id,full_name,admission_no,class,status,department').limit(20000), []),
-      get(db.from('assessment_columns').select('*').order('id',{ascending:true}).limit(4000), []),
-      get(db.from('subjects').select('name,level,department,classes').limit(2000), []),
-      get(db.from('report_scores').select('*').limit(50000), []),
-      get(db.from('report_comments').select('student_id,term,session,class_teacher_comment,principal_comment').limit(20000), []),
-      get(db.from('affective_traits').select('student_id,term,session,ratings').limit(20000), []),
-      get(db.from('psychomotor_traits').select('student_id,term,session,ratings').limit(20000), []),
-      get(db.from('student_term_metrics').select('student_id,class,term,session,height_cm,weight_kg').limit(20000), []),
-      get(db.from('attendance').select('student_id,class,date,status,term,session').limit(50000), [])
+    /* ROUND 103 — ONE READ AT A TIME.
+       Nine paged sweeps fired at once is nine concurrent statements against a
+       free-tier database, and a database that cancels long statements answers with a
+       timeout that looks like "the school could not be read". They are read in order
+       now: the wall clock is barely different, the database is not stampeded, and the
+       first table's rows are already in memory when the next page is asked for. */
+    const sequential = async (list) => { const out = []; for (const p of list) out.push(await get(p, [])); return out; };
+    const [stR, colR, subR, scR, comR, affR, psyR, metR, rcR] = await sequential([
+      readAll('students', 'id,full_name,admission_no,class,status,department'),
+      readAll('assessment_columns', '*'),
+      readAll('subjects', 'name,level,department,classes'),
+      readAll('report_scores', '*'),
+      readAll('report_comments', 'student_id,term,session,class_teacher_comment,principal_comment'),
+      readAll('affective_traits', 'student_id,term,session,ratings'),
+      readAll('psychomotor_traits', 'student_id,term,session,ratings'),
+      readAll('student_term_metrics', 'student_id,class,term,session,height_cm,weight_kg'),
+      readAll('attendance', 'student_id,class,date,status,term,session')
     ]);
     return {
       students: (stR.data || []),
@@ -55,7 +112,9 @@
       psychomotor: (psyR.data || []),
       metrics: (metR.data || []),
       attendance: (rcR.data || []),
-      class: cls, term, session
+      class: cls, term, session,
+      partialRead: _partial.slice(),
+      truncated: _partial.length > 0
     };
   }
 
@@ -122,6 +181,11 @@
     const strayRows = scores.filter(r => !mine(r));
     const regKeys = new Set(D.subjects.map(s => canon(s.name)));
     const blockers = [], warnings = [], info = [];
+
+    /* ROUND 103 AUDIT — a verdict over a partial read is not a verdict. */
+    if (D.truncated) blockers.push({ code: 'partial-read', n: 0,
+      text: 'the school’s records could not be read in full (' + (D.partialRead || []).join(', ')
+        + ') — nothing below can be trusted until the read is complete' });
 
     /* 1. learners with no mark at all */
     const byStudent = {};
@@ -412,20 +476,27 @@
       } catch (e) { out.duplicateError = String(e.message || e); }
       /* the same figure stored twice (the fault behind a subject printed twice) */
       try {
-        const rs2 = (await db.from('report_scores').select('id,student_id,student_id_ref,student_name,subject,column_id,updated_at').limit(50000)).data || [];
-        const nm = new Map(cols.map(c => [String(c.id), String(c.name || '')]));
+        /* ROUND 103 — the audit and the repair must count with the SAME key, or the
+           repair fixes a row the audit is not looking at and the list never shrinks.
+           The key names the heading id, the class and the period. */
+        const paged2 = global.SCRepair && global.SCRepair.readAll;
+        const rs2 = paged2 ? await paged2(db, 'report_scores', { select: 'id,student_id,student_id_ref,student_name,subject,column_id,class,term,session,updated_at', reuse: true })
+          : ((await db.from('report_scores').select('id,student_id,student_id_ref,student_name,subject,column_id,class,term,session,updated_at').limit(200000)).data || []);
+        const inP2 = (r) => { const T = global.SCTerm; if (T && T.periodEq) return T.periodEq(r, { term: term, session: session }); return key(r.term) === key(term) && key(r.session) === key(session); };
         const seen2 = new Map();
-        rs2.forEach(r => {
-          const k = String(r.student_id || r.student_id_ref || r.student_name) + '|' + canon(r.subject) + '|' + canon(nm.get(String(r.column_id)) || '');
+        rs2.filter(inP2).forEach(r => {
+          const k = [String(r.student_id || r.student_id_ref || r.student_name), canon(r.subject), String(r.column_id), key(r.class), key(r.term), key(r.session)].join('|');
           seen2.set(k, (seen2.get(k) || 0) + 1);
         });
         [...seen2.values()].forEach(n => { if (n > 1) out.doubleStored += n - 1; });
       } catch (e) { out.doubleStoredError = String(e.message || e); }
       /* marks above the maximum of their column */
       try {
-        const rs3 = (await db.from('report_scores').select('id,column_id,score,student_name').limit(50000)).data || [];
+        const paged3 = global.SCRepair && global.SCRepair.readAll;
+        const rs3 = paged3 ? await paged3(db, 'report_scores', { select: 'id,column_id,score,student_name,term,session', reuse: true })
+          : ((await db.from('report_scores').select('id,column_id,score,student_name,term,session').limit(200000)).data || []);
         const maxOf = new Map(cols.map(c => [String(c.id), num(c.max_mark)]));
-        rs3.forEach(r => {
+        rs3.filter(r => { const T = global.SCTerm; if (T && T.periodEq) return T.periodEq(r, { term: term, session: session }); return key(r.term) === key(term) && key(r.session) === key(session); }).forEach(r => {
           const mx = maxOf.get(String(r.column_id)) || 0;
           if (mx > 0 && num(r.score) > mx + 0.001) { out.overMax++; if (out.overMaxExamples.length < 5) out.overMaxExamples.push(String(r.student_name || '') + ' · ' + num(r.score) + ' > ' + mx); }
         });
@@ -508,6 +579,94 @@
     async fixAll(term, session) {
       const out = [];
       const K2 = (v) => key(v);
+      /* ROUND 103 — THREE RULES THIS REPAIR NOW KEEPS, EVERY TIME.
+         1. It reads EVERY row (paged), never "the first 50,000". A repair computed over
+            half a table fixes half the faults and then reports the other half on the
+            next run, which is exactly what the school kept seeing.
+         2. It only touches the period it was asked about. The old de-duplication keyed
+            a mark by learner + subject + heading NAME and ignored term and session, so
+            it deleted this term's mark because a mark with the same name existed in
+            another term. That is the "some other process clears the score columns"
+            report, and it can no longer happen.
+         3. Nothing is deleted before a copy is written to the recycle bin. */
+      const db0 = S();
+      /* ROUND 103 AUDIT — THESE READS MUST BE FRESH, NOT CACHED.
+         `reuse: true` handed every step the same snapshot taken before any repair ran.
+         Step 2 moves a mark into the keeper heading; step 3 then read the OLD row (still
+         carrying the old column_id), judged it a duplicate of the row it had just become,
+         and deleted it. A repair must see its own work: `reuse: false`. */
+      /* ROUND 103 AUDIT — the same rule as every other destructive reader: a read that
+         stopped early is an error, never a shorter school. `readAllR` now throws, and the
+         step that called it reports the refusal without deleting anything. */
+      const readAllR = async (table, select) => {
+        const paged = global.SCRepair && global.SCRepair.readAll;
+        if (paged) {
+          const rows = await paged(db0, table, { select: select, reuse: false });
+          if (rows && rows.truncated) throw new Error('the ' + table + ' list stopped at ' + rows.read + ' rows, so it is not complete');
+          return rows;
+        }
+        let canWindow = false;
+        try { const q0 = db0.from(table).select(select); canWindow = typeof q0.order === 'function' && typeof q0.range === 'function'; } catch (_) { }
+        if (!canWindow) {
+          try { const r0 = await db0.from(table).select(select).limit(200000); return (r0 && r0.data) || []; }
+          catch (_) { return []; }
+        }
+        const acc = []; let from = 0;
+        for (let guard = 0; guard < 400; guard++) {
+          let r; try { r = await db0.from(table).select(select).order('id', { ascending: true }).range(from, from + 999); }
+          catch (_) { break; }
+          if (!r || r.error) break;
+          const page = (r && r.data) || [];
+          acc.push.apply(acc, page);
+          if (page.length < 1000) break;
+          from += 1000;
+        }
+        if (acc.length >= 400000) throw new Error('the ' + table + ' list stopped at ' + acc.length + ' rows, so it is not complete');
+        return acc;
+      };
+      const pKey = (r) => key(r && r.term) + '|' + key(r && r.session);
+      const wantP = (term || session) ? key(term) + '|' + key(session) : null;
+      const inPeriod = (r) => !wantP || pKey(r) === wantP;
+      const dupKey = (r) => [String(r.student_id || r.student_id_ref || r.student_name), canon(r.subject),
+        String(r.column_id), key(r.class), key(r.term), key(r.session)].join('|');
+      /* ROUND 103 AUDIT — "COPY IT FIRST" WAS NOT PROVABLE, SO IT WAS NOT TRUE.
+         `bin()` counted what it TRIED to insert and the caller deleted anyway. If the
+         recycle-bin insert was refused (a column the table does not have, a policy, a
+         timeout) the marks were deleted with no copy anywhere — the one thing this
+         repair promises never to do. It now reports which rows actually reached the
+         bin, and only those are ever deleted. */
+      const bin = async (rows, reason) => {
+        const binned = new Set();
+        if (!rows.length) return { ok: true, count: 0, ids: binned };
+        const db = S();
+        let failed = null;
+        for (let b = 0; b < rows.length; b += 200) {
+          const slice = rows.slice(b, b + 200);
+          const payload = slice.map(r => ({
+            heading: r.heading || null, heading_max: r.heading_max == null ? null : Number(r.heading_max),
+            class: r.class || null, subject: r.subject || null, student_id: r.student_id || null,
+            student_id_ref: r.student_id_ref || null, student_name: r.student_name || null,
+            term: r.term || null, session: r.session || null,
+            score: r.score == null ? null : Number(r.score), reason: reason,
+            quarantined_at: new Date().toISOString()
+          }));
+          let ok = false, why = '';
+          try {
+            const ins = await db.from('score_quarantine').insert(payload);
+            if (ins && ins.error) why = ins.error.message || String(ins.error); else ok = true;
+          } catch (e) { why = String(e.message || e); }
+          if (!ok) {
+            /* a table that does not have `quarantined_at` is still a usable bin */
+            try {
+              const retry = await db.from('score_quarantine').insert(payload.map(r => { const c = { ...r }; delete c.quarantined_at; return c; }));
+              if (retry && retry.error) why = retry.error.message || why; else ok = true;
+            } catch (e2) { why = why || String(e2.message || e2); }
+          }
+          if (ok) slice.forEach(r => binned.add(String(r.id)));
+          else failed = why || 'the recycle bin refused the copy';
+        }
+        return { ok: !failed, count: binned.size, ids: binned, error: failed || '' };
+      };
       const step = async (label, fn) => {
         try { const r = await fn(); out.push({ label, ok: true, ...(r || {}) }); return r; }
         catch (e) { out.push({ label, ok: false, error: String(e.message || e) }); return null; }
@@ -516,16 +675,24 @@
       /* 1 — marks filed under the wrong class */
       await step('Re-file marks filed under the wrong class', async () => {
         const db = S();
-        const st = (await db.from('students').select('id,full_name,admission_no,class').limit(20000)).data || [];
+        const st = await readAllR('students', 'id,full_name,admission_no,class');
         const byId = new Map(), byRef = new Map(), byName = new Map();
         st.forEach(s => { if (s.id) byId.set(String(s.id), s); if (s.admission_no) byRef.set(K2(s.admission_no), s); if (s.full_name) byName.set(K2(s.full_name), s); });
-        const rs = (await db.from('report_scores').select('id,student_id,student_id_ref,student_name,class').limit(50000)).data || [];
-        let moved = 0;
+        const rs = (await readAllR('report_scores', 'id,student_id,student_id_ref,student_name,class,term,session')).filter(inPeriod);
+        /* group the moves by destination class: one request per class instead of one per
+           mark (148 learners × 16 headings was 2,368 requests before this). */
+        const byClass = new Map();
         for (const r of rs) {
           const s = byId.get(String(r.student_id || '')) || byRef.get(K2(r.student_id_ref)) || byName.get(K2(r.student_name));
           if (!s || !String(s.class || '').trim() || K2(s.class) === K2(r.class)) continue;
-          const u = await db.from('report_scores').update({ class: s.class }).eq('id', r.id);
-          if (!u.error) moved++;
+          const g = byClass.get(String(s.class)) || []; g.push(r.id); byClass.set(String(s.class), g);
+        }
+        let moved = 0;
+        for (const [cls, ids] of byClass) {
+          for (let b = 0; b < ids.length; b += 100) {
+            const u = await db.from('report_scores').update({ class: cls }).in('id', ids.slice(b, b + 100));
+            if (!u.error) moved += Math.min(100, ids.length - b);
+          }
         }
         return { moved };
       });
@@ -533,58 +700,105 @@
       /* 2 — duplicate headings for one subject, merged by the SAME key the audit uses */
       await step('Merge duplicate headings for the same subject', async () => {
         const db = S();
-        const cols = (await db.from('assessment_columns').select('*').order('id',{ascending:true}).limit(4000)).data || [];
-        let merged = 0, deleted = 0;
+        const cols = await readAllR('assessment_columns', '*');
+        const allScores = await readAllR('report_scores', 'id,column_id,student_id,student_id_ref,student_name,subject,class,term,session,score');
+        let merged = 0, deleted = 0, held = 0;
         for (const g of dupGroups(cols).values()) {
-          const counts = await Promise.all(g.map(async c => ((await db.from('report_scores').select('id').eq('column_id', c.id).limit(5000)).data || []).length));
+          /* the survivor is the copy that holds the most marks IN THIS PERIOD */
+          const counts = g.map(c => allScores.filter(r => String(r.column_id) === String(c.id) && inPeriod(r)).length);
           let keep = 0; counts.forEach((n, i) => { if (n > counts[keep]) keep = i; });
           for (let i = 0; i < g.length; i++) {
             if (i === keep) continue;
-            const rows = (await db.from('report_scores').select('id,student_id,student_name,subject').eq('column_id', g[i].id).limit(20000)).data || [];
-            for (const r of rows) {
-              const dupq = await db.from('report_scores').select('id').eq('column_id', g[keep].id).eq(r.student_id ? 'student_id' : 'student_name', r.student_id || r.student_name).limit(1);
-              if ((dupq.data || []).length) { await db.from('report_scores').delete().eq('id', r.id); }
-              else { const u = await db.from('report_scores').update({ column_id: g[keep].id }).eq('id', r.id); if (!u.error) merged++; }
+            const outer = allScores.filter(r => String(r.column_id) === String(g[i].id) && !inPeriod(r));
+            const rows = allScores.filter(r => String(r.column_id) === String(g[i].id) && inPeriod(r));
+            if (outer.length) {
+              /* this copy holds marks from another term or session: not a duplicate, but a
+                 heading that still has history. Leave it alone and say so. */
+              out.push({ label: 'Heading “' + (g[i].name || '') + '” kept — it still holds ' + outer.length + ' mark(s) from another period', ok: true, kept: outer.length });
+              continue;
             }
-            const d = await db.from('assessment_columns').delete().eq('id', g[i].id);
-            if (!d.error) deleted++;
+            const kept = new Set(allScores.filter(r => String(r.column_id) === String(g[keep].id)).map(r => dupKey(r)));
+            const doomed = rows.filter(r => kept.has(dupKey(r)));
+            /* one bin for the whole copy, and nothing is deleted that the bin did not take */
+            const binned = doomed.length
+              ? await bin(doomed.map(r => ({ ...r, heading: g[i].name, heading_max: g[i].max_mark })),
+                  'duplicate heading merged into “' + (g[keep].name || '') + '” — this is the figure that was set aside')
+              : { ok: true, ids: new Set() };
+            held += binned.count;
+            for (const r of rows) {
+              if (kept.has(dupKey(r))) {
+                if (!binned.ids.has(String(r.id))) {
+                  out.push({ label: 'Mark kept: the recycle bin refused the copy, so nothing was deleted for “' + (g[i].name || '') + '”', ok: false, error: binned.error });
+                  continue;
+                }
+                const dl = await db.from('report_scores').delete().eq('id', r.id);
+                if (!dl.error) merged++;
+              } else {
+                const u = await db.from('report_scores').update({ column_id: g[keep].id }).eq('id', r.id);
+                if (!u.error) merged++;
+              }
+            }
+            const left = allScores.filter(r => String(r.column_id) === String(g[i].id)).length;
+            if (!left) { const d = await db.from('assessment_columns').delete().eq('id', g[i].id); if (!d.error) deleted++; }
           }
         }
-        return { merged, deleted };
+        return { merged, deleted, heldInBin: held };
       });
 
       /* 3 — the same figure stored twice: keep the newest, drop the ghost */
       await step('Remove marks stored twice under the same heading', async () => {
         const db = S();
-        const cols = (await db.from('assessment_columns').select('id,name').order('id',{ascending:true}).limit(4000)).data || [];
+        const cols = await readAllR('assessment_columns', 'id,name,max_mark');
         const nm = new Map(cols.map(c => [String(c.id), String(c.name || '')]));
-        const rs = (await db.from('report_scores').select('id,student_id,student_id_ref,student_name,subject,column_id,updated_at').limit(50000)).data || [];
+        const mx = new Map(cols.map(c => [String(c.id), c.max_mark == null ? null : Number(c.max_mark)]));
+        const rs = (await readAllR('report_scores', 'id,student_id,student_id_ref,student_name,subject,column_id,class,term,session,score,updated_at')).filter(inPeriod);
+        /* ROUND 103 — THE KEY THAT DELETED GOOD MARKS.
+           The old key was learner + subject + heading NAME, with no term, no session and
+           no class, so two different terms looked like "the same figure stored twice" and
+           one of them was deleted. The key now names the heading id, the class and the
+           period, so a mark can only ever replace a mark for the SAME learner, the SAME
+           heading and the SAME period. */
         const keep = new Map();
         rs.forEach(r => {
-          const k = String(r.student_id || r.student_id_ref || r.student_name) + '|' + canon(r.subject) + '|' + canon(nm.get(String(r.column_id)) || '');
+          const k = dupKey(r);
           const cur = keep.get(k);
-          if (!cur || String(r.updated_at || '') > String(cur.updated_at || '')) keep.set(k, r);
+          const t = String(r.updated_at || '');
+          if (!cur || t > String(cur.updated_at || '') || (t === String(cur.updated_at || '') && String(r.id) > String(cur.id))) keep.set(k, r);
         });
-        let removed = 0;
-        for (const r of rs) {
-          const k = String(r.student_id || r.student_id_ref || r.student_name) + '|' + canon(r.subject) + '|' + canon(nm.get(String(r.column_id)) || '');
-          if (keep.get(k) && String(keep.get(k).id) !== String(r.id)) { const d = await db.from('report_scores').delete().eq('id', r.id); if (!d.error) removed++; }
+        const ghosts = rs.filter(r => { const cur = keep.get(dupKey(r)); return cur && String(cur.id) !== String(r.id); });
+        const binned = await bin(ghosts.map(r => ({ ...r, heading: nm.get(String(r.column_id)) || '', heading_max: mx.get(String(r.column_id)) })),
+          'the same mark was stored twice for the same heading and period — this is the copy that was set aside');
+        if (ghosts.length && !binned.ok) {
+          return { removed: 0, heldInBin: binned.count, refused: 'nothing was deleted: ' + binned.error };
         }
-        return { removed };
+        let removed = 0;
+        for (let b = 0; b < ghosts.length; b += 100) {
+          const d = await db.from('report_scores').delete().in('id', ghosts.slice(b, b + 100).map(r => r.id));
+          if (!d.error) removed += Math.min(100, ghosts.length - b);
+        }
+        return { removed, heldInBin: binned.count };
       });
 
       /* 4 — a mark above its column's maximum is capped to the maximum, and named */
       await step('Cap marks that are above the maximum of their column', async () => {
         const db = S();
-        const cols = (await db.from('assessment_columns').select('id,name,max_mark').order('id',{ascending:true}).limit(4000)).data || [];
+        const cols = await readAllR('assessment_columns', 'id,name,max_mark');
         const maxOf = new Map(cols.map(c => [String(c.id), num(c.max_mark)]));
-        const rs = (await db.from('report_scores').select('id,column_id,score,student_name').limit(50000)).data || [];
-        let capped = 0; const who = [];
+        const rs = (await readAllR('report_scores', 'id,column_id,score,student_name,term,session')).filter(inPeriod);
+        const byMax = new Map();
+        const who = [];
         for (const r of rs) {
           const mx = maxOf.get(String(r.column_id)) || 0;
           if (!(mx > 0) || !(num(r.score) > mx + 0.001)) continue;
-          const u = await db.from('report_scores').update({ score: mx }).eq('id', r.id);
-          if (!u.error) { capped++; if (who.length < 8) who.push(String(r.student_name || '') + ' ' + num(r.score) + '→' + mx); }
+          const g = byMax.get(mx) || []; g.push(r.id); byMax.set(mx, g);
+          if (who.length < 8) who.push(String(r.student_name || '') + ' ' + num(r.score) + '→' + mx);
+        }
+        let capped = 0;
+        for (const [mx, ids] of byMax) {
+          for (let b = 0; b < ids.length; b += 100) {
+            const u = await db.from('report_scores').update({ score: mx }).in('id', ids.slice(b, b + 100));
+            if (!u.error) capped += Math.min(100, ids.length - b);
+          }
         }
         return { capped, who };
       });
@@ -665,6 +879,14 @@
     const canon = v => (global.SCSubjects && SCSubjects.canonical) ? SCSubjects.canonical(String(v || '')) : key(v);
     const G = global.SCRepair || null;
     const out = { refiled: 0, refileClasses: 0, registered: [], subjectNames: [], remaining: [], errors: [], ms: 0 };
+    /* ROUND 103 AUDIT — this repair moves and deletes marks on the strength of the read.
+       A read that stopped at its limit would leave rows it never saw, so the repair
+       refuses, names the table and touches nothing. */
+    if (D.truncated) {
+      out.refused = 'the school’s records could not be read in full (' + (D.partialRead || []).join(', ') + ') — nothing was changed';
+      out.errors.push(out.refused);
+      return out;
+    }
     const t0 = Date.now();
     const step = (m) => { try { if (opts.progress) opts.progress(m); } catch (_) { } };
 

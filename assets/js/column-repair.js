@@ -277,26 +277,51 @@
     /* ROUND 100 (item 2) — see column-scope.js: one window at a time, up to 210 of
        them, is what made a repair take an hour. SCData reads four windows at a time,
        sizes the read with a count, and caches it for the rest of the run. */
+    var cap = Number(opts.cap) || 400000;
+    var mark = function (rows, truncated) {
+      try { rows.truncated = !!truncated; rows.read = rows.length; rows.table = table; } catch (_) { }
+      return rows;
+    };
     if (root.SCData && typeof root.SCData.read === 'function') {
       try {
-        return await root.SCData.read(sb, table, { select: opts.select || '*', order: opts.order || 'id',
-          page: 1000, max: opts.cap || 400000, reuse: opts.reuse !== false,
+        var fast = await root.SCData.read(sb, table, { select: opts.select || '*', order: opts.order || 'id',
+          page: 1000, max: cap, reuse: opts.reuse !== false,
           onProgress: opts.onProgress || null });
+        return mark(fast, (fast || []).length >= cap);
       } catch (_) { /* fall through to the sequential loop */ }
     }
-    var page = 1000, from = 0, out = [], guard = 0;
-    while (guard++ < 210) {
+    /* ROUND 103 AUDIT — this loop used to stop at 210 windows (210,000 rows) and hand
+       back a SHORT list with no sign that it had stopped: every row past the cut looked
+       absent, so tidy/purge/dedupe deleted the copies they could see and left the rest,
+       and ensureHeading created a second heading over an existing one. It now reads to
+       the cap it was given, and a read that stops AT the cap is marked `truncated`. */
+    var page = 1000, from = 0, out = [], guard = 0, limit = Math.ceil(cap / page) + 2, full = false;
+    while (guard++ < limit && out.length < cap) {
       var q = sb.from(table).select(opts.select || '*');
       try { q = q.order(opts.order || 'id', { ascending: true }); } catch (_) { }
-      try { q = q.range(from, from + page - 1); } catch (_) { q = q.limit(opts.cap || 200000); }
+      try { q = q.range(from, from + page - 1); } catch (_) { q = q.limit(cap); }
       var r = await q;
       if (r && r.error) throw new Error(table + ': ' + (r.error.message || r.error));
       var rows = (r && r.data) || [];
       out = out.concat(rows);
-      if (rows.length < page) break;
+      full = rows.length === page;
+      if (!full) break;
       from += page;
     }
-    return out;
+    return mark(out, out.length >= cap && full);
+  }
+
+  /* ROUND 103 AUDIT — a destructive repair must never run on a partial read. Every
+     caller that deletes, moves or rewrites a mark reads through this instead of
+     readAll, so a read that stopped at its limit is an error the school can see,
+     not a silent half-repair. Read-only callers (audit) keep using readAll. */
+  async function readAllStrict(db, table, opts) {
+    var rows = await readAll(db, table, opts);
+    if (rows && rows.truncated) {
+      throw new Error('The ' + table + ' list stopped at ' + rows.read + ' rows, so it is not complete. '
+        + 'Nothing was changed. Narrow the work to one class and one term, then run it again.');
+    }
+    return rows;
   }
 
   /* does this database let us write a row of report_scores directly? the RPC is
@@ -340,8 +365,8 @@
     if (!sb) { out.errors.push('Database not configured.'); return out; }
     var columns, scores;
     try {
-      columns = await readAll(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark,position,source', useCols: true });
-      scores = await readAll(sb, 'report_scores', { select: 'id,column_id,student_id_ref,student_name,class,subject,term,session,score' });
+      columns = await readAllStrict(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark,position,source', useCols: true });
+      scores = await readAllStrict(sb, 'report_scores', { select: 'id,column_id,student_id_ref,student_name,class,subject,term,session,score' });
     } catch (e) { out.errors.push(String(e.message || e)); return out; }
     out.marksBefore = scores.length;
     var plan = planSchoolWide(columns, { term: opts.term, session: opts.session });
@@ -513,8 +538,8 @@
     if (!sb) { out.errors.push('Database not configured.'); return out; }
     var columns, scores;
     try {
-      columns = await readAll(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark,position,source', useCols: true });
-      scores = await readAll(sb, 'report_scores', { select: 'id,column_id,student_id_ref,student_name,class,subject,term,session,score' });
+      columns = await readAllStrict(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark,position,source', useCols: true });
+      scores = await readAllStrict(sb, 'report_scores', { select: 'id,column_id,student_id_ref,student_name,class,subject,term,session,score' });
     } catch (e) { out.errors.push(String(e.message || e)); return out; }
     out.marksBefore = scores.length;
     var plan = planTidy(columns, scores, opts);
@@ -703,7 +728,7 @@
     var name = String(opts.name || '').trim();
     if (!name) { res.reason = 'No heading was named.'; return res; }
     var columns;
-    try { columns = await readAll(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark,position,source', useCols: true }); }
+    try { columns = await readAllStrict(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark,position,source', useCols: true }); }
     catch (e) { res.reason = String(e.message || e); return res; }
     /* ==================================================================
        ROUND 89 (V14.3) — A HEADING IS ITS MEANING, NOT ITS SUBJECT.
@@ -759,7 +784,7 @@
     } catch (e) {
       /* a concurrent create may have won the unique key: read it back */
       try {
-        var again = await readAll(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark,position,source', useCols: true });
+        var again = await readAllStrict(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark,position,source', useCols: true });
         var hit = again.filter(function (c) { return isWide(c.class) && inPeriod(c, opts) && (roleOf(c.name) ? 'r:' + roleOf(c.name) : 'n:' + fold(c.name)) === wantKey; })[0];
         if (hit) { res.column = hit; res.reason = 'school-wide heading (already there)'; return res; }
       } catch (_) { }
@@ -791,10 +816,10 @@
     if (!sb) { out.errors.push('Database not configured.'); return out; }
     var results, students, columns, scores;
     try {
-      results = await readAll(sb, 'results', { select: '*' });
-      students = await readAll(sb, 'students', { select: 'id,admission_no,full_name,class,status' });
-      columns = await readAll(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark,position,source', useCols: true });
-      scores = await readAll(sb, 'report_scores', { select: 'id,column_id,student_id_ref,student_name,class,subject,term,session,score' });
+      results = await readAllStrict(sb, 'results', { select: '*' });
+      students = await readAllStrict(sb, 'students', { select: 'id,admission_no,full_name,class,status' });
+      columns = await readAllStrict(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark,position,source', useCols: true });
+      scores = await readAllStrict(sb, 'report_scores', { select: 'id,column_id,student_id_ref,student_name,class,subject,term,session,score' });
     } catch (e) { out.errors.push(String(e.message || e)); return out; }
     out.marksBefore = scores.length;
     var have = Object.create(null);
@@ -888,8 +913,8 @@
     /* ---------- SOURCE 3: the CBT engine's own results ---------- */
     if (srcOpts.cbt) {
       try {
-        var cbtr = await readAll(sb, 'cbt_results', { select: 'id,exam_id,student_id,student_name,student_id_ref,score,percent' });
-        var exams = await readAll(sb, 'cbt_exams', { select: 'id,title,subject,class,term,session,report_column,max_score,assessment_type' });
+        var cbtr = await readAllStrict(sb, 'cbt_results', { select: 'id,exam_id,student_id,student_name,student_id_ref,score,percent' });
+        var exams = await readAllStrict(sb, 'cbt_exams', { select: 'id,title,subject,class,term,session,report_column,max_score,assessment_type' });
         var examById = Object.create(null); exams.forEach(function (e) { examById[String(e.id)] = e; });
         var cbtHeading = null;
         for (var ci = 0; ci < columns.length; ci++) {
@@ -932,7 +957,7 @@
           if (inPeriod(columns[ai], opts) && roleOf(columns[ai].name) === 'attendance' && (!attCol || (isWide(columns[ai].class) && !isWide(attCol.class)))) attCol = columns[ai];
         }
         if (attCol) {
-          var attRows = await readAll(sb, 'attendance', { select: '*' });
+          var attRows = await readAllStrict(sb, 'attendance', { select: '*' });
           var openingDays = 0;
           try {
             var settingsRows = await readAll(sb, 'school_settings', { select: '*' });
@@ -1083,10 +1108,10 @@
     if (!sb) { out.errors.push('Database not configured.'); return out; }
     var columns, scores, results, students;
     try {
-      columns = await readAll(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark,position,source', useCols: true });
-      scores = await readAll(sb, 'report_scores', { select: 'id,column_id,student_id_ref,student_name,class,subject,term,session,score' });
-      results = await readAll(sb, 'results', { select: '*' });
-      students = await readAll(sb, 'students', { select: 'id,admission_no,full_name,class' });
+      columns = await readAllStrict(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark,position,source', useCols: true });
+      scores = await readAllStrict(sb, 'report_scores', { select: 'id,column_id,student_id_ref,student_name,class,subject,term,session,score' });
+      results = await readAllStrict(sb, 'results', { select: '*' });
+      students = await readAllStrict(sb, 'students', { select: 'id,admission_no,full_name,class' });
     } catch (e) { out.errors.push(String(e.message || e)); return out; }
     var plan = planSchoolWide(columns, { term: opts.term, session: opts.session });
     var colById = Object.create(null);
@@ -1150,8 +1175,8 @@
     if (!sb) { out.errors.push('Database not configured.'); return out; }
     var columns, scores;
     try {
-      columns = await readAll(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark', useCols: true });
-      scores = await readAll(sb, 'report_scores', { select: 'id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score' });
+      columns = await readAllStrict(sb, 'assessment_columns', { select: 'id,class,subject,term,session,name,max_mark', useCols: true });
+      scores = await readAllStrict(sb, 'report_scores', { select: 'id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score' });
     } catch (e) { out.errors.push(String(e.message || e)); return out; }
     if (opts.term || opts.session) {
       scores = scores.filter(function (r) { return inPeriod(r, opts); });
@@ -1379,11 +1404,16 @@
       col = cr && cr.data;
     } catch (e) { out.errors.push('The heading could not be read: ' + String(e.message || e)); return out; }
     if (!col) { out.errors.push('That heading no longer exists.'); return out; }
+    /* ROUND 103 AUDIT — a caller that could not find the old maximum passed 0, and a
+       "rescale from 0" turns every mark into the new maximum (a silent cap). The
+       column's own maximum is the truth; use it whenever the caller's number is not
+       usable. */
+    if (!(num(out.oldMax) > 0)) out.oldMax = num(col.max_mark);
     out.oldMax = out.oldMax != null ? out.oldMax : num(col.max_mark);
 
     var over = [];
     try {
-      over = await readAll(sb, 'report_scores', { select: 'id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score', reuse: false });
+      over = await readAllStrict(sb, 'report_scores', { select: 'id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score', reuse: false });
       over = over.filter(function (r) { return String(r.column_id) === String(id) && num(r.score) > out.newMax + 0.001; });
     } catch (e) { out.errors.push('The marks could not be read: ' + String(e.message || e)); return out; }
     out.count = over.length;
@@ -1505,8 +1535,8 @@
     if (!sb) { out.errors.push('Database not configured.'); return out; }
     var columns, scores;
     try {
-      columns = await readAll(sb, 'assessment_columns', { select: 'id,name,class,subject,term,session,max_mark', useCols: true });
-      scores = (await readAll(sb, 'report_scores', { select: 'id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score' }))
+      columns = await readAllStrict(sb, 'assessment_columns', { select: 'id,name,class,subject,term,session,max_mark', useCols: true });
+      scores = (await readAllStrict(sb, 'report_scores', { select: 'id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score' }))
         .filter(function (r) { return inPeriod(r, opts); });
     } catch (e) { out.errors.push(String(e.message || e)); return out; }
 

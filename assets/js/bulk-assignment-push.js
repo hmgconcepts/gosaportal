@@ -169,9 +169,20 @@
           else throw new Error((r && r.data && (r.data.error || r.data.message)) || (r && r.error && r.error.message) || 'refused');
         } catch (e) {
           err = e && e.message || String(e);
-          for (var j = 0; j < g.rows.length; j++) {
-            var q = await d.sb.from('report_scores').upsert(g.rows[j], { onConflict: 'column_id,student_id_ref,student_name,class,subject,term,session' });
-            if (q.error) gf++; else gs++;
+          /* ROUND 103 — the fallback was a raw per-row ON CONFLICT upsert: on a
+             database without that unique index, every learner was refused and the
+             class reported zero saved. SCWrite writes the group the way that always
+             works, and counts what it actually changed. */
+          var W = (root && root.SCWrite) || (typeof window !== 'undefined' && window.SCWrite) || null;
+          if (W && W.upsert) {
+            var w = await W.upsert(d.sb, 'report_scores', g.rows, ['column_id', 'student_id_ref', 'student_name', 'class', 'subject', 'term', 'session']);
+            gs = (w.written || 0) + (w.unchanged || 0); gf = (w.failed || []).length;
+            if (!gs && w.error) err = w.error;
+          } else {
+            for (var j = 0; j < g.rows.length; j++) {
+              var q = await d.sb.from('report_scores').upsert(g.rows[j], { onConflict: 'column_id,student_id_ref,student_name,class,subject,term,session' });
+              if (q.error) gf++; else gs++;
+            }
           }
         }
         /* READ BACK — the promise of "pushed" must be provable */

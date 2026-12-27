@@ -184,8 +184,8 @@
       return onProgress ? function (e) { try { onProgress(what, e); } catch (_) { } } : null;
     };
     var out = await Promise.all([
-      get(rows('assessment_columns', db, { select: (opts && opts.columnSelect) || '*', order: 'id', onProgress: peek('headings') }).then(function(a){return {data:a};}), []),
-      get(rows('report_scores', db, { select: SCORE_COLS, order: 'id', onProgress: peek('marks') }).then(function(a){return {data:a};}), []),
+      get(rows('assessment_columns', db, { select: (opts && opts.columnSelect) || '*', order: 'id', reuse: false, onProgress: peek('headings') }).then(function(a){return {data:a};}), []),
+      get(rows('report_scores', db, { select: SCORE_COLS, order: 'id', reuse: false, onProgress: peek('marks') }).then(function(a){return {data:a};}), []),
       get(db.from('subjects').select('name,level,department,classes').limit(2000), []),
       get(db.from('students').select('id,full_name,admission_no,class,status,department').limit(20000), [])
     ]);
@@ -380,19 +380,35 @@
   }
 
   /* ------------------------------------------------------------------ repair */
+  /* ROUND 103 AUDIT — A WRITE MUST INVALIDATE THE SHARED READ CACHE, AND A REPAIR MUST
+     RE-READ THE TABLE.
+     `rows()` reads through data-plane.js, which caches a table for the rest of the run.
+     This repair re-gathers the school before each of its steps to see what its own writes
+     left behind — but the cache handed back the snapshot from BEFORE the repair. The pass
+     therefore found the same two faults for ever: it copied the same mark to the recycle
+     bin on every pass (eight identical copies in the bin), the delete matched nothing, the
+     pass counted itself as work done, and `fixAll` never converged. Every write now drops
+     the table's cached copy and every re-gather asks for a fresh read. */
+  function dropCache(table) {
+    try { if (root.SCData && typeof root.SCData.forget === 'function') root.SCData.forget(table); } catch (_) { }
+  }
   async function write(db, table, patch, row) {
     var id = row && row.id;
     if (!id) return false;
     try {
       var r = await db.from(table).update(patch).eq('id', id);
-      return !(r && r.error);
+      if (r && r.error) return false;
+      dropCache(table);
+      return true;
     } catch (e) { return false; }
   }
   async function removeById(db, table, id) {
     if (!id) return false;
     try {
       var r = await db.from(table).delete().eq('id', id);
-      return !(r && r.error);
+      if (r && r.error) return false;
+      dropCache(table);
+      return true;
     } catch (e) { return false; }
   }
 

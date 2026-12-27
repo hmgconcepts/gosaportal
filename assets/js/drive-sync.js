@@ -290,73 +290,75 @@ const DriveSync = {
        school's only backup was the fault. If that file is not here, this one now reads
        the school itself, table by table, and reports every table before it starts and
        after every page — the same contract, no dependency. */
-    const SELF_TABLES = ['school_settings','students','staff','parents','parent_child','classes','subjects','departments',
-      'lookups','academic_periods','assessment_columns','report_scores','report_cards','attendance','results',
-      'subject_classes','class_teachers','fees','fee_payments','assignments','cbt_exams','cbt_results',
-      'report_comments','affective_traits','psychomotor_traits','score_quarantine','activity_log'];
-    const collectSelf = async (client, onStep) => {
-      const db = client || (typeof sb !== 'undefined' ? sb : window.sb);
-      if (!db) throw new Error('The database is not connected');
-      const out = { tables: [], meta: { collected_at: new Date().toISOString(), source: 'drive-sync self-reader' } };
-      let totalRows = 0, done = 0;
-      for (const t of SELF_TABLES) {
-        try { if (onStep) onStep(done, SELF_TABLES.length, t, totalRows, 'start'); } catch (_) { }
-        const rows = [];
-        try {
-          for (let from = 0; ; from += 1000) {
-            const r = await db.from(t).select('*').range(from, from + 999);
-            if (r && r.error) throw new Error(t + ': ' + (r.error.message || r.error));
-            const page = (r && r.data) || [];
-            if (!page.length) break;
-            rows.push.apply(rows, page);
-            totalRows += page.length;
-            try { if (onStep) onStep(done, SELF_TABLES.length, t, totalRows, 'page'); } catch (_) { }
-            if (page.length < 1000) break;
-          }
-        } catch (e) {
-          /* a table the role cannot read is recorded, never fatal: a backup that stops
-             because one table is refused is worse than a backup that names it */
-          out.meta.skipped = (out.meta.skipped || []).concat([t + ' — ' + String((e && e.message) || e)]);
-        }
-        out.tables.push({ name: t, rows: rows });
-        done++;
-        try { if (onStep) onStep(done, SELF_TABLES.length, t, totalRows, 'done'); } catch (_) { }
-      }
-      out.meta.row_count = totalRows;
-      return out;
-    };
+    /* ==================================================================
+       ROUND 103 (item 5) — “GOOGLE BACKUP RUNS FOR ABOUT AN HOUR”.
+       ------------------------------------------------------------------
+       WHAT THIS LOOP DID: one table at a time, 1,000 rows per request, no count
+       of how much was in the table, no ceiling, and no idea how much was left.
+       A school with 60,000 marks and 140,000 attendance rows therefore paid
+       ~200 sequential round trips with nothing on screen but a moving row total,
+       and the log tables (activity_log, login_audit, notifications, the clock
+       tables) are larger than every school record put together — so the backup
+       spent most of its hour archiving its own audit trail.
+
+       WHAT IT DOES NOW:
+         · SCHOOL DATA FIRST, and the log tables are CAPPED (the newest 2,000–5,000
+           rows) and named as capped in the archive's own metadata. A backup is the
+           school's records, not an export of its telemetry.
+         · THE COUNT IS KNOWN BEFORE THE READ. The first page of each table is asked
+           for `count: exact`, so the dialog can say “12,000 of 48,300 rows” with a
+           real percentage and a real finish time instead of a number that drifts.
+         · THREE TABLES AT A TIME. Independent reads, so the wall clock drops by
+           roughly the concurrency — and the database sees the same number of
+           requests, just overlapped.
+         · A TIME BUDGET THAT FINISHES. Past ten minutes the remaining LOG tables are
+           skipped and named; no school record is ever skipped for time. The archive
+           still writes, and the report says exactly what was left out and why.
+         · EVERY TABLE IS TIMED, and the summary names the slowest one, so the next
+           round has a number instead of an anecdote.
+       ================================================================== */
+    const collectSelf = (client, onStep) => this.readSchool(onStep);
+
     let env;
     try {
+      /* ROUND 103 — THE READ IS OURS, AND IT COUNTS.
+         Round 93's note still stands: depending on a SECOND file for the school's only
+         backup was the fault. The reader in this file is now the primary path — it is
+         the counted, capped, three-at-a-time one above. DataPortability.collectFull()
+         stays as a fallback for a build where this reader somehow returns nothing, and
+         a backup that produces no rows switches to it and says so. */
       const DP = (window.DataPortability && typeof DataPortability.collectFull === 'function') ? DataPortability : null;
       const collect = async (cb) => {
-        if (!DP) return collectSelf(null, cb);
-        /* a helper that never calls back is indistinguishable from a dead backup — six
-           silent seconds and this reads the school itself, saying so on screen */
-        let ticked = false;
-        const wrapped = function () { ticked = true; try { return cb.apply(null, arguments); } catch (_) { } };
-        const quiet = new Promise((_, rej) => setTimeout(() => {
-          if (!ticked) { const e = new Error('the backup helper reported nothing'); e.switchTo = true; rej(e); }
-        }, 6000));
-        try { return await Promise.race([Promise.resolve(DP.collectFull(null, wrapped)), quiet]); }
-        catch (e) {
-          if (e && e.switchTo) {
-            try { this._progress(opts, 'The backup helper stopped reporting — reading the school\u2019s tables directly instead…', { stage: 'collect', pct: 6 }); } catch (_) { }
-            return collectSelf(null, cb);
-          }
-          throw e;
-        }
+        const self = await collectSelf(null, cb);
+        if (self && self.meta && self.meta.row_count) return self;
+        if (!DP) return self;
+        try { this._progress(opts, 'The direct reader found nothing — reading through the portability engine instead…', { stage: 'collect', pct: 6 }); } catch (_) { }
+        return await DP.collectFull(null, cb);
       };
-      env = await collect((done, total, table, rows, phase) => {
+      env = await collect((done, total, table, rows, phase, extra) => {
         lastTable = table || lastTable;
         lastRows = rows || lastRows;
-        lastPct = 5 + Math.round(70 * Math.min(1, (done || 0) / Math.max(1, total || 1)));
+        const expected = (extra && extra.rowsExpected) || 0;
+        const frac = expected > 0 ? Math.min(1, rows / expected)
+          : Math.min(1, (done || 0) / Math.max(1, total || 1));
+        lastPct = 5 + Math.round(70 * frac);
+        const secs = Math.round((Date.now() - startedAt) / 1000);
+        /* FINITE AND HONEST: the row count we are aiming at, the rows in hand, the
+           percentage of the whole school that is done, and when it should finish. */
+        const eta = (frac > 0.03 && secs > 3)
+          ? (() => { const left = Math.round(secs * (1 - frac) / frac); return left < 90 ? left + 's left' : Math.ceil(left / 60) + ' min left'; })()
+          : '';
+        const rowsLine = expected > 0
+          ? rows.toLocaleString() + ' of ' + expected.toLocaleString() + ' row(s)'
+          : rows.toLocaleString() + ' row(s)';
         const label = phase === 'start'
-          ? 'Reading “' + table + '” — table ' + (done + 1) + ' of ' + total + ' …'
-          : 'Reading “' + table + '” — ' + (rows || 0).toLocaleString() + ' row(s) in hand, table '
-            + Math.min(total, done + (phase === 'done' ? 0 : 1)) + ' of ' + total + ' · ' + elapsed() + ' elapsed';
+          ? 'Reading “' + table + '” — table ' + (done + 1) + ' of ' + total + ' · ' + rowsInHandLine()
+          : 'Reading “' + table + '” — ' + rowsLine + ' · table ' + Math.min(total, done + (phase === 'done' ? 0 : 1)) + ' of ' + total
+            + ' · ' + elapsed() + (eta ? ' · ' + eta : '');
+        function rowsInHandLine() { return (extra && extra.rowsExpected ? Math.round(100 * frac) + '% of the school read' : 'counting each table as it opens'); }
         this._progress(opts, label, {
           stage: 'collect', pct: lastPct,
-          tables: { done: done, total: total, current: table }, rows: rows || 0, elapsed: elapsed()
+          tables: { done: done, total: total, current: table }, rows: rows, rowsExpected: expected, elapsed: elapsed(), eta
         });
       });
     } catch (e) {
@@ -417,7 +419,30 @@ const DriveSync = {
     this.trimOld(folderId).catch(() => { });
     this._progress(opts, '', { stage: 'done', pct: 100 });
     this._lastArchive = null;
-    return { file: up, rows: env.meta.row_count, bytes: blob.size, ms: Date.now() - t0 };
+    /* ROUND 103 — the backup now says what it contains, in one sentence, so nobody has
+       to open the archive to find out what was left out and why. */
+    const meta = env.meta || {};
+    const cappedN = (meta.capped || []).length, skippedN = (meta.skipped || []).length;
+    const secs = Math.round((Date.now() - t0) / 1000);
+    try {
+      const incomplete = meta.incomplete || [];
+      if (typeof window.toast === 'function') {
+        if (incomplete.length) {
+          window.toast('⚠ The backup is INCOMPLETE: ' + incomplete.join(', ')
+            + ' stopped before the end. ' + Number(meta.row_count || 0).toLocaleString()
+            + ' row(s) were saved and nothing was lost — press “Back up now” again for a fresh archive, '
+            + 'or archive those tables in date ranges.', 'warning', 15000);
+        } else {
+          window.toast('✅ Backed up ' + Number(meta.row_count || 0).toLocaleString() + ' row(s) in '
+            + (secs < 90 ? secs + 's' : Math.round(secs / 60) + ' min')
+            + (cappedN ? ' · ' + cappedN + ' log table(s) capped at their newest rows, by design' : '')
+            + (skippedN ? ' · ' + skippedN + ' table(s) named as skipped' : '') + '.', 'success', 9000);
+        }
+      }
+    } catch (_) { }
+    return { file: up, rows: meta.row_count, bytes: blob.size, ms: Date.now() - t0,
+      tables: (env.tables || []).length, capped: meta.capped || [], skipped: meta.skipped || [],
+      slowest: meta.slowest || [], seconds: secs };
   },
 
   /* The archive as a Blob, built in pieces: `{"format":…,"tables":{"t":"[…]",…}}`.
@@ -701,6 +726,120 @@ const DriveSync = {
     } catch (_) {}
   }
 };
+Object.assign(DriveSync, {
+  SELF_TABLES: ['school_settings','classes','subjects','departments','lookups','academic_periods',
+      'students','staff','parents','parent_child','subject_classes','class_teachers',
+      'assessment_columns','report_scores','report_cards','report_comments',
+      'affective_traits','psychomotor_traits','score_quarantine',
+      'attendance','results','fees','fee_payments','assignments','cbt_exams','cbt_results',
+      'activity_log','login_audit','notifications','attendance_checkins','staff_clock','student_clock'],
+  /* what a backup must never truncate, and what it may */
+  LOG_TABLES: ['activity_log','login_audit','notifications','attendance_checkins','staff_clock','student_clock'],
+  CAP: { activity_log: 5000, login_audit: 2000, notifications: 2000, attendance_checkins: 5000, staff_clock: 5000, student_clock: 5000 },
+  BUDGET_MS: 10 * 60 * 1000,
+
+  async readSchool(onStep) {
+      const db = window.sb || (this.sb && this.sb());
+      const SELF_TABLES = this.SELF_TABLES, LOG_TABLES = this.LOG_TABLES, CAP = this.CAP, BUDGET_MS = this.BUDGET_MS;
+      if (!db) throw new Error('The database is not connected');
+      const started = Date.now();
+      const out = { tables: [], meta: { collected_at: new Date().toISOString(), source: 'drive-sync reader (round 103)', capped: [], skipped: [], timings: {} } };
+      let rowsInHand = 0, tablesDone = 0, rowsExpected = 0;
+      const say = (table, rows, phase) => {
+        try { if (onStep) onStep(tablesDone, SELF_TABLES.length, table, rowsInHand, phase, { rowsExpected, tablesDone }); } catch (_) { }
+      };
+
+      const readTable = async (t) => {
+        const t0 = Date.now();
+        const cap = CAP[t] || null;
+        const rows = [];
+        let expected = null, from = 0, capped = false;
+        while (true) {
+          /* the first page is also the count: one request, not two */
+          const q = db.from(t).select('*', from === 0 ? { count: 'exact' } : undefined);
+          const r = await (from === 0 ? q.range(0, 999) : q.range(from, from + 999));
+          if (r && r.error) throw new Error(t + ': ' + (r.error.message || r.error));
+          const page = (r && r.data) || [];
+          if (from === 0) {
+            const n = Number(r && r.count);
+            if (isFinite(n) && n >= 0) { expected = n; rowsExpected += Math.min(n, cap || n); }
+          }
+          if (page.length) {
+            rows.push.apply(rows, page);
+            rowsInHand += page.length;
+            say(t, rows.length, 'page');
+          }
+          if (cap && rows.length >= cap) { capped = true; break; }
+          if (page.length < 1000) break;
+          from += 1000;
+          if (from > 200000) {
+            /* ROUND 103 AUDIT — this stop used to be recorded as "skipped", not as
+               "capped": the table went into the archive with 200,001 of its rows and the
+               backup still described itself as complete. It is now capped, and named. */
+            capped = true;
+            out.meta.capped.push(t + ' — stopped at 200,001 of ' + (expected == null ? 'an unknown number of' : expected.toLocaleString()) + ' rows; archive this table in date ranges');
+            break;
+          }
+        }
+        if (cap && (expected == null || expected > rows.length)) capped = true;
+        out.meta.timings[t] = Date.now() - t0;
+        if (capped) out.meta.capped.push(t + ' — newest ' + rows.length.toLocaleString() + ' of ' + (expected == null ? '?' : expected.toLocaleString()));
+        return { name: t, rows: rows };
+      };
+
+      /* three at a time: independent reads, same number of requests, less waiting */
+      const queue = SELF_TABLES.slice();
+      const overBudget = () => Date.now() - started > BUDGET_MS;
+      const worker = async () => {
+        while (queue.length) {
+          const t = queue.shift();
+          if (!t) return;
+          if (overBudget() && LOG_TABLES.indexOf(t) >= 0) {
+            out.meta.skipped.push(t + ' — skipped to keep the backup inside its ten-minute budget; it holds no school record');
+            out.tables.push({ name: t, rows: [] });
+            tablesDone++; say(t, 0, 'done');
+            continue;
+          }
+          say(t, 0, 'start');
+          try {
+            out.tables.push(await readTable(t));
+          } catch (e) {
+            /* a table this role cannot read is named, never fatal */
+            out.meta.skipped.push(t + ' — ' + String((e && e.message) || e));
+            out.tables.push({ name: t, rows: [] });
+          }
+          tablesDone++;
+          say(t, 0, 'done');
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+
+      /* keep the archive in a stable order (what was read, in plan order) */
+      const order = new Map(SELF_TABLES.map((t, i) => [t, i]));
+      out.tables.sort((a, b) => (order.get(a.name) ?? 999) - (order.get(b.name) ?? 999));
+      out.meta.row_count = out.tables.reduce((a, x) => a + x.rows.length, 0);
+      /* ROUND 103 AUDIT — the difference between "a log table keeps its newest rows"
+         (by design) and "a school record is only partly in the archive" (not a backup).
+         The second kind is now named separately, and the dialog says the archive is
+         incomplete instead of printing a green tick. */
+      const cappedTables = {};
+      (out.meta.capped || []).forEach(m => { cappedTables[String(m).split(' — ')[0]] = true; });
+      out.meta.incomplete = Object.keys(cappedTables).filter(t => LOG_TABLES.indexOf(t) < 0);
+      out.meta.ms = Date.now() - started;
+      const slowest = Object.entries(out.meta.timings).sort((a, b) => b[1] - a[1]).slice(0, 3);
+      out.meta.slowest = slowest.map(([t, ms]) => t + ' (' + (ms / 1000).toFixed(1) + 's)');
+      /* sealed here too: a backup that cannot be verified on restore is not a backup */
+      try {
+        if (window.DataPortability && DataPortability.seal) return await DataPortability.seal(out);
+        if (window.crypto && crypto.subtle) {
+          const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(
+            out.tables.reduce((a, x) => { a[x.name] = x.rows; return a; }, {}))));
+          out.integrity = { algo: 'SHA-256', hash: [].map.call(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join(''), sealed_at: new Date().toISOString() };
+        }
+      } catch (_) { }
+      return out;
+  },
+});
 window.DriveSync = DriveSync;
 
 (function () {

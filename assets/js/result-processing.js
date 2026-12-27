@@ -68,19 +68,68 @@
       const clsEq = (a, b) => (t ? t.classEq(a, b) : same(a, b));
       const inPeriod = (r) => (t ? t.periodEq(r, { term, session }) : true);
 
-      const [studentsR, colsR, commentsR, affR, psyR, metricsR, rcR] = await Promise.all([
-        db.from('students').select('id,full_name,admission_no,class,status').limit(8000).then(r => r, () => ({ data: [] })),
-        db.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,cbt_assessment_type').order('id',{ascending:true}).limit(200000).then(r => r, () => ({ data: [] })),
-        /* report_comments is keyed by student_id only (its unique key is
-           student_id, term, session) — asking for identity columns it does not
-           have was the 42703 that stopped the console dead. The roster above is
-           what turns a name + admission number into that id. */
-        db.from('report_comments').select('student_id,term,session,class_teacher_comment,principal_comment').limit(5000).then(r => r, () => ({ data: [] })),
-        db.from('affective_traits').select('student_id,term,session,ratings,data').limit(5000).then(r => r, () => ({ data: [] })),
-        db.from('psychomotor_traits').select('student_id,term,session,ratings,data').limit(5000).then(r => r, () => ({ data: [] })),
-        db.from('student_term_metrics').select('student_id,student_id_ref,student_name,class,term,session,height_cm,weight_kg').limit(5000).then(r => r, () => ({ data: [] })),
-        db.from('report_cards').select('student_id,student_id_ref,student_name,class,term,session,percentage,position,attendance_present,attendance_total').limit(5000).then(r => r, () => ({ data: [] }))
-      ]);
+      /* ROUND 103 — READ THE WHOLE SCHOOL, ONCE, IN ORDER.
+         These reads stopped at 8,000 learners / 5,000 comments / 5,000 domain rows.
+         A school past those figures had a verdict computed over part of its own data,
+         so a repaired class could still read as incomplete on the next run. They page
+         to the end now (SCRepair.readAll caches the sweep for the whole run) and they
+         are asked for one after another rather than nine at a time, so a free-tier
+         database is not asked to run nine statements at once. */
+      /* ROUND 103 AUDIT — the cache is per WINDOW OF WORK, not per page session.
+         `reuse: true` made a re-audit — the run the school does right after a repair —
+         read the snapshots taken before the repair, so a fixed class kept its old
+         verdict. Each run starts a new epoch, so the run shares one read with itself
+         and sees what the previous run wrote. */
+      const _DP = global.SCData;
+      if (_DP && typeof _DP.newEpoch === 'function') { try { _DP.newEpoch(); } catch (_) { } }
+      const _partial = [];
+      const paged = async (table, select) => {
+        if (global.SCRepair && global.SCRepair.readAll) {
+          try {
+            const rows = await global.SCRepair.readAll(db, table, { select: select, reuse: true });
+            if (rows && rows.truncated) _partial.push(table + ' (' + rows.read + ' rows)');
+            return { data: rows };
+          } catch (_) { }
+        }
+        /* no repair reader on the page: page it here rather than trusting one capped
+           call — .limit() obeys the server's own max-rows setting, not ours. A client
+           that cannot window (an old build, or a stand-in in a test) still gets one
+           honest read. */
+        let canWindow = false;
+        try { const q0 = db.from(table).select(select); canWindow = typeof q0.order === 'function' && typeof q0.range === 'function'; } catch (_) { }
+        if (!canWindow) {
+          try { const r0 = await db.from(table).select(select).limit(200000); return { data: (r0 && r0.data) || [] }; }
+          catch (_) { return { data: [] }; }
+        }
+        const out = []; let from = 0;
+        for (let guard = 0; guard < 400; guard++) {
+          let r;
+          try { r = await db.from(table).select(select).order('id', { ascending: true }).range(from, from + 999); }
+          catch (_) { break; }
+          if (r && r.error) break;
+          const page = (r && r.data) || [];
+          out.push.apply(out, page);
+          if (page.length < 1000) break;
+          from += 1000;
+        }
+        if (out.length >= 400000) _partial.push(table + ' (' + out.length + ' rows)');
+        return { data: out };
+      };
+      const [studentsR, colsR, commentsR, affR, psyR, metricsR, rcR] = await (async () => {
+        const list = [
+          paged('students', 'id,full_name,admission_no,class,status'),
+          paged('assessment_columns', 'id,class,subject,term,session,name,max_mark,position,cbt_assessment_type'),
+          paged('report_comments', 'student_id,term,session,class_teacher_comment,principal_comment'),
+          paged('affective_traits', 'student_id,term,session,ratings,data'),
+          paged('psychomotor_traits', 'student_id,term,session,ratings,data'),
+          paged('student_term_metrics', 'student_id,student_id_ref,student_name,class,term,session,height_cm,weight_kg'),
+          paged('report_cards', 'student_id,student_id_ref,student_name,class,term,session,percentage,position,attendance_present,attendance_total')
+        ];
+        const out = [];
+        for (const it of list) out.push(await it);
+        return out;
+      })();
+
 
       const students = (studentsR.data || []).filter(s => clsEq(s.class, cls) && String(s.status || 'active').toLowerCase() !== 'left');
       const allCols = colsR.data || [];
@@ -227,28 +276,90 @@
         noAttendance: learners.filter(l => !l.attendance),
         notOnSheet: learners.filter(l => !l.onSheet)
       };
+      /* ==================================================================
+         ROUND 103 (item 6) — "REPAIR EVERYTHING THAT CAN BE REPAIRED" REPAIRED
+         NOTHING, AND THE SAME SIX CLASSES CAME BACK BLOCKED.
+         ------------------------------------------------------------------
+         The verdict mixed two completely different things into one list:
+
+           · DEFECTS — a duplicate heading, a "· merged <date>" suffix, a column typed
+             as a rehearsal, an attendance figure that was never pushed although the
+             register was taken. Software can fix these, and pressing Repair must make
+             them disappear for good.
+
+           · WORK — a register nobody took, a comment nobody wrote, a mark nobody
+             entered, a height nobody measured. No repair can invent these; pretending
+             otherwise is why the school pressed Repair and read the same screen again.
+
+         They are now counted and shown apart, each with the one click that deals with
+         it. A class is never described as "blocked" by work a teacher must do; it is
+         described as "ready to print, with N things still to collect".
+         ================================================================== */
+      audit.defects = [];
+      audit.work = [];
+      const defect = (text, label, call) => audit.defects.push({ text: text, fix: { label: label, call: call } });
+      const human = (text, label, call) => audit.work.push({ text: text, fix: label ? { label: label, call: call } : null });
       audit.mergedNames = columns.filter(c => c.merged).length;
       audit.panelWide = columns.filter(c => !c.wide).length;
       audit.blockers = [];
       audit.warnings = [];
+      /* ROUND 103 AUDIT — a verdict computed over a PARTIAL read is not a verdict. If
+         any table stopped at its row limit, the run is blocked and says which table and
+         how far it got, instead of declaring a class ready from incomplete data. */
+      audit.partialRead = _partial.slice();
+      if (audit.partialRead.length) {
+        audit.blockers.push('The school’s records could not be read in full: '
+          + audit.partialRead.join(', ') + '. Nothing here can be trusted until the read is complete — '
+          + 'narrow the work to one class and one term, then run the audit again.');
+      }
+      if (!columns.length) human('No report columns exist for this class and period.', '🛠 Design the report card', "location.href='report-cards.html'");
       if (!columns.length) audit.blockers.push('There are no report columns for ' + cls + ' · ' + term + ' · ' + session
         + (otherCols.length ? ' (' + otherCols.length + ' column(s) exist for a different period — run Settings → Academic periods)' : '')
         + '. Nothing can be processed until the columns exist.');
+      if (!learners.length) human('No active learners are registered in this class.', '👥 Open the roll', "location.href='students.html'");
       if (!learners.length) audit.blockers.push('No active learners are registered in ' + cls + '.');
+      if (audit.prepColumns.length) defect(audit.prepColumns.length + ' column(s) are typed as a rehearsal, so the database refuses every mark pushed into them.', '🔧 Clear the rehearsal type', 'ResultProcessing.repairPrepColumns()');
       if (audit.prepColumns.length) audit.warnings.push(audit.prepColumns.length + ' column(s) are typed as a rehearsal. A rehearsal may not carry a report mark, so pushes into them are refused. Repair clears the type.');
+      if (duplicates.length) defect(duplicates.length + ' heading(s) exist more than once for this class — a mark can land in the copy the sheet does not read.', '👯 Merge them into one heading', 'ResultProcessing.mergeDuplicates()');
       if (duplicates.length) audit.warnings.push(duplicates.length + ' heading(s) exist more than once for this class — a mark can land in the copy the sheet does not read. “👯 Merge each pair into one column” fixes it and keeps every name.');
+      if (audit.mergedNames) defect(audit.mergedNames + ' heading(s) still carry a “· merged <date>” suffix from an earlier merge.', '🧽 Tidy the template', 'ResultProcessing.tidyTemplate&&ResultProcessing.tidyTemplate()');
       if (audit.mergedNames) audit.warnings.push(audit.mergedNames + ' heading(s) still carry a “· merged <date>” suffix from an earlier merge — “🧽 Tidy the template” restores their own name.');
+      if (learners.length && missingMarks.length === learners.length) human('No learner has a mark yet — the marks must be entered or pushed before this class can print.', '⌨️ Open the mark entry', "location.href='report-cards.html'");
       if (learners.length && missingMarks.length === learners.length) audit.blockers.push('No learner in ' + cls + ' has a mark in any column. Record or push marks first — there is nothing to process yet.');
       else if (missingMarks.length) audit.warnings.push(missingMarks.length + ' learner(s) have no mark in any column: ' + missingMarks.map(l => l.name).slice(0, 6).join(', ') + (missingMarks.length > 6 ? '…' : '') + '. They will print an empty sheet.');
       if (partial.length) audit.warnings.push(partial.length + ' learner(s) are missing at least one column.');
       if (audit.emptyColumns.length) audit.warnings.push(audit.emptyColumns.length + ' column(s) have no marks at all: ' + audit.emptyColumns.map(c => c.name).slice(0, 6).join(', ') + '.');
+      if (audit.noTeacherComment.length) human(audit.noTeacherComment.length + ' learner(s) have no class teacher comment.', '💬 Write the comments', "(window.RC&&RC.openComments)?RC.openComments():location.href='report-cards.html'");
       if (audit.noTeacherComment.length) audit.warnings.push(audit.noTeacherComment.length + ' learner(s) have no class teacher comment.');
+      if (audit.noAffective.length) human(audit.noAffective.length + ' learner(s) have no affective ratings.', '⭐ Rate the affective domain', "(window.RC&&RC.openComments)?RC.openComments():location.href='report-cards.html'");
       if (audit.noAffective.length) audit.warnings.push(audit.noAffective.length + ' learner(s) have no affective ratings.');
+      if (audit.noPsychomotor.length) human(audit.noPsychomotor.length + ' learner(s) have no psychomotor ratings.', '🏃 Rate the psychomotor domain', "(window.RC&&RC.openComments)?RC.openComments():location.href='report-cards.html'");
       if (audit.noPsychomotor.length) audit.warnings.push(audit.noPsychomotor.length + ' learner(s) have no psychomotor ratings.');
+      if (audit.noMetrics.length) human(audit.noMetrics.length + ' learner(s) have no height/weight recorded.', '📏 Record height and weight', "(window.RC&&RC.openComments)?RC.openComments():location.href='report-cards.html'");
       if (audit.noMetrics.length) audit.warnings.push(audit.noMetrics.length + ' learner(s) have no height/weight measured.');
+      if (audit.noAttendance.length) {
+        /* the register may exist even when the card has no figure: that IS a defect and
+           one press fixes it. If no register exists at all it is work for the teacher. */
+        const tookRegister = coverage && coverage.takenDays && coverage.takenDays.length;
+        if (tookRegister) defect(audit.noAttendance.length + ' learner(s) have no attendance figure although this class has registers — the figure was never pushed into the column.', '🗓 Push attendance into the column', 'RC&&RC.pushAttendanceRun&&RC.pushAttendanceRun(false)');
+        else human(audit.noAttendance.length + ' learner(s) have no attendance figure because this class has no register yet.', '📅 Take the register', "location.href='attendance.html'");
+      }
       if (audit.noAttendance.length) audit.warnings.push(audit.noAttendance.length + ' learner(s) have no attendance figure on the sheet (push attendance, or check the register).');
+      if (coverage && coverage.missingDays && coverage.missingDays.length) human(coverage.missingDays.length + ' school day(s) in this term have no register at all.', '📅 Open the register', "location.href='attendance.html'");
       if (coverage && coverage.missingDays && coverage.missingDays.length) audit.warnings.push(coverage.missingDays.length + ' school day(s) in this term have no register at all.');
       audit.ready = audit.blockers.length === 0;
+      /* ROUND 103 — two numbers the school can act on, instead of one verdict it cannot. */
+      audit.canRepair = audit.defects.length;
+      audit.humanWork = audit.work.length;
+      audit.blockedByDefect = audit.defects.some(d => !!(d.fix && d.fix.call)) && audit.work.length === 0 ? false : audit.defects.length > 0;
+      /* ROUND 103 AUDIT — a BLOCKER IS NOT A WORK ITEM AND NOT NOTHING.
+         `grade` ignored the blocker list, so a class with a real blocker (no headings at
+         all, no learners, or a record set that could not be read in full) was graded
+         READY while `ready` was false, and the whole-school audit counted it among the
+         classes "ready to print". A blocker now has its own grade, and READY means only
+         READY. */
+      audit.grade = audit.blockers.length ? 'BLOCKED'
+        : (audit.defects.length ? 'DEFECT' : (audit.work.length ? 'WORK' : 'READY'));
       /* ready = the school can process the class; complete = a parent would be
          happy receiving any sheet from it. Comments, domains, metrics and the
          attendance figure are part of "complete", because a sheet without them
@@ -279,7 +390,25 @@
       const list = (arr, fmt) => arr.length ? '<ul style="margin:4px 0 0 18px;font-size:.83rem">' + arr.slice(0, 12).map(x => '<li>' + fmt(x) + '</li>').join('') + (arr.length > 12 ? '<li>… and ' + (arr.length - 12) + ' more</li>' : '') + '</ul>' : '<div style="font-size:.83rem;color:#166534">None.</div>';
       const nm = (x) => esc(x.name || x.student_name || '') + (x.ref ? ' <small style="color:#64748b">(' + esc(x.ref) + ')</small>' : '');
 
-      host.innerHTML =
+      const fixRow = (x) => '<li style="margin:2px 0">' + esc(x.text)
+        + (x.fix && x.fix.call ? ' <button class="btn btn-sm btn-primary" style="margin-left:6px" onclick="' + x.fix.call + '">' + esc(x.fix.label) + '</button>' : '')
+        + '</li>';
+      const split =
+        '<div class="grid grid-2" style="gap:10px;margin-bottom:10px">'
+        + this.card('🔧 The system can fix these — ' + (a.defects ? a.defects.length : 0) + ' item(s)', (a.defects && a.defects.length) ? 'warn' : 'ok',
+          (a.defects && a.defects.length)
+            ? '<div style="font-size:.83rem">These are defects, not missing work: pressing the button changes the database, and a re-audit must read zero.</div>'
+              + '<ul style="margin:6px 0 0 18px;padding:0;font-size:.83rem;list-style:none">' + a.defects.slice(0, 10).map(fixRow).join('') + '</ul>'
+              + (a.defects.length > 10 ? '<div style="font-size:.8rem;color:#64748b">…and ' + (a.defects.length - 10) + ' more of the same kind.</div>' : '')
+            : '<div style="font-size:.83rem">Nothing to repair for this class and period.</div>')
+        + this.card('👤 These need a person — ' + (a.work ? a.work.length : 0) + ' item(s)', (a.work && a.work.length) ? 'info' : 'ok',
+          (a.work && a.work.length)
+            ? '<div style="font-size:.83rem">No repair can invent these. Each one opens the screen where it is collected.</div>'
+              + '<ul style="margin:6px 0 0 18px;padding:0;font-size:.83rem;list-style:none">' + a.work.slice(0, 10).map(fixRow).join('') + '</ul>'
+              + (a.work.length > 10 ? '<div style="font-size:.8rem;color:#64748b">…and ' + (a.work.length - 10) + ' more.</div>' : '')
+            : '<div style="font-size:.83rem">Every record this class needs has been collected.</div>')
+        + '</div>';
+      host.innerHTML = split +
         this.card(a.ready ? '✅ Processing can run' : '⛔ Processing cannot run yet',
           a.ready ? (a.complete ? 'ok' : 'warn') : 'bad',
           (a.ready ? (a.complete ? 'Every check passed for this class and period.' : 'The paperwork will print, but the gaps below are worth closing first.') : 'Fix the blockers first — a report built now would be wrong.')
@@ -1043,34 +1172,144 @@
       const st = run.begin ? run.begin('🗓 Writing ' + p.lines.length + ' mark(s)') : null;
       let res;
       try {
-        res = await A.push(S(), p, { overwrite: true, onProgress: (n, t) => { try { if (st) st.count(n, t); } catch (_) { } } });
+        /* ROUND 103 AUDIT — the push never asked the run dialog whether stop was pressed,
+           so ✋ did nothing here. It is asked before every chunk now. */
+        res = await A.push(S(), p, { overwrite: true,
+          shouldStop: () => { try { return !!(window.SCStop && SCStop.requested); } catch (_) { return false; } },
+          onProgress: (n, t) => { try { if (st) st.count(n, t); } catch (_) { } } });
       } catch (e) {
         if (st) st.fail(String(e.message || e));
         run.end('<div class="notice notice-error"><b>The push stopped:</b> ' + esc(String(e.message || e)) + '</div>',
           '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
         return;
       }
-      if (st) st.end(res.written + ' written · ' + (res.updated || 0) + ' replaced · ' + res.skipped + ' already correct · ' + res.errors.length + ' refused');
+      if (st) st.end(res.written + ' written · ' + (res.updated || 0) + ' replaced · ' + res.skipped + ' already correct · ' + res.errors.length + ' refused'
+        + (res.stopped ? ' · stopped at your request' : ''));
+      const stoppedNotice = res.stopped
+        ? '<div class="notice" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a8a;margin-top:8px"><b>Stopped at your request.</b> '
+          + 'What was written before the stop is kept — nothing is rolled back — and the rest was not attempted. '
+          + 'The marks already stored are correct; press the push again to finish the remaining learners.</div>'
+        : '';
       const reasons = Object.keys(res.byReason || {});
       const fixable = reasons.some(r => /above the maximum|already has a row|required field/i.test(r));
+      /* ==================================================================
+         ROUND 103 (item 7b) — EVERY DISPLAYED ERROR MUST BE FIXABLE IN ONE CLICK.
+         The report used to list the reasons and then offer a single button that ran a
+         generic repair — which for most reasons did nothing at all, so the school
+         pressed it, pushed again, and read the same wall. Each reason now carries ITS
+         OWN fix, and the fix is the thing that actually clears that reason:
+
+           a mark above the heading maximum   → rescale that heading, binned first
+           a learner already has a row        → merge the duplicates into one row
+           a required field is empty          → open the learner/roll screen that holds it
+           this account may not write         → re-check the role, then retry
+           the database refused the key       → forget the remembered refusal and retry
+         ================================================================== */
+      const reasonFix = (r) => {
+        const R = String(r || '');
+        if (/above the maximum|maximum/i.test(R)) return { label: '✂ Bring the marks within the maximum', call: "ResultProcessing.fixAttendanceReason('max')" };
+        /* ROUND 103 AUDIT — ORDER MATTERS. "there is no unique or exclusion constraint
+           matching the ON CONFLICT specification" contains the word "unique", so the
+           duplicate branch used to claim it and offered a merge that changed nothing.
+           The write-refusal tests are checked BEFORE the duplicate wording. */
+        if (/no unique or exclusion constraint|ON CONFLICT|42P10|constraint/i.test(R)) return { label: '🛠 Clear the refused write, then retry', call: "ResultProcessing.fixAttendanceReason('constraint')" };
+        if (/already has a row|duplicate\s+(mark|row)|duplicate key|23505/i.test(R)) return { label: '🔁 Make the duplicate rows one', call: "ResultProcessing.fixAttendanceReason('dup')" };
+        if (/required field|not-null|null value|empty/i.test(R)) return { label: '👥 Fill the missing learner detail', call: "ResultProcessing.fixAttendanceReason('blank')" };
+        if (/not allowed|policy|row-level security/i.test(R)) return { label: '🔑 Re-check my role, then retry', call: "ResultProcessing.fixAttendanceReason('role')" };
+        return { label: '🛠 Repair, then retry', call: "ResultProcessing.fixAttendanceReason('any')" };
+      };
       const html = '<div class="notice" style="background:' + (res.errors.length ? '#fffbeb;border-color:#fcd34d;color:#78350f' : '#f0fdf4;border-color:#86efac;color:#166534') + '">'
         + '<b>Attendance pushed for ' + esc(cls) + ' · ' + esc(term) + ' ' + esc(session) + '</b> — '
         + res.written + ' mark(s) written, ' + (res.updated || 0) + ' replaced, ' + res.skipped + ' were already correct'
         + (res.errors.length ? ', <b>' + res.errors.length + ' refused</b>.' : ', nothing refused.') + '</div>'
-        + (reasons.length ? '<h4 style="margin:10px 0 4px">What was refused, by reason</h4><table style="width:100%;border-collapse:collapse;font-size:.85rem"><tbody>'
-            + reasons.map(r => '<tr><td style="padding:4px 6px"><b>' + esc(r) + '</b></td><td style="padding:4px 6px;width:70px;text-align:right">' + res.byReason[r] + '</td></tr>').join('')
+        + (reasons.length ? '<h4 style="margin:10px 0 4px">What was refused — and the one press that clears it</h4><table style="width:100%;border-collapse:collapse;font-size:.85rem"><tbody>'
+            + reasons.map(r => { const f = reasonFix(r);
+                return '<tr><td style="padding:6px 6px"><b>' + esc(r) + '</b></td>'
+                  + '<td style="padding:6px 6px;width:60px;text-align:right">' + res.byReason[r] + '</td>'
+                  + '<td style="padding:6px 6px;text-align:right"><button class="btn btn-sm btn-primary" onclick="' + f.call + '">' + esc(f.label) + '</button></td></tr>'; }).join('')
             + '</tbody></table>' : '')
         + (res.errors.length ? '<details style="margin-top:8px"><summary style="cursor:pointer;font-size:.84rem">The first few, in full</summary><pre style="white-space:pre-wrap;font-size:.8rem">' + esc(res.errors.slice(0, 12).join('\n')) + '</pre></details>' : '')
         + '<pre style="white-space:pre-wrap;font-size:.84rem;margin-top:8px">' + esc(A.reportText(res)) + '</pre>'
+        + stoppedNotice
         + '<p style="font-size:.82rem;color:#475569">Nothing was created: the push only writes into the Attendance heading you already have.</p>';
       run.end(html,
         (fixable ? '<button class="btn btn-primary" onclick="closeModal();RC.fixEverythingSafe()">🛠 Fix what was refused, then push again</button>' : '')
         + '<button class="btn btn-outline" onclick="closeModal();ResultProcessing.pushAttendanceScores()">↻ Push again</button>'
         + '<button class="btn btn-outline" onclick="closeModal()">Close</button>',
-        res.errors.length ? '🗓 Pushed — and exactly what was refused' : '✅ Attendance pushed');
+        res.stopped ? '✋ Stopped at your request — what was written is kept'
+          : res.errors.length ? '🗓 Pushed — and exactly what was refused' : '✅ Attendance pushed');
       try { this.auditNow(); } catch (_) { }
       return;
       try { if (global.RC && RC.sweepInventedColumns) await RC.sweepInventedColumns(); } catch (_) { }
+    },
+
+    /* ROUND 103 (item 7b) — the click behind each refused reason. Each of these runs
+       the repair that clears THAT reason, then pushes again, so the report the school
+       reads next is either empty or genuinely different. */
+    async fixAttendanceReason(kind){
+      const run = this._run('🛠 Clearing what was refused', 'One repair for the reason you pressed — then the push is tried again.');
+      const st = run.begin ? run.begin('Working') : null;
+      const done = [];
+      const problems = [];
+      try{
+        if(kind==='constraint' && global.SCWrite && SCWrite.forget){ SCWrite.forget(); done.push('the remembered write refusal was cleared — the next attempt uses the safest path again'); }
+        if(kind==='role'){
+          /* ROUND 103 AUDIT — `sc_whoami` does not exist in database/complete-schema.sql
+             (the RPC-argument audit named it), so this press reported "the role could not
+             be re-read" on a perfectly healthy database. The schema owns one role reader:
+             sc_current_role(). */
+          try{ const r = await S().rpc('sc_current_role'); done.push('your role on the server: ' + JSON.stringify((r && r.data) || 'unknown')); }
+          catch(_){ problems.push('the role could not be re-read — sign in again in a new tab'); }
+        }
+        if(kind==='max' || kind==='any'){
+          /* every heading that holds a mark above its own maximum, brought within it —
+             the original figures go to the recycle bin first (SCRepair does that) */
+          const colsR = await S().from('assessment_columns').select('id,name,max_mark,term,session').limit(4000);
+          const cols = (colsR && colsR.data) || [];
+          if(global.SCRepair && SCRepair.fixOverflowAndSetMax){
+            let fixed = 0;
+            for(const c of cols){
+              const mx = Number(c.max_mark||0); if(!(mx>0)) continue;
+              const r = await S().from('report_scores').select('id',{count:'exact',head:true}).eq('column_id',c.id).gt('score',mx);
+              if(r && !r.error && Number(r.count||0)>0){
+                const out = await SCRepair.fixOverflowAndSetMax(S(), {id:c.id, newMax:mx, oldMax:mx, mode:'cap'});
+                if(out && out.ok) fixed += Number(out.changed||0); else problems.push('“'+c.name+'”: '+(out&&out.errors&&out.errors[0]||'could not be capped'));
+              }
+            }
+            done.push(fixed ? fixed+' mark(s) brought within their heading maximum (originals in the recycle bin)' : 'no mark was above its maximum');
+          } else problems.push('the repair engine (column-repair.js) did not load — reload with Ctrl+Shift+R');
+        }
+        if(kind==='dup' || kind==='any'){
+          /* ROUND 103 AUDIT — this called whatever existed under a similar name and then
+             printed JSON.stringify() of the result, which told the school nothing. It now
+             calls the one merge that bins every copy first, and reports its OWN numbers. */
+          const db = S();
+          const ctx = { term: (this.audit && this.audit.term) || '', session: (this.audit && this.audit.session) || '' };
+          if(!db){ problems.push('no database connection'); }
+          else if(global.SCRepair && SCRepair.purgeDuplicates){
+            const out = await SCRepair.purgeDuplicates(db, ctx);
+            done.push('duplicate copies deleted: ' + Number(out.copiesDeleted||0)
+              + ' · empty copies removed: ' + Number(out.emptyDeleted||0)
+              + ' · copies kept in the recycle bin first: ' + Number(out.rowsBinned||0));
+            if(out.needMerge && out.needMerge.length) problems.push(out.needMerge.length + ' heading(s) hold DIFFERENT marks and cannot be merged automatically — open Report Cards → “Merge each pair into one column”');
+            if(out.errors && out.errors.length) problems.push(out.errors[0]);
+          } else if(kind==='dup') problems.push('the merge tool (column-repair.js) is not on this page — open Report Cards and press “Merge each pair into one column”');
+        }
+        if(kind==='blank'){
+          problems.push('a learner is missing a required detail (an admission number, a class or a name) — the roll screen is where that is corrected');
+        }
+      }catch(e){ problems.push(String(e.message||e)); }
+      if(st) st.end(done.length+' repair(s) run · '+problems.length+' note(s)');
+      const body = '<div class="notice" style="background:'+(problems.length?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+        + '<b>'+(problems.length?'Partly cleared — and exactly what is left':'✅ Cleared')+'</b></div>'
+        + (done.length?'<ul style="font-size:.85rem;margin:8px 0 0 18px">'+done.map(d=>'<li>'+esc(d)+'</li>').join('')+'</ul>':'')
+        + (problems.length?'<ul style="font-size:.85rem;margin:8px 0 0 18px;color:#7c2d12">'+problems.map(d=>'<li>'+esc(d)+'</li>').join('')+'</ul>':'')
+        + '<p style="font-size:.82rem;color:#475569;margin-top:8px">The push is tried again now, so the report you read next is a fresh count — not the one you just fixed.</p>';
+      run.end(body,
+        '<button class="btn btn-primary" onclick="closeModal();ResultProcessing.pushAttendanceScores()">↻ Push again</button>'
+        + (kind==='blank' ? '<button class="btn btn-outline" onclick="closeModal();location.href=\'students.html\'">👥 Open the roll</button>' : '')
+        + '<button class="btn btn-outline" onclick="closeModal()">Close</button>',
+        problems.length?'🛠 Partly cleared':'✅ Cleared');
     },
 
     async mount(hostId) {

@@ -15,6 +15,95 @@ const AssignmentCBT = {
     this.sb = client || window.sb || (typeof sb!=='undefined'?sb:null);
     if(!this.sb) return;
   },
+  /* ==================================================================
+     ROUND 103 (item 6b) + AUDIT — ONE WRITER FOR ASSIGNMENT MARKS.
+     ------------------------------------------------------------------
+     These two paths wrote with `upsert(row, { onConflict: 'cbt_exam_id,student_id,subject' })`
+     and, when that was refused, again with a two-column key, and then with a raw insert.
+     On a database without the matching unique index every one of those is refused with
+     "there is no unique or exclusion constraint matching the ON CONFLICT specification",
+     so the marks were never saved and the message the tutor saw blamed the network.
+     There is now one writer that cannot be refused for a missing constraint:
+       · it reads what the exam already holds (and refuses to use a read that stopped
+         early as proof that a row is missing);
+       · a legacy row with no subject is UPDATED IN PLACE by its id, so one learner
+         never ends up with two rows for one exam;
+       · everything else goes through SCWrite in one batch per key shape.
+     ================================================================== */
+  async _writeScores(rows){
+    const out = { ok:true, saved:0, written:0, unchanged:0, failed:0, errors:[], path:'SCWrite' };
+    rows = Array.isArray(rows) ? rows.filter(Boolean) : [];
+    if(!rows.length) return out;
+    const W = (typeof window!=='undefined') ? window.SCWrite : null;
+    if(!W || typeof W.upsert!=='function'){
+      /* an older build with no safe writer: keep the old ladder, and count only what
+         the database actually accepted */
+      out.path = 'legacy upsert';
+      for(const row of rows){
+        try{
+          let {error} = await this.sb.from('assignment_scores').upsert(row, {onConflict:'cbt_exam_id,student_id,subject'});
+          if(error) ({error} = await this.sb.from('assignment_scores').upsert(row, {onConflict:'cbt_exam_id,student_id'}));
+          if(error){ out.failed++; out.errors.push(String(error.message||error)); }
+          else { out.saved++; out.written++; }
+        }catch(e){ out.failed++; out.errors.push(String(e.message||e)); }
+      }
+      out.ok = out.failed===0;
+      return out;
+    }
+    const cbtId = rows[0].cbt_exam_id;
+    /* ONE read of what this exam already holds. If it stopped at the cap we do not use
+       it at all: a partial read cannot prove a row is absent. */
+    let existing = [], complete = false;
+    try{
+      const r = await this.sb.from('assignment_scores')
+        .select('id,cbt_exam_id,student_id,subject').eq('cbt_exam_id', cbtId).limit(20000);
+      if(!r || !r.error){ existing = (r && r.data) || []; complete = existing.length < 20000; }
+    }catch(_){ complete = false; }
+    const kOf = (sid, sub) => String(sid==null?'':sid) + '|' + String(sub==null?'':sub).trim().toLowerCase();
+    const by = new Map();
+    if(complete) existing.forEach(r => { const k = kOf(r.student_id, r.subject); if(!by.has(k)) by.set(k, r); });
+    const plain = [], legacy = [];
+    rows.forEach(row => {
+      let hit = complete ? by.get(kOf(row.student_id, row.subject)) : null;
+      if(!hit && complete && String(row.subject||'').trim()) hit = by.get(kOf(row.student_id, ''));
+      if(hit && hit.id && String(hit.subject==null?'':hit.subject).trim() !== String(row.subject==null?'':row.subject).trim())
+        legacy.push([hit, row]);
+      else plain.push(row);
+    });
+    /* a row that exists for this exam under no subject becomes this subject, once */
+    for(const [hit, row] of legacy){
+      try{
+        const u = await this.sb.from('assignment_scores').update(row).eq('id', hit.id);
+        if(u && u.error){ out.failed++; out.errors.push(String(u.error.message||u.error)); }
+        else { out.saved++; out.written++; out.path = out.path + ' + in-place update of a legacy row'; }
+      }catch(e){ out.failed++; out.errors.push(String(e.message||e)); }
+    }
+    const groups = [
+      [plain.filter(r => String(r.subject||'').trim()), ['cbt_exam_id','student_id','subject']],
+      [plain.filter(r => !String(r.subject||'').trim()), ['cbt_exam_id','student_id']]
+    ];
+    for(const [list, keyCols] of groups){
+      if(!list.length) continue;
+      try{
+        const w = await W.upsert(this.sb, 'assignment_scores', list, keyCols);
+        const bad = (w && w.failed) || [];
+        out.written += Number(w && w.written || 0);
+        out.unchanged += Number(w && w.unchanged || 0);
+        out.saved += Number(w && w.written || 0) + Number(w && w.unchanged || 0);
+        if(bad.length){
+          out.failed += bad.length;
+          bad.slice(0,3).forEach(f => out.errors.push(String((f && f.error) || 'refused')));
+        }
+        /* ROUND 103 AUDIT — the whole batch used to be counted as failed ON TOP of the
+           rows the writer had already named, so one refused mark was reported as two.
+           The batch is only blamed when the writer named no row at all. */
+        if(w && w.error && !w.written && !w.unchanged && !bad.length){ out.failed += list.length; out.errors.push(String(w.error)); }
+      }catch(e){ out.failed += list.length; out.errors.push(String(e.message||e)); }
+    }
+    out.ok = out.failed===0;
+    return out;
+  },
+
   esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;'); },
 
   isMidTermType(value){return ['ca','test','midterm','midtermtest','midtermca','midtermassessment','midtermcolumn'].includes(String(value||'').toLowerCase().replace(/[^a-z0-9]/g,''));},
@@ -150,7 +239,9 @@ const AssignmentCBT = {
     const byName=new Map((students||[]).map(s=>[norm(s.full_name), s]).filter(k=>k[0]));
     const isMulti = this.isMultiSubject(exam);
     const multiSubjects = isMulti ? this.getMultiSubjects(exam) : [];
-    let synced=0;
+    /* ROUND 103 (item 6b) — collected first, then written once, through the writer that
+       cannot be refused for a missing unique index. */
+    const toWrite=[];
     for(const res of (results||[])){
       let st = byAdm.get(norm(res.student_id_ref)) || byName.get(norm(res.student_name));
       if(!st) continue;
@@ -161,23 +252,16 @@ const AssignmentCBT = {
           const rawScore = Number(sd.score||0);
           const rawTotal = Number(sd.total||exam.max_score||10);
           const scaled = rawTotal ? Math.round((rawScore/rawTotal*Number(exam.max_score||10))*10)/10 : rawScore;
-          const row={assignment_id:assignId, cbt_exam_id:cbtExamId, student_id:st.id, student_id_ref:st.admission_no||res.student_id_ref||'', student_name:st.full_name, class:exam.class||'', subject:sub, term:exam.term||'', session:exam.session||'', score:scaled, max_score:Number(exam.max_score)||10};
-          // try subject-inclusive unique first
-          let {error}=await this.sb.from('assignment_scores').upsert(row, {onConflict:'cbt_exam_id,student_id,subject'});
-          if(error){
-            const {error:e2}=await this.sb.from('assignment_scores').upsert(row, {onConflict:'cbt_exam_id,student_id'});
-            if(!e2) synced++;
-          }else synced++;
+          toWrite.push({assignment_id:assignId, cbt_exam_id:cbtExamId, student_id:st.id, student_id_ref:st.admission_no||res.student_id_ref||'', student_name:st.full_name, class:exam.class||'', subject:sub, term:exam.term||'', session:exam.session||'', score:scaled, max_score:Number(exam.max_score)||10});
         }
       }else{
-        const row={assignment_id:assignId, cbt_exam_id:cbtExamId, student_id:st.id, student_id_ref:st.admission_no||res.student_id_ref||'', student_name:st.full_name, class:exam.class||'', subject:exam.subject||'', term:exam.term||'', session:exam.session||'', score:Number(res.score)||0, max_score:Number(res.total||exam.max_score)||10};
-        const {error}=await this.sb.from('assignment_scores').upsert(row, {onConflict:'cbt_exam_id,student_id,subject'});
-        if(!error) synced++;
-        else{
-          const {error:e2}=await this.sb.from('assignment_scores').upsert(row, {onConflict:'cbt_exam_id,student_id'});
-          if(!e2) synced++;
-        }
+        toWrite.push({assignment_id:assignId, cbt_exam_id:cbtExamId, student_id:st.id, student_id_ref:st.admission_no||res.student_id_ref||'', student_name:st.full_name, class:exam.class||'', subject:exam.subject||'', term:exam.term||'', session:exam.session||'', score:Number(res.score)||0, max_score:Number(res.total||exam.max_score)||10});
       }
+    }
+    const wrote = await this._writeScores(toWrite);
+    const synced = wrote.saved;
+    if(!wrote.ok && window.toast){
+      window.toast('CBT marks: ' + wrote.saved + ' saved, ' + wrote.failed + ' refused — ' + (wrote.errors[0]||'see the log'), 'warning', 12000);
     }
     return {ok:true, synced, total_results:(results||[]).length, assignment_id:assignId, subjects: isMulti ? multiSubjects : [exam.subject]};
   },
@@ -435,30 +519,16 @@ const AssignmentCBT = {
       }
     }
     if(!rows.length){ toast('No scores to save — all inputs blank. Auto-filled scores should appear; if not, ensure students have taken the CBT assignment and that matching (admission_no/full_name) succeeded.','warning',8000); return; }
-    let saved=0, failed=0;
-    for(const row of rows){
-      try{
-        // Try subject-inclusive unique first (V12.13: allows per-subject rows for multi-subject)
-        let {error}=await this.sb.from('assignment_scores').upsert(row, {onConflict:'cbt_exam_id,student_id,subject'});
-        if(error){
-          // Fallback to old unique (single-subject) + then try update
-          const {error:e2}=await this.sb.from('assignment_scores').upsert(row, {onConflict:'cbt_exam_id,student_id'});
-          if(e2){
-            // Last fallback: insert or update
-            const {error:e3}=await this.sb.from('assignment_scores').insert(row);
-            if(e3){
-              const upd = isMulti ? await this.sb.from('assignment_scores').update({score:row.score, max_score:row.max_score, student_name:row.student_name, student_id_ref:row.student_id_ref}).eq('cbt_exam_id',cbtId).eq('student_id',row.student_id).eq('subject',row.subject)
-                : await this.sb.from('assignment_scores').update({score:row.score, max_score:row.max_score}).eq('cbt_exam_id',cbtId).eq('student_id',row.student_id);
-              if(upd.error){ failed++; errors.push(upd.error.message); continue; }
-            }
-          }
-        }
-        saved++;
-      }catch(e){ failed++; errors.push(e.message||String(e)); }
-    }
+    /* ROUND 103 (item 6b) — the same one writer as the sync path. The old ladder tried
+       two ON CONFLICT keys and then a raw insert, so on a database without the index
+       every learner was refused and the tutor was told the save had failed for no
+       stated reason. `saved` is now what the database confirmed, not rows attempted. */
+    const wrote = await this._writeScores(rows);
+    const saved = wrote.saved, failed = wrote.failed;
+    (wrote.errors||[]).forEach(e => errors.push(e));
     closeModal();
     if(saved===0){
-      toast(`❌ Saved 0 scores — errors: ${errors.slice(0,3).join(' | ')} — Check RLS (is_staff) and that assignment_scores.cbt_exam_id + assignment_scores_cbt_subject_unique exists (run v12.13 SQL).`, 'danger', 10000);
+      toast(`❌ Saved 0 scores — errors: ${errors.slice(0,3).join(' | ')} — Nothing was written. The causes are named above: a mark above the maximum, a learner who does not belong to this class, or an account without write permission on assignment_scores.`, 'danger', 10000);
       this.log(`❌ Saved 0 scores for CBT assignment ${cbtId} — errors: ${errors.join(' | ')}`, 'error');
     }else{
       const subjInfo = isMulti ? ` per subject (${[...new Set(rows.map(r=>r.subject))].join(', ')})` : '';

@@ -58,6 +58,11 @@
     var s = Math.max(0, Math.round((nowMs() - t0) / 1000));
     return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's';
   }
+  /* seconds -> "45s" / "1m 20s", for a duration that is not measured from a start instant */
+  function dur(n) {
+    var s = Math.max(0, Math.round(Number(n) || 0));
+    return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+  }
 
   /* ==========================================================================
      SCRun — the progress dialog.
@@ -229,7 +234,29 @@
     this.paint();
     return {
       note: function (t) { s.note = String(t == null ? '' : t); self.paint(); },
-      count: function (d, t) { s.count = (t == null ? String(d) : num(d) + ' / ' + num(t)); self.pct = Math.max(self.pct, self._share()); self.paint(); },
+      /* ROUND 103 AUDIT — a long push printed "3,200 / 9,000" while the bar sat at the
+         percentage of FINISHED STEPS (0 % for a one-step run) and nothing said how long
+         was left: the school read a frozen bar as a hung screen. The bar now moves with
+         the count inside the step it is on, and the count carries an estimate once there
+         is enough of it to divide by. */
+      count: function (d, t) {
+        var tot = (t == null ? NaN : Number(t));
+        s.count = (t == null ? String(d) : num(d) + ' / ' + num(t));
+        if (isFinite(tot) && tot > 0) {
+          s.frac = Math.max(0, Math.min(1, num(d) / tot));
+          var of = Math.max(1, self.of || self.steps.length || 1);
+          var done = self.steps.filter(function (x) { return x.state === 'done' || x.state === 'fail'; }).length;
+          self.pct = Math.max(self.pct, Math.min(99, Math.round(100 * done / of + 100 * s.frac / of)));
+          if (s.frac >= 0.05 && s.frac < 1) {
+            var spent = Math.max(0, (nowMs() - s.t0) / 1000);
+            var left = spent * (1 - s.frac) / s.frac;
+            if (isFinite(left) && left >= 1) s.count += ' · about ' + dur(left) + ' left';
+          }
+        } else {
+          self.pct = Math.max(self.pct, self._share());
+        }
+        self.paint();
+      },
       end: function (t) { s.state = 'done'; s.note = t || s.note; s.ms = nowMs() - s.t0; self.pct = self._share(); self.paint(); },
       fail: function (t) { s.state = 'fail'; s.note = String(t || 'failed'); s.ms = nowMs() - s.t0; self.paint(); }
     };

@@ -283,34 +283,74 @@
     var writes = p.lines.filter(function (l) { return l.action === 'write'; });
     if (!writes.length) { res.ok = false; res.errors.push('the plan has no writable line — nothing would change'); return res; }
 
+    /* ROUND 103 — ONE BATCHED WRITE INSTEAD OF ONE REQUEST PER MARK.
+       This loop used to call `upsert(..., { onConflict: 'column_id,student_id' })`
+       for every single mark. On a database without that unique index every one of
+       them was refused with "there is no unique or exclusion constraint matching the
+       ON CONFLICT specification", so the whole push wrote nothing and printed the
+       same wall on every rerun. The rows are now written in one pass by SCWrite:
+       read once, update only what differs, insert only what is missing. */
+    var rowsToWrite = [], lineByKey = {}, KEYC = ['column_id', 'student_id_ref', 'student_name', 'class', 'subject', 'term', 'session'];
+    function kk(o) { return [o.column_id, o.student_id_ref, o.student_name, o.class, o.subject, o.term, o.session].map(function (v) { return v == null ? '' : String(v); }).join('\u001f'); }
     for (var i = 0; i < writes.length; i++) {
       var l = writes[i];
       var bucket = res.perCategory[l.category] || (res.perCategory[l.category] = { written: 0, failed: 0, skipped: 0, columns: {}, reasons: [] });
       if (!l.column) { bucket.skipped++; res.skipped++; continue; }
-      try {
-        var r = await sb.from('report_scores').upsert({
-          column_id: l.column, student_id: l.student, student_name: l.name,
-          class: p.klass, subject: l.subject, term: p.term, session: p.session,
-          score: l.score, source: 'push:' + l.category, updated_at: new Date().toISOString()
-        }, { onConflict: 'column_id,student_id' });
-        if (r && r.error) {
-          bucket.failed++; res.failed++;
-          bucket.reasons.push((l.name || l.student) + ' / ' + l.subject + ': ' + r.error.message);
-          res.errors.push(l.name + ' / ' + l.subject + ': ' + r.error.message);
-          res.notWritten.push(l);
-        } else {
-          bucket.written++; res.written++;
-          bucket.columns[l.column] = (bucket.columns[l.column] || 0) + 1;
-          if (opts.onProgress) opts.onProgress(res.written, writes.length);
-        }
-      } catch (e) {
-        bucket.failed++; res.failed++;
-        var msg = (e && e.message) || String(e);
-        bucket.reasons.push((l.name || l.student) + ' / ' + l.subject + ': ' + msg);
-        res.errors.push((l.name || l.student) + ' / ' + l.subject + ': ' + msg);
-        res.notWritten.push(l);
-      }
+      var row = {
+        /* ROUND 103 AUDIT — `student_id` was dropped from the row by the batched rewrite.
+           The old per-row write carried it (it was even part of the ON CONFLICT key), and
+           the read-back below proves the push by matching column + student_id. Without it
+           every push wrote rows whose student_id was NULL, the proof could never match, and
+           the module declared its own successful push untrustworthy. */
+        column_id: l.column, student_id: l.studentId || l.student || null, student_id_ref: l.student, student_name: l.name,
+        class: p.klass, subject: l.subject, term: p.term, session: p.session,
+        score: l.score, source: 'push:' + l.category, updated_at: new Date().toISOString()
+      };
+      rowsToWrite.push(row); lineByKey[kk(row)] = { line: l, bucket: bucket };
     }
+
+    var w = { written: 0, inserted: 0, updated: 0, unchanged: 0, failed: [] };
+    try {
+      /* ROUND 103 AUDIT — `root` does not exist inside this factory: the UMD wrapper's
+         parameter is not in scope here, so evaluating `root.SCWrite` threw a
+         ReferenceError, the catch below turned it into "every line failed", and the whole
+         push reported 0 written. The safe writer is looked up on the same global the rest
+         of the module uses. */
+      var _G = (typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null));
+      if (_G && _G.SCWrite && _G.SCWrite.upsert) w = await _G.SCWrite.upsert(sb, 'report_scores', rowsToWrite, KEYC);
+      else {   /* no SCWrite on this page: one upsert for the whole batch, still no per-row wall */
+        var one = await sb.from('report_scores').upsert(rowsToWrite, { onConflict: KEYC.join(',') });
+        if (one && one.error) w = { written: 0, unchanged: 0, failed: rowsToWrite.map(function (r) { return { row: r, error: one.error.message }; }) };
+        else w = { written: rowsToWrite.length, unchanged: 0, failed: [] };
+      }
+    } catch (e) {
+      w = { written: 0, unchanged: 0, failed: rowsToWrite.map(function (r) { return { row: r, error: (e && e.message) || String(e) }; }) };
+    }
+
+    var doneKeys = {};
+    (w.failed || []).forEach(function (f) {
+      var key = f.row ? kk(f.row) : null;
+      var rec = key ? lineByKey[key] : null;
+      var msg = String(f.error || 'refused');
+      if (rec) {
+        rec.bucket.failed++; res.failed++;
+        rec.bucket.reasons.push((rec.line.name || rec.line.student) + ' / ' + rec.line.subject + ': ' + msg);
+        res.errors.push((rec.line.name || rec.line.student) + ' / ' + rec.line.subject + ': ' + msg);
+        res.notWritten.push(rec.line);
+        if (key) doneKeys[key] = 1;
+      } else {
+        res.failed++; res.errors.push(msg);
+      }
+    });
+    rowsToWrite.forEach(function (row) {
+      var key = kk(row); if (doneKeys[key]) return;
+      var rec = lineByKey[key]; if (!rec) return;
+      rec.bucket.written++; res.written++;
+      rec.bucket.columns[row.column_id] = (rec.bucket.columns[row.column_id] || 0) + 1;
+    });
+    res.unchanged = w.unchanged || 0;
+    res.writtenNote = (w.inserted ? w.inserted + ' new, ' : '') + (w.updated ? w.updated + ' corrected, ' : '') + (w.unchanged || 0) + ' already correct';
+    if (opts.onProgress) opts.onProgress(res.written, writes.length);
 
     /* PROOF: read the marks back. A push that cannot be read back is not a pass. */
     if (opts.verify !== false && res.written && sb && sb.from) {
@@ -320,12 +360,19 @@
           return a;
         }, []);
         if (cols.length) {
-          var back = await sb.from('report_scores').select('column_id,student_id,score').in('column_id', cols).limit(20000);
+          var back = await sb.from('report_scores').select('column_id,student_id,student_id_ref,score').in('column_id', cols).limit(20000);
           var got = {};
-          ((back && back.data) || []).forEach(function (row) { got[String(row.column_id) + '|' + String(row.student_id)] = num(row.score); });
+          ((back && back.data) || []).forEach(function (row) {
+            var v = num(row.score);
+            if (row.student_id != null) got[String(row.column_id) + '|' + String(row.student_id)] = v;
+            /* a row written by an older build has only the admission number */
+            if (row.student_id_ref != null) got[String(row.column_id) + '|ref|' + String(row.student_id_ref)] = v;
+          });
           writes.forEach(function (l) {
             var v = got[String(l.column) + '|' + String(l.student)];
-            if (v !== null && v === num(l.score)) res.verified++;
+            var vRef = got[String(l.column) + '|ref|' + String(l.student)];
+            var proved = (v != null && v === num(l.score)) || (vRef != null && vRef === num(l.score));
+            if (proved) res.verified++;
           });
         }
       } catch (e) { res.errors.push('read-back failed: ' + ((e && e.message) || e)); }

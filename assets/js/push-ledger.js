@@ -200,18 +200,37 @@
       } catch (e) { serverError = String(e.message || e); }
     }
     if (!saved) {
-      /* per-row so ONE bad row cannot hide the other nineteen */
-      for (const row of rows) {
-        try {
-          const q = await db.from(table).upsert(row, { onConflict: conflict });
-          if (q && q.error) { blocked++; serverError = serverError || q.error.message; }
-          else saved++;
-        } catch (e) { blocked++; serverError = serverError || String(e.message || e); }
-      }
+      /* ROUND 103 — NOT per-row, and NOT ON CONFLICT.
+         One `upsert(row, { onConflict })` per mark is what produced "there is no
+         unique or exclusion constraint matching the ON CONFLICT specification" once
+         for every learner, and wrote nothing. SCWrite reads what is already stored and
+         writes only what is missing or different — in batches, on any database. */
+      const keyCols = String(conflict).split(',').map(x => x.trim()).filter(Boolean);
+      try {
+        const W = global.SCWrite;
+        if (W && W.upsert) {
+          const w = await W.upsert(db, table, rows, keyCols);
+          saved = w.written || 0;
+          out.unchanged = w.unchanged || 0;
+          blocked = (w.failed || []).length;
+          out.failedRows = (w.failed || []).slice(0, 20);
+          /* ROUND 103 AUDIT — "already correct" is not "written". Counting unchanged rows
+             as written made a rerun that changed nothing report a full write, which is
+             precisely the claim this module exists to make impossible. */
+          if (!saved && !out.unchanged) serverError = serverError || w.error || 'No row was written.';
+          if (w.truncated) out.truncated = true;
+        } else {
+          const q = await db.from(table).upsert(rows, { onConflict: conflict });
+          if (q && q.error) { blocked = rows.length; serverError = serverError || q.error.message; }
+          else saved = rows.length;
+        }
+      } catch (e) { blocked = rows.length; serverError = serverError || String(e.message || e); }
     }
     out.written = saved;
     out.blocked = blocked;
-    if (!saved) { out.error = serverError || 'No row was written.'; return out; }
+    /* a write that found everything already correct is a SUCCESS with zero writes */
+    if (!saved && out.unchanged) { out.ok = true; out.note = 'every one of ' + out.unchanged + ' row(s) was already exactly right — nothing needed writing'; }
+    if (!saved && !out.unchanged) { out.error = serverError || 'No row was written.'; return out; }
 
     /* THE READ-BACK — the same columns, the same period, the same students */
     out.verified = 0;

@@ -1090,7 +1090,10 @@ const Super = {
                           box, 'front', canvas);
     },
     html(person, opts) {
-      const s = Super.school || {};
+      /* ROUND 103 AUDIT — the flyer is drawn as soon as the page renders, which can be
+         before Super.init() has handed it the school; it then fell back to “Our School”
+         on the very page that knows its own name. */
+      const s = Super.school || (typeof window !== 'undefined' && window.SCHOOL) || {};
       /* when a box is supplied the card FILLS it; otherwise it keeps the
          legacy auto-sized behaviour so nothing that already calls html()
          without opts changes appearance. */
@@ -1574,7 +1577,10 @@ const Super = {
     },
     backHtml(person, opts) {
       opts = opts || {};
-      const s = Super.school || {};
+      /* ROUND 103 AUDIT — the flyer is drawn as soon as the page renders, which can be
+         before Super.init() has handed it the school; it then fell back to “Our School”
+         on the very page that knows its own name. */
+      const s = Super.school || (typeof window !== 'undefined' && window.SCHOOL) || {};
       const isStaff = (person.type === 'staff');
       const portrait = this.backAspect(opts) === 'portrait';
       /* V12.77 (round 21, items 1 & 2) — WHICH BACK BELONGS TO WHICH FRONT.
@@ -1936,7 +1942,10 @@ const Super = {
   cert: {
     code() { const c = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = 'SC-'; for (let i = 0; i < 8; i++) s += c[Math.floor(Math.random() * c.length)]; return s; },
     html(opts) {
-      const s = Super.school || {}; const code = opts.code || this.code();
+      /* ROUND 103 AUDIT — the flyer is drawn as soon as the page renders, which can be
+         before Super.init() has handed it the school; it then fell back to “Our School”
+         on the very page that knows its own name. */
+      const s = Super.school || (typeof window !== 'undefined' && window.SCHOOL) || {}; const code = opts.code || this.code();
       return `<div class="sc-cert" style="width:800px;max-width:96vw;border:10px solid var(--primary,#4f46e5);padding:40px;text-align:center;font-family:Georgia,serif;background:#fff">
         <img src="assets/img/logo.${(s.logoExt || 'svg')}" style="width:70px;height:70px;border-radius:12px;object-fit:contain" alt="">
         <h1 style="margin:10px 0 4px">${Super.esc(s.name || 'School')}</h1>
@@ -1977,7 +1986,10 @@ const Super = {
     },
     SIZES: { a4portrait:{w:620,minh:860}, a5portrait:{w:520,minh:720}, square:{w:600,minh:600}, story:{w:480,minh:850}, landscape:{w:760,minh:480} },
     defaults() {
-      const s = Super.school || {};
+      /* ROUND 103 AUDIT — the flyer is drawn as soon as the page renders, which can be
+         before Super.init() has handed it the school; it then fell back to “Our School”
+         on the very page that knows its own name. */
+      const s = Super.school || (typeof window !== 'undefined' && window.SCHOOL) || {};
       return {
         title: s.name || 'Our School',
         tagline: s.motto || 'Excellence in Education',
@@ -1993,7 +2005,10 @@ const Super = {
     },
     html(o) {
       o = Object.assign(this.defaults(), o || {});
-      const s = Super.school || {};
+      /* ROUND 103 AUDIT — the flyer is drawn as soon as the page renders, which can be
+         before Super.init() has handed it the school; it then fell back to “Our School”
+         on the very page that knows its own name. */
+      const s = Super.school || (typeof window !== 'undefined' && window.SCHOOL) || {};
       const logo = `assets/img/logo.${(s.logoExt || 'svg')}`;
       const bullets = (o.bullets || []).map(b => `<p style="margin:7px 0;display:flex;align-items:flex-start;gap:8px"><span style="color:${o.ac};font-weight:900">✓</span><span>${Super.esc(b)}</span></p>`).join('');
       const contact = o.contactBar !== false ? `<div style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.25)"><p style="font-weight:700;margin:4px 0">Tel: ${Super.esc(s.phone || '')} &nbsp; ✉️ ${Super.esc(s.email || '')}</p><p style="font-size:.78rem;opacity:.9;margin:0">📍 ${Super.esc(s.address || '')}</p></div>` : '';

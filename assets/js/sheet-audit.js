@@ -80,7 +80,7 @@
     return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
   }
   function canon(v) {
-    if (G.SCSubjects && G.SCSubjects.canonical) { try { return root.SCSubjects.canonical(v); } catch (_) { } }
+    if (G.SCSubjects && G.SCSubjects.canonical) { try { return G.SCSubjects.canonical(v); } catch (_) { } }
     return k(v);
   }
   /* two headings are the same subject when their canonical keys match, or when one
@@ -103,7 +103,7 @@
   }
   function machineHeading(name) {
     var n = String(name || '');
-    if (G.SCSubjects && G.SCSubjects.machineMade) { try { if (root.SCSubjects.machineMade({ name: n })) return true; } catch (_) { } }
+    if (G.SCSubjects && G.SCSubjects.machineMade) { try { if (G.SCSubjects.machineMade({ name: n })) return true; } catch (_) { } }
     return /^multi[\s_-]*subject/i.test(n) || /^section\s+[a-z]\b/i.test(n) || /^subject\s*\d+$/i.test(n);
   }
   function gradeOf(pct) {
@@ -256,7 +256,13 @@
       var twin = Object.keys(seenNames).filter(function (n) { return sameish(n, s.name, { register: regSet }); });
       if (twin.length) add('warning', 'duplicate-subject', 'one subject is printed twice under two spellings: "' + twin[0] + '" and "' + s.name + '" — merge them to one heading');
       seenNames[s.name] = 1;
-      if (!regSet[K] && !regCanon[c]) {
+      /* ROUND 103 — "ATTENDANCE is not a registered subject" was a blocker on every
+         class. It is not a subject and it is not missing: the card prints it as a
+         column (max 5), the register fills it, and the sheet prints it beside the
+         subjects. A system heading is checked for blanks, never for registration. */
+      var isSystemHeading = /^(attendance|present|punctuality|conduct|behaviour|behavior)$/i.test(String(s.name || '').trim())
+        || (function () { try { return !!(window.SCRepair && SCRepair.roleOf && SCRepair.roleOf(s.name) && SCRepair.roleOf(s.name) !== 'subject'); } catch (_) { return false; } })();
+      if (!isSystemHeading && !regSet[K] && !regCanon[c]) {
         var carries = parsed.rows.some(function (r) { return num(r.cells[s.name]) !== null; });
         add(carries ? 'warning' : 'blocker', 'unregistered-subject',
           'heading "' + s.name + '" is not a registered subject' + (carries ? ' and carries marks — map it to its real subject' : ' and carries no marks — remove it'), null);
@@ -273,8 +279,20 @@
         var sum = vals.reduce(function (a, b) { return a + b; }, 0);
         if (Math.abs(sum - r.total) > 0.6) add('blocker', 'total-mismatch', r.name + ': TOTAL ' + r.total + ' but the subject figures add up to ' + Math.round(sum * 10) / 10, r.name);
         if (r.avg !== null) {
-          var avg = sum / vals.length;
-          if (Math.abs(avg - r.avg) > 0.6) add('blocker', 'average-mismatch', r.name + ': AVG ' + r.avg + '% but ' + Math.round(sum * 10) / 10 + ' ÷ ' + vals.length + ' = ' + Math.round(avg * 10) / 10 + '%', r.name);
+          /* ROUND 103 — THE AVERAGE WAS DIVIDED BY THE WRONG NUMBER.
+             The sheet divides the term's total by the number of subjects the card
+             prints (sixteen). This check divided by the number of subjects that
+             happened to carry a mark (one), so a correct card was reported as a
+             blocker nineteen times: "AVG 15.2% but 16 ÷ 1 = 16%". A figure is only
+             wrong when it matches NEITHER denominator — the card's own count and the
+             count of graded subjects — and the message now shows both. */
+          var printedN = parsed.subjects.length || 0;
+          var cands = [];
+          if (vals.length) cands.push(sum / vals.length);
+          if (printedN && printedN !== vals.length) cands.push(sum / printedN);
+          var agrees = cands.some(function (a) { return Math.abs(a - r.avg) <= 0.6; });
+          var shown = cands.map(function (a, ix) { return Math.round(sum * 10) / 10 + ' ÷ ' + (ix === 0 ? vals.length : printedN) + ' = ' + Math.round(a * 10) / 10; }).join(' or ');
+          if (!agrees) add('blocker', 'average-mismatch', r.name + ': AVG ' + r.avg + '% but ' + shown + '%', r.name);
         }
         if (r.grade && r.grade.length <= 2 && r.avg !== null && gradeOf(r.avg) !== String(r.grade).trim().toUpperCase()) {
           add('warning', 'grade-mismatch', r.name + ': grade ' + r.grade + ' does not match ' + r.avg + '% (should be ' + gradeOf(r.avg) + ')', r.name);
