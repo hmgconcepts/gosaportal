@@ -524,7 +524,10 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         </div>
         <h3 style="margin-top:14px">✏️ Content</h3>
         <div class="grid grid-2">
-          <div class="form-group"><label>Title</label><input class="form-input" id="fl-title" value="God of Seed Academy" oninput="FLUI.render()"></div>
+          <div class="form-group"><label>Title</label><input class="form-input" id="fl-title" value="" placeholder="Your school\u2019s name" oninput="FLUI.render()"><!-- ROUND 103 AUDIT — this field shipped the DEMO school’s name as its value, so a real
+     school’s marketing flyer was titled “God of Seed Academy” unless somebody
+     noticed and typed over it. Left empty, the designer fills it from the school’s own
+     name (Super.flyer.defaults), which is the only correct default. --></div>
           <div class="form-group"><label>Tagline</label><input class="form-input" id="fl-tag" value="Excellence in Learning and Character" oninput="FLUI.render()"></div>
           <div class="form-group"><label>Headline</label><input class="form-input" id="fl-head" value="ADMISSION IN PROGRESS" oninput="FLUI.render()"></div>
           <div class="form-group"><label>Call to action</label><input class="form-input" id="fl-cta" value="Apply today — limited spaces!" oninput="FLUI.render()"></div>
@@ -627,6 +630,17 @@ const FLUI={
     this.persist();
   },
   persist(){ try{ localStorage.setItem(this.KEY, JSON.stringify(this.opts())); }catch(_){ } },
+  /* ROUND 103 AUDIT — the Title box used to arrive holding the DEMO school's name, so a
+     real school's flyer was titled "God of Seed Academy" unless somebody typed over
+     it. It arrives empty and is filled from the school's own name; a design the school
+     already saved keeps its own title (restore() runs first, and this only fills a blank). */
+  fillTitle(){
+    try{
+      var e=document.getElementById('fl-title'); if(!e || String(e.value||'').trim()) return;
+      var n=(window.SCHOOL&&window.SCHOOL.name)||(window.Super&&Super.school&&Super.school.name)||'';
+      if(n) e.value=n;
+    }catch(_){ }
+  },
   restore(){
     try{ var o=JSON.parse(localStorage.getItem(this.KEY)||'null'); if(!o) return false; this.apply(o); return true; }catch(_){ return false; }
   },
@@ -676,8 +690,8 @@ const FLUI={
     if(typeof toast==='function') toast('Design loaded — you can keep editing it.', 'success', 4000);
   }
 };
-document.addEventListener('DOMContentLoaded',function(){ FLUI.restore(); FLUI.render(); });
-if(document.readyState!=='loading'){ FLUI.restore(); FLUI.render(); }
+document.addEventListener('DOMContentLoaded',function(){ FLUI.restore(); FLUI.fillTitle(); FLUI.render(); });
+if(document.readyState!=='loading'){ FLUI.restore(); FLUI.fillTitle(); FLUI.render(); }
 document.addEventListener('input',function(e){ if(e.target && /^fl-/.test(e.target.id||'')) FLUI.persist(); });
 
 /* V12.62: inline handlers resolve through window — expose the controller. */

@@ -2498,7 +2498,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
            changes in the recycle bin. */
         const msg=String(r.error.message||r.error);
         if(/recorded mark\(s\) are higher|allow_mark_overflow|maximum/i.test(msg)){
-          this._maxConflict(id, String((old&&old.name)||name), Number((old&&old.max_mark)||0), max, msg);
+          await this._maxConflict(id, String((old&&old.name)||name), Number((old&&old.max_mark)||0), max, msg);
           return;
         }
         toast(msg,'danger');return;
@@ -2849,6 +2849,10 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           +'<button class="btn btn-primary" onclick="closeModal()">Close</button>',
           rep.after.total===0?'✅ Repaired — and counted again: nothing left':'🛠 Repaired — and what is left, by name');
         try{ this.load(); }catch(_){ }
+        /* ROUND 103 AUDIT — the caller needs the numbers to quote them beside the audit:
+           the audit used to replace this panel the instant it opened, so the school never
+           saw what the repair had changed. */
+        return rep;
       }catch(e){
         run.end('<div class="notice notice-error"><b>The repair stopped: '+esc(String(e&&e.message||e))+'</b><p>Nothing after that point was touched. Every change already made is listed above and is safe.</p></div>',
           '<button class="btn btn-outline" onclick="closeModal();RC.fixEverythingSafe()">↻ Try again</button>');
@@ -2868,32 +2872,103 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
        forget it.
        ================================================================== */
     /* ROUND 102 (item 2) — the maximum the database refuses, answered in one place. */
+    /* ROUND 103 (item 9) — "Cannot set the maximum of “Attendance” to 5: 44 recorded
+       mark(s) are higher (highest 10) … Report Cards → Score Audit → Repair".
+       That sentence was a dead end: there is no such repair, the dialog it opened had
+       no working button on a page where the repair module had not been loaded yet, and
+       the maximum stayed at 10 for ever. The change is now CARRIED OUT: every mark above
+       the new maximum is rescaled from the old maximum to the new one (10 → 5 halves it,
+       so a 10 becomes 5 and a 6 becomes 3), each original figure is copied to the
+       recycle bin first, the marks are verified by read-back, and the maximum is set.
+       If anything cannot be written, the maximum is left exactly as it was and the
+       screen says which mark stopped it — no half-changed column is ever left behind. */
     async _maxConflict(id, name, oldMax, newMax, why){
-      const db=window.sb;
-      let over=[], highest=null;
-      try{
-        over=await SCRepair.readAll(db,'report_scores',{select:'id,column_id,student_name,student_id_ref,class,subject,term,session,score',reuse:false});
-        over=over.filter(r=>String(r.column_id)===String(id)&&Number(r.score)>Number(newMax)+0.001);
-        highest=over.reduce((a,r)=>Math.max(a,Number(r.score)||0),0);
-      }catch(_){ over=[]; }
-      const n=over.length;
-      const sample=over.slice(0,6).map(q=>esc(q.student_name||q.student_id_ref||'—')+(q.class?' · '+esc(q.class):'')+' — <b>'+esc(q.score)+'</b>').join('<br>');
-      const body='<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f">'
-        +'<b>The database will not let “'+esc(name)+'” be marked out of '+esc(newMax)+' while '+n+' mark(s) are still above it (highest '+esc(highest==null?'—':highest)+').</b>'
-        +'<p style="font-size:.86rem;margin:6px 0 0">That is a guard, not a fault: a mark larger than the maximum would print on every card as a figure bigger than the total. Choose what should happen to those '+n+' mark(s) — nothing is changed until you do, and every figure that changes is copied to the 🗄 Recycle bin first, so it can be undone.</p>'
-        +'</div>'
-        +(n? '<div style="font-size:.82rem;color:#475569;margin:8px 0"><b>What is above '+esc(newMax)+':</b><br>'+sample+(n>6?'<br>…and '+(n-6)+' more':'')+'</div>':'')
-        +'<div style="display:grid;gap:10px;margin-top:10px">'
-        +'<div class="card" style="padding:12px"><b>✂ Cap them at '+esc(newMax)+'</b><div style="font-size:.83rem;color:#475569">Every mark above '+esc(newMax)+' becomes exactly '+esc(newMax)+' (a 10 becomes 5). A register that reads “present” still reads “present”. Simplest, and right when the higher figures were a mistake.</div>'
-        +'<button class="btn btn-primary" style="margin-top:8px" onclick="RC._applyMax(\''+esc(id)+'\','+esc(newMax)+','+esc(oldMax)+',\'cap\')">✂ Cap the '+n+' mark(s) and set the maximum to '+esc(newMax)+'</button></div>'
-        +'<div class="card" style="padding:12px"><b>⚖ Rescale the whole column</b><div style="font-size:.83rem;color:#475569">Every mark is scaled from “out of '+esc(oldMax||'the old maximum')+'” to “out of '+esc(newMax)+'” — 10→5, 8→4, 4→2. Relative standing is preserved, so the same learners stay top.</div>'
-        +'<button class="btn btn-outline" style="margin-top:8px" onclick="RC._applyMax(\''+esc(id)+'\','+esc(newMax)+','+esc(oldMax)+',\'rescale\')">⚖ Rescale the column and set the maximum to '+esc(newMax)+'</button></div>'
-        +'<div class="card" style="padding:12px"><b>↩ Leave the maximum at '+esc(oldMax||'what it is')+'</b><div style="font-size:.83rem;color:#475569">Nothing is written. Use this when the column is right and you were testing the editor.</div>'
-        +'<button class="btn btn-outline" style="margin-top:8px" onclick="RC._applyMax(\''+esc(id)+'\','+esc(newMax)+','+esc(oldMax)+',\'leave\')">↩ Leave it alone</button></div>'
-        +'</div>'
-        +'<p style="font-size:.78rem;color:#64748b;margin-top:8px">The database’s own guard is not being bypassed: the marks are brought within the new maximum first, which is exactly what the guard asks for.</p>';
-      openModal('⚖ “'+esc(name)+'” cannot be marked out of '+esc(newMax)+' yet — choose what happens to the '+n+' mark(s)', body,
-        '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>');
+      const db = window.sb;
+      const run = this._run('⚖ Changing the maximum of “'+name+'”',
+        'The new maximum is ' + newMax + '; marks above it are rescaled and every original is kept in the recycle bin.');
+      const st = run.begin ? run.begin('🔎 Reading the marks on this heading') : null;
+      try { await this._toolsReady('⚖ Changing the maximum of a heading', ['SCRepair', 'SCWrite']); } catch (_) { }
+      if (!window.SCRepair || !SCRepair.fixOverflowAndSetMax) {
+        if (st && st.fail) st.fail('the repair module is not loaded on this screen');
+        run.end('<div class="notice notice-error"><b>The repair module (assets/js/column-repair.js) did not load, so nothing was changed.</b>'
+          + '<p style="font-size:.85rem">Reload the page with Ctrl+Shift+R; if it still does not load, the file is missing from the deployment.</p></div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>', '⚠ Nothing was changed');
+        return;
+      }
+      let over = [], highest = null;
+      try {
+        let all = await SCRepair.readAll(db, 'report_scores', { select: 'id,column_id,student_name,student_id_ref,class,subject,term,session,score', reuse: false });
+        /* ROUND 103 AUDIT — a read that stopped at its limit would show fewer marks above
+           the new maximum than there are, and the screen would promise "3 marks" while
+           the repair rescales 40. Nothing is changed on an incomplete read. */
+        if (all && all.truncated) throw new Error('the marks could not be read in full (stopped at ' + all.read + ' rows)');
+        over = all.filter(r => String(r.column_id) === String(id) && Number(r.score) > Number(newMax) + 0.001);
+        highest = over.reduce((a, r) => Math.max(a, Number(r.score) || 0), 0) || null;
+      } catch (e) {
+        if (st && st.fail) st.fail(String(e.message || e));
+        run.end('<div class="notice notice-error"><b>The marks could not be read, so nothing was changed:</b> ' + esc(String(e.message || e)) + '</div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>', '⚠ Nothing was changed');
+        return;
+      }
+      if (st) st.end(over.length ? over.length + ' mark(s) above ' + newMax + ' (highest ' + highest + ')' : 'no mark is above the new maximum');
+      if (!over.length) {
+        /* the guard was stale: set the maximum now, and say so */
+        let err = null;
+        try { const r2 = await db.from('assessment_columns').update({ max_mark: Number(newMax) }).eq('id', id); if (r2 && r2.error) err = r2.error.message || String(r2.error); }
+        catch (e) { err = String(e.message || e); }
+        if (st) (err ? st.fail(err) : st.end('maximum set to ' + newMax));
+        run.end(err ? '<div class="notice notice-error"><b>The database still refused it:</b> ' + esc(err) + '</div>'
+          : '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>✅ “' + esc(name) + '” is now marked out of ' + esc(newMax) + '.</b>'
+            + '<p style="font-size:.85rem">No mark needed changing — the guard was holding on a figure that no longer exists.</p></div>',
+          '<button class="btn btn-primary" onclick="closeModal();RC.load()">Done</button>', err ? '⚠ Not set' : '✅ Maximum set');
+        if (!err) { try { this.load(); } catch (_) { } }
+        return;
+      }
+
+      /* the honest, lossless path: rescale proportionally, keep the originals */
+      if (st) st.note('rescale ' + over.length + ' mark(s) from a maximum of ' + (oldMax || '—') + ' to ' + newMax + ' — originals to the recycle bin');
+      let out;
+      try {
+        out = await SCRepair.fixOverflowAndSetMax(db, { id: id, newMax: Number(newMax), oldMax: Number(oldMax), mode: 'rescale',
+          progress: m => { try { if (st) st.note(m); } catch (_) { } } });
+      } catch (e) {
+        if (st && st.fail) st.fail(String(e.message || e));
+        run.end('<div class="notice notice-error"><b>Nothing was changed:</b> ' + esc(String(e.message || e)) + '</div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>', '⚠ Nothing was changed');
+        return;
+      }
+      if (st) st.end((out.changed || 0) + ' mark(s) rescaled · ' + (out.binned || 0) + ' original(s) in the recycle bin');
+
+      /* PROOF — read the column back. "Done" is a claim until it is read. */
+      let left = null, readErr = null;
+      try {
+        const back = await SCRepair.readAll(db, 'report_scores', { select: 'id,column_id,score', reuse: false });
+        left = back.filter(r => String(r.column_id) === String(id) && Number(r.score) > Number(newMax) + 0.001).length;
+      } catch (e) { readErr = String(e.message || e); }
+      const maxNow = await (async () => {
+        try { const cc = await db.from('assessment_columns').select('max_mark').eq('id', id).maybeSingle(); return cc && cc.data ? Number(cc.data.max_mark) : null; } catch (_) { return null; }
+      })();
+      const done = left === 0 && maxNow === Number(newMax) && !(out.errors || []).length;
+      const table = over.slice(0, 12).map(q => '<tr><td>' + esc(q.student_name || q.student_id_ref || '—') + '</td><td>' + esc(q.class || '—') + '</td><td><b>' + esc(q.score) + '</b></td>'
+        + '<td>' + esc(oldMax > 0 ? Math.round((Number(q.score) * Number(newMax) / Number(oldMax)) * 100) / 100 : '—') + '</td></tr>').join('');
+      const html = '<div class="notice" style="background:' + (done ? '#f0fdf4;border-color:#86efac;color:#166534' : '#fffbeb;border-color:#fcd34d;color:#78350f') + '">'
+        + '<b>' + (done ? '✅ “' + esc(name) + '” is now marked out of ' + esc(newMax) + ', and every mark fits.' : '⚖ Partly done — and exactly what is left') + '</b>'
+        + '<div style="font-size:.85rem;margin-top:6px">'
+        + 'Maximum now: <b>' + esc(maxNow == null ? '—' : maxNow) + '</b> (asked for ' + esc(newMax) + ')<br>'
+        + 'Marks rescaled: <b>' + esc(out.changed || 0) + '</b> of ' + over.length + '<br>'
+        + 'Originals kept in the recycle bin: <b>' + esc(out.binned || 0) + '</b><br>'
+        + 'Marks still above the maximum, read back from the database: <b>' + esc(readErr ? 'could not be read — ' + readErr : left) + '</b>'
+        + '</div>'
+        + (over.length ? '<div class="table-wrap" style="margin-top:8px"><table><thead><tr><th>Learner</th><th>Class</th><th>Was</th><th>Now</th></tr></thead><tbody>' + table + '</tbody></table></div>'
+          + (over.length > 12 ? '<div style="font-size:.8rem;color:#64748b">…and ' + (over.length - 12) + ' more, all rescaled the same way.</div>' : '') : '')
+        + '</div>'
+        + ((out.errors && out.errors.length) ? '<div class="notice notice-error" style="margin-top:8px"><b>What did not go through:</b><ul style="margin:6px 0 0 18px">' + out.errors.slice(0, 10).map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></div>' : '')
+        + '<p style="font-size:.82rem;color:#475569;margin-top:8px">Every original figure is in the 🗄 Recycle bin, so any of it can be restored — the rescaled marks are on the sheet now, and re-running this changes nothing further (a mark already within ' + esc(newMax) + ' is left alone).</p>';
+      run.end(html,
+        '<button class="btn btn-outline" onclick="closeModal();RC.openQuarantine()">🗄 Open the recycle bin</button>'
+        + '<button class="btn btn-primary" onclick="closeModal();RC.load()">Done</button>',
+        done ? '✅ Maximum changed and marks regraded' : '⚖ Partly done — and exactly what is left');
+      try { this.load(); } catch (_) { }
     },
     async _applyMax(id, newMax, oldMax, mode){
       const run=this._run('⚖ Changing the maximum of this heading', mode==='leave'?'Nothing is written.':'Every changed figure is copied to the recycle bin first.');
@@ -3862,13 +3937,51 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         +'<button class="btn btn-primary" onclick="closeModal();RC.everythingAudit()">↻ Audit again (fresh count)</button>');
     },
 
-    async auditAllClasses(){
+    async auditAllClasses(extraHtml){
       if(!(await this._toolsReady('🏫 Audit every class', ['ResultProcessing']))) return;
       if(!ResultProcessing.runAudit){ this._toolsReady('🏫 Audit every class', ['ResultProcessing']); return; }
       const hint = openModal('📋 Whole-school readiness audit', '<p class="pulse">Auditing every class…</p>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
-      let classes = [];
-      try{ const r = await sb.from('classes').select('name').order('name').limit(300); classes = (r.data||[]).map(x=>String(x.name||'').trim()).filter(Boolean); }catch(_){ }
-      if(!classes.length){ try{ const r2 = await sb.from('students').select('class').limit(20000); classes = [...new Set((r2.data||[]).map(x=>String(x.class||'').trim()).filter(Boolean))].sort(); }catch(_){ } }
+      /* ROUND 103 AUDIT — A CAPPED LIST IS NOT THE SCHOOL.
+         The class list came from .limit(300) and its fallback from .limit(20000)
+         students, both silent. A school past either figure had classes left out of the
+         audit entirely, and the headline still said "N of M ready to print" as though M
+         were every class. Both reads now page to the end, and a read that could not be
+         completed is named in the panel instead of being counted as done. */
+      let classes = [], classesIncomplete = '';
+      const _readAllRows = async (table, select) => {
+        if (window.SCRepair && SCRepair.readAll) {
+          const rows = await SCRepair.readAll(sb, table, { select: select, reuse: false });
+          if (rows && rows.truncated) classesIncomplete = table + ' (stopped at ' + rows.read + ' rows)';
+          return rows || [];
+        }
+        let canWindow = false;
+        try { const q0 = sb.from(table).select(select); canWindow = typeof q0.order === 'function' && typeof q0.range === 'function'; } catch (_) { }
+        if (!canWindow) {
+          try { const r0 = await sb.from(table).select(select).limit(200000); return (r0 && r0.data) || []; }
+          catch (_) { return []; }
+        }
+        const acc = []; let from2 = 0;
+        for (let g2 = 0; g2 < 400; g2++) {
+          let r2; try { r2 = await sb.from(table).select(select).order('id', { ascending: true }).range(from2, from2 + 999); } catch (_) { break; }
+          if (!r2 || r2.error) { classesIncomplete = classesIncomplete || table; break; }
+          const pg = r2.data || [];
+          acc.push.apply(acc, pg);
+          if (pg.length < 1000) break;
+          from2 += 1000;
+        }
+        if (acc.length >= 400000) classesIncomplete = table + ' (stopped at ' + acc.length + ' rows)';
+        return acc;
+      };
+      try{
+        const rows = await _readAllRows('classes', 'id,name');
+        classes = rows.map(x=>String(x.name||'').trim()).filter(Boolean);
+      }catch(e){ classesIncomplete = 'classes (' + String(e.message||e) + ')'; }
+      if(!classes.length){
+        try{
+          const r2 = await _readAllRows('students', 'id,class');
+          classes = [...new Set(r2.map(x=>String(x.class||'').trim()).filter(Boolean))].sort();
+        }catch(e2){ classesIncomplete = classesIncomplete || ('students (' + String(e2.message||e2) + ')'); }
+      }
       const term = (document.getElementById('rc-term')||{}).value || this.ctx.term || '';
       const session = (document.getElementById('rc-session')||{}).value || this.ctx.session || '';
       const out = [];
@@ -3879,26 +3992,85 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           const j = JSON.stringify(a||{});
           row.learners = (a && (a.students || a.learners) || []).length || (a && a.rosterCount) || 0;
           row.marks = (a && (a.markCount || a.marks)) || 0;
+          /* ROUND 103 (item 6) — "NOT READY (2 blockers)" for every class, after a repair
+             that reported success, was the same two lists being read as one. A class is
+             now graded on what is left: a repairable DEFECT, work a person must do, or
+             READY — and the work is named with the screen that collects it. */
+          row.defects = (a && Array.isArray(a.defects)) ? a.defects : [];
+          row.work = (a && Array.isArray(a.work)) ? a.work : [];
+          row.canRepair = row.defects.length;
+          row.humanWork = row.work.length;
+          row.grade = a ? (a.grade || (row.defects.length ? 'DEFECT' : (row.work.length ? 'WORK' : 'READY'))) : 'ERROR';
           row.verdict = (a && (a.ready ? 'READY' : (a.verdict || 'NOT READY'))) || 'NOT READY';
           const issues = (a && (a.issues || a.problems)) || [];
-          row.notes = (Array.isArray(issues) ? issues : []).slice(0,3).map(x => typeof x === 'string' ? x : (x.message || x.title || ''));
+          row.notes = row.defects.length ? row.defects.slice(0,2).map(x => x.text)
+            : row.work.length ? row.work.slice(0,2).map(x => x.text)
+            : (Array.isArray(issues) ? issues : []).slice(0,3).map(x => typeof x === 'string' ? x : (x.message || x.title || ''));
           if(!row.notes.length){ const m = j.match(/"(?:message|title)\s*":\s*"([^"]{5,120})"/); if(m) row.notes = [m[1]]; }
         }catch(e){ row.error = String(e.message||e); row.verdict = 'ERROR'; }
         out.push(row);
       }
-      const ready = out.filter(x => /ready/i.test(x.verdict) && !/not/i.test(x.verdict)).length;
-      const html = '<div class="notice" style="background:' + (ready === out.length ? '#f0fdf4;border-color:#86efac;color:#166534' : '#fffbeb;border-color:#fcd34d;color:#78350f') + '">'
-        + '<b>' + ready + ' of ' + out.length + ' class(es) ready to print</b> · ' + esc(term) + ' · ' + esc(session)
-        + '<br><span style="font-size:.82rem">A class is ready when its marks, columns, comments, domains and attendance are all present for every learner.</span></div>'
-        + '<div class="table-wrap" style="max-height:460px;overflow:auto"><table><thead><tr><th>Class</th><th>Learners</th><th>Marks</th><th>Verdict</th><th>What to correct first</th></tr></thead><tbody>'
+      const ready = out.filter(x => x.grade === 'READY').length;
+      const withDefects = out.filter(x => x.grade === 'DEFECT').length;
+      const withWork = out.filter(x => x.grade === 'WORK').length;
+      const withBlocked = out.filter(x => x.grade === 'BLOCKED').length;
+      const defectsTotal = out.reduce((a,x) => a + (x.canRepair || 0), 0);
+      const workTotal = out.reduce((a,x) => a + (x.humanWork || 0), 0);
+      const html = (extraHtml || '') + '<div class="notice" style="background:' + (ready === out.length && !withBlocked && !classesIncomplete ? '#f0fdf4;border-color:#86efac;color:#166534' : '#fffbeb;border-color:#fcd34d;color:#78350f') + '">'
+        + '<b>' + ready + ' of ' + out.length + ' class(es) ready to print</b>'
+        + (withBlocked ? ' · <b>' + withBlocked + ' blocked</b> (a check that stops the class entirely)' : '')
+        + (classesIncomplete ? ' · <span style="color:#b91c1c"><b>the list of classes is INCOMPLETE</b> (' + esc(classesIncomplete) + ')</span>' : '')
+        + ' · ' + esc(term) + ' · ' + esc(session)
+        + '<div style="font-size:.84rem;margin-top:6px">'
+        + '<b>' + defectsTotal + '</b> repairable defect(s) across <b>' + withDefects + '</b> class(es) — the system can fix these'
+        + ' · <b>' + workTotal + '</b> thing(s) only a person can collect, across <b>' + withWork + '</b> class(es).'
+        + '</div>'
+        + '<br><span style="font-size:.82rem">A class is <b>READY</b> when every check passes. <b>DEFECT</b> means the software can still fix something; <b>WORK</b> means every remaining item must be entered by a teacher (a mark, a comment, a register) — no repair can invent it, and the row names the screen that collects it.</span></div>'
+        + '<div class="table-wrap" style="max-height:460px;overflow:auto"><table><thead><tr><th>Class</th><th>Learners</th><th>Marks</th><th>Verdict</th><th>System can fix</th><th>Needs a person</th><th>What to correct first</th></tr></thead><tbody>'
         + out.map(r => '<tr><td><b>' + esc(r.cls) + '</b></td><td>' + (r.learners || '—') + '</td><td>' + (r.marks || '—') + '</td><td>'
-            + (/^ready$/i.test(r.verdict) ? '<span style="color:#065f46"><b>READY</b></span>' : '<span style="color:#b91c1c"><b>' + esc(r.verdict) + '</b></span>') + '</td><td style="font-size:.82rem">'
-            + esc(r.notes.join(' · ') || r.error || '—') + '</td></tr>').join('')
+            + (r.grade === 'READY' ? '<span style="color:#065f46"><b>READY</b></span>'
+              : r.grade === 'DEFECT' ? '<span style="color:#b45309"><b>DEFECT</b></span>'
+              : r.grade === 'WORK' ? '<span style="color:#1d4ed8"><b>WORK</b></span>'
+              : r.grade === 'BLOCKED' ? '<span style="color:#b91c1c"><b>BLOCKED</b></span>'
+              : '<span style="color:#b91c1c"><b>' + esc(r.verdict || 'ERROR') + '</b></span>') + '</td>'
+            + '<td style="text-align:center">' + (r.canRepair ? '<b style="color:#b45309">' + r.canRepair + '</b>' : '0') + '</td>'
+            + '<td style="text-align:center">' + (r.humanWork ? '<b style="color:#1d4ed8">' + r.humanWork + '</b>' : '0') + '</td>'
+            + '<td style="font-size:.82rem">' + esc(((r.defects || []).map(x => x.text).concat((r.work || []).map(x => x.text)).slice(0,2).join(' · ')) || r.notes.join(' · ') || r.error || '—') + '</td></tr>').join('')
         + '</tbody></table></div>';
       const csv = 'Class,Learners,Marks,Verdict,First correction\n' + out.map(r => [r.cls, r.learners, r.marks, r.verdict, (r.notes.join(' / ')||r.error||'')].map(v => '"' + String(v==null?'':v).replace(/"/g,'""') + '"').join(',')).join('\n');
       this._auditCsv = csv;
       openModal('📋 Whole-school readiness audit — ' + esc(term) + ' · ' + esc(session), html,
-        '<button class="btn btn-outline" onclick="closeModal()">Close</button><button class="btn btn-primary" onclick="RC.downloadAuditCsv()">⬇ Export CSV</button>');
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        + '<button class="btn btn-outline" onclick="RC.downloadAuditCsv()">⬇ Export CSV</button>'
+        + (defectsTotal ? '<button class="btn btn-primary" onclick="RC.repairFromReadiness()">🔧 Repair the ' + defectsTotal + ' fixable defect(s), then audit again</button>' : ''));
+    },
+    /* ROUND 103 (item 6) — the Repair button reports what it changed AND re-audits, so
+       "nothing was repaired" cannot be the outcome and "the same errors came back" cannot
+       be an opinion: the numbers after are counted again, from the database. */
+    async repairFromReadiness(){
+      const term = ($('rc-term') || {}).value || this.ctx.term || '';
+      const session = ($('rc-session') || {}).value || this.ctx.session || '';
+      let rep = null, err = '';
+      try { rep = await this.fixEverythingSafe(); } catch (e) { err = String((e && e.message) || e); toast('The repair could not finish: ' + err, 'danger', 12000); }
+      /* ROUND 103 AUDIT — the repair's own report used to be replaced the instant the
+         audit painted itself over it, so "what did it change?" was unanswerable. The
+         audit now opens with the repair's own before/after numbers on top of it, and it
+         is read from the database (a fresh read epoch), not from anything remembered. */
+      let banner = '';
+      if (err) {
+        banner = '<div class="notice notice-error" style="margin-bottom:8px"><b>The repair stopped: ' + esc(err) + '</b>'
+          + '<p style="font-size:.85rem;margin:4px 0 0">Nothing after that point was touched, and the audit below is still read fresh from the database.</p></div>';
+      } else if (rep) {
+        const b = (rep.before && typeof rep.before.total === 'number') ? rep.before.total : null;
+        const a2 = (rep.after && typeof rep.after.total === 'number') ? rep.after.total : null;
+        banner = '<div class="notice" style="margin-bottom:8px;background:#f0fdf4;border-color:#86efac;color:#166534">'
+          + '<b>What the repair just did:</b> '
+          + (b != null && a2 != null ? b + ' fault(s) before → ' + a2 + ' left now' : 'the repair finished')
+          + (rep.binned ? ' · ' + Number(rep.binned) + ' row(s) kept in the 🗄 Recycle bin first' : '')
+          + '.<div style="font-size:.84rem;margin-top:4px">The list under this is counted again from the database.</div></div>';
+      }
+      toast('Re-counting every class now — the audit you are about to see is read from the database, not remembered.', 'info', 6000);
+      try { await this.auditAllClasses(banner); } catch (_) { }
     },
     downloadAuditCsv(){
       const csv = this._auditCsv || ''; if(!csv){ toast('Nothing to export.','warning'); return; }
@@ -4433,7 +4605,11 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           const ROWSEL = 'id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score';
           let r2rows;
           if (window.SCData && typeof SCData.read === 'function') {
-            r2rows = await SCData.read(window.sb, 'report_scores', { select: ROWSEL, order: 'id', page: 1000, par: 4 });
+            /* ROUND 103 AUDIT — "THE BAND IS A LIST, THE DATABASE IS THE TRUTH" only holds
+               if the read is the database's. This scan came through the shared cache, so a
+               mark saved by any other screen since the last read was invisible to the band,
+               and a mark that IS outside went unreported. Fresh read, every Load. */
+            r2rows = await SCData.read(window.sb, 'report_scores', { select: ROWSEL, order: 'id', page: 1000, par: 4, reuse: false });
           } else {
             const r2 = await window.sb.from('report_scores').select(ROWSEL).limit(200000);
             r2rows = (r2 && r2.data) || [];
@@ -4741,9 +4917,20 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
             .select('id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score')
             .in('column_id', colIds).limit(20000);
           const real = (rr && rr.data) || [];
-          if (real.length) out = real;
+          /* ROUND 103 AUDIT — THE DATABASE IS THE TRUTH EVEN WHEN IT SAYS "NOTHING".
+             The re-read replaced the band only when it found rows. A second press — with
+             the first press having already filed the mark — read zero rows, kept the STALE
+             band, found the target cell taken (by the row it had just filed), set that row
+             aside as a "duplicate" and DELETED it from the sheet. The mark was in the
+             recycle bin, but the sheet had lost it. An empty read now empties the band. */
+          out = real;
         }
       }catch(_){ }
+      if (!out.length) {
+        this._outside = [];
+        toast('Nothing is outside this screen — every saved mark already has its cell.', 'success', 7000);
+        return false;
+      }
       const R = window.SCRepair || null;
       const cache = this._allColsCache || [];
       const byId = {}; cache.forEach(c => { byId[String(c.id)] = c; });
@@ -5228,16 +5415,33 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         if(el.dataset.shared==='1'){ /* a whole-class mark is not this subject's to clear */ continue; }
         try { const n=await this.clearScoreFor(el); cleared+=n?1:0; } catch(_){}
       }
-      const ON_CONFLICT_KEY = 'column_id,student_id_ref,student_name,class,subject,term,session';
-      let ok = 0, fail = 0, lastError = null;
-      let batchOk = true;
-      for (let i = 0; i < entries.length; i += 400) {
-        const chunk = entries.slice(i, i + 400);
-        const { error } = await window.sb.from('report_scores').upsert(chunk.map(c => c.row), { onConflict: ON_CONFLICT_KEY });
-        if (error) { lastError = error; batchOk = false; break; }
-        ok += chunk.length;
-      }
-      if (!batchOk) {
+      /* ROUND 103 — ONE WRITER FOR EVERY MARK.
+         This used to try a batched `upsert(..., onConflict: ...)`, then, when the
+         database refused that (no unique index), an RPC, then a per-row upsert that
+         produced the wall of "there is no unique or exclusion constraint matching the
+         ON CONFLICT specification". A save that produced that wall wrote nothing.
+         Every mark now goes through SCWrite, which reads what is already stored, writes
+         only the rows that are missing or different, and cannot be refused for a
+         missing constraint. A second Save with nothing changed costs one read. */
+      let ok = 0, fail = 0, lastError = null, unchanged = 0;
+      if (!entries.length) { /* nothing typed: fall through to the clear report */ }
+      else if (window.SCWrite && window.SCWrite.upsert) {
+        const w = await window.SCWrite.upsert(window.sb, 'report_scores', entries.map(e => e.row),
+          ['column_id', 'student_id_ref', 'student_name', 'class', 'subject', 'term', 'session']);
+        ok = w.written || 0; unchanged = w.unchanged || 0;
+        if (w.failed && w.failed.length) { fail = w.failed.length; lastError = { message: w.failed[0].error }; }
+        if (!ok && !unchanged) { fail = entries.length; lastError = { message: w.error || 'nothing was written' }; }
+        for (const e of entries) { await this.syncScoreToResults(e.el, e.v); }
+      } else {
+        const ON_CONFLICT_KEY = 'column_id,student_id_ref,student_name,class,subject,term,session';
+        let batchOk = true;
+        for (let i = 0; i < entries.length; i += 400) {
+          const chunk = entries.slice(i, i + 400);
+          const { error } = await window.sb.from('report_scores').upsert(chunk.map(c => c.row), { onConflict: ON_CONFLICT_KEY });
+          if (error) { lastError = error; batchOk = false; break; }
+          ok += chunk.length;
+        }
+        if (!batchOk) {
         // Row-by-row fallback: saves every valid row and reports the first cause
         ok = 0;
         /* V6.9: one server-side RPC call saves the whole batch (per-row skip
@@ -5267,12 +5471,13 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       } else {
         for (const e of entries) { await this.syncScoreToResults(e.el, e.v); }
       }
+      }
       if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '💾 Save All Scores'; }
       if (saveBtnBot) { saveBtnBot.disabled = false; saveBtnBot.textContent = '💾 Save All Scores'; }
       if (fail || lastError) {
         toast(`Saved ${ok} score(s). ${fail || 0} failed. ${lastError ? 'Cause: ' + (lastError.message || lastError) : ''}`, fail ? 'warning' : 'danger', 9000);
       } else {
-        toast(`✅ ${ok} entered score(s) saved; ${cleared} cleared. Blank cells remain blank and print as —, never as invented zero.`, 'success',7000);
+        toast(`✅ ${ok} entered score(s) saved${unchanged ? `, ${unchanged} already correct (left untouched)` : ''}; ${cleared} cleared. Blank cells remain blank and print as —, never as invented zero.`, 'success',7000);
       }
       if (window.App && App.logActivity) App.logActivity('update-bulk', 'report_score', this.ctx.class + '|' + this.ctx.subject);
       this.renderGrid();

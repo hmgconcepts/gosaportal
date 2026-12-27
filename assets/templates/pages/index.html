@@ -229,6 +229,13 @@ window.sb = (typeof window.sb !== 'undefined') ? window.sb : null;
 <script src="assets/vendor/chart.umd.js"></script>
 <script src="assets/js/brand.js"></script>
 <script src="assets/js/license.js"></script>
+  <!-- ROUND 103 AUDIT — THE PORTAL LANDING MUST LOAD THE DAY/OFFLINE HELPER.
+       app.js, crud.js, data-portability.js and enterprise.js below compute today and
+       this term through the helper in net-resilience.js. This page — the one every
+       branded deployment opens on, and the login page already did it — shipped those
+       modules without the helper, so the first date the front door asked for had
+       nothing to call. It is loaded here, BEFORE every module that needs it. -->
+  <script src="assets/js/net-resilience.js"></script>
 <script src="assets/js/demo.js"></script>
 <script src="assets/js/data-portability.js"></script>
 <script src="assets/js/notifications.js"></script>
