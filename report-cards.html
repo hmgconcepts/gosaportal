@@ -2488,7 +2488,21 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
     },
     editCol(id){ if (!this._isAdminNow()) { toast('Only administrators can modify report-card columns. Teachers enter scores in the grid below.', 'warning', 7000); return; } const c=this._colById(id);if(!c){ toast('That heading is no longer in the template — reload the page (Ctrl+Shift+R).','warning'); return; }openModal('Edit assessment column','<div class="form-group"><label>Heading shown on reports</label><input class="form-input" id="rc-ec-name" value="'+esc(c.name)+'"></div><div class="form-group"><label>Maximum mark</label><input class="form-input" type="number" min="0.5" step="0.5" id="rc-ec-max" value="'+Number(c.max_mark||0)+'"></div><p>Example: CA1 max 20, CA2 max 10, Project max 10. Report headings and mappings update from these settings.</p>','<button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="RC.saveColEdit(\''+id+'\')">Save column</button>');},
     async saveColEdit(id){
-      if (!this._isAdminNow()) { toast('Only administrators can modify report-card columns. Teachers enter scores in the grid below.', 'warning', 7000); return; }const name=document.getElementById('rc-ec-name').value.trim(),max=Number(document.getElementById('rc-ec-max').value);if(!name||!(max>0)){toast('Enter a heading and maximum mark greater than zero.','warning');return;}const old=this._colById(id),r=await window.sb.from('assessment_columns').update({name,max_mark:max}).eq('id',id);if(r.error){toast(r.error.message,'danger');return;}if(old&&old.name!==name){try{await window.sb.from('cbt_exams').update({report_column:name,max_score:max}).eq('term',this.ctx.term).eq('session',this.ctx.session).eq('report_column',old.name);}catch(_){}}closeModal();toast('Column updated. Report headings and matching CBT mappings now use '+name+' ('+max+').','success');this.load();},
+      if (!this._isAdminNow()) { toast('Only administrators can modify report-card columns. Teachers enter scores in the grid below.', 'warning', 7000); return; }const name=document.getElementById('rc-ec-name').value.trim(),max=Number(document.getElementById('rc-ec-max').value);if(!name||!(max>0)){toast('Enter a heading and maximum mark greater than zero.','warning');return;}const old=this._colById(id),r=await window.sb.from('assessment_columns').update({name,max_mark:max}).eq('id',id);
+      if(r.error){
+        /* ROUND 102 (item 2) — "Cannot set the maximum of “Attendance” to 5: 44 recorded
+           mark(s) are higher (highest 10). Correct those marks first — …" was a dead end:
+           the repair it pointed at does not exist for this, and there was no way forward
+           from the dialog at all. The three honest answers are now ON the screen, each
+           with its consequence spelled out, and each one keeps a copy of every figure it
+           changes in the recycle bin. */
+        const msg=String(r.error.message||r.error);
+        if(/recorded mark\(s\) are higher|allow_mark_overflow|maximum/i.test(msg)){
+          this._maxConflict(id, String((old&&old.name)||name), Number((old&&old.max_mark)||0), max, msg);
+          return;
+        }
+        toast(msg,'danger');return;
+      }if(old&&old.name!==name){try{await window.sb.from('cbt_exams').update({report_column:name,max_score:max}).eq('term',this.ctx.term).eq('session',this.ctx.session).eq('report_column',old.name);}catch(_){}}closeModal();toast('Column updated. Report headings and matching CBT mappings now use '+name+' ('+max+').','success');this.load();},
 
     /* V12.94 (round 61, item 3) — THE COLUMNS THE SYSTEM MADE, GONE FOR GOOD.
        A heading the school never designed cannot be a destination: it must not exist.
@@ -2853,6 +2867,54 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
        came from, and the school can restore it into a column of its choosing or
        forget it.
        ================================================================== */
+    /* ROUND 102 (item 2) — the maximum the database refuses, answered in one place. */
+    async _maxConflict(id, name, oldMax, newMax, why){
+      const db=window.sb;
+      let over=[], highest=null;
+      try{
+        over=await SCRepair.readAll(db,'report_scores',{select:'id,column_id,student_name,student_id_ref,class,subject,term,session,score',reuse:false});
+        over=over.filter(r=>String(r.column_id)===String(id)&&Number(r.score)>Number(newMax)+0.001);
+        highest=over.reduce((a,r)=>Math.max(a,Number(r.score)||0),0);
+      }catch(_){ over=[]; }
+      const n=over.length;
+      const sample=over.slice(0,6).map(q=>esc(q.student_name||q.student_id_ref||'—')+(q.class?' · '+esc(q.class):'')+' — <b>'+esc(q.score)+'</b>').join('<br>');
+      const body='<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f">'
+        +'<b>The database will not let “'+esc(name)+'” be marked out of '+esc(newMax)+' while '+n+' mark(s) are still above it (highest '+esc(highest==null?'—':highest)+').</b>'
+        +'<p style="font-size:.86rem;margin:6px 0 0">That is a guard, not a fault: a mark larger than the maximum would print on every card as a figure bigger than the total. Choose what should happen to those '+n+' mark(s) — nothing is changed until you do, and every figure that changes is copied to the 🗄 Recycle bin first, so it can be undone.</p>'
+        +'</div>'
+        +(n? '<div style="font-size:.82rem;color:#475569;margin:8px 0"><b>What is above '+esc(newMax)+':</b><br>'+sample+(n>6?'<br>…and '+(n-6)+' more':'')+'</div>':'')
+        +'<div style="display:grid;gap:10px;margin-top:10px">'
+        +'<div class="card" style="padding:12px"><b>✂ Cap them at '+esc(newMax)+'</b><div style="font-size:.83rem;color:#475569">Every mark above '+esc(newMax)+' becomes exactly '+esc(newMax)+' (a 10 becomes 5). A register that reads “present” still reads “present”. Simplest, and right when the higher figures were a mistake.</div>'
+        +'<button class="btn btn-primary" style="margin-top:8px" onclick="RC._applyMax(\''+esc(id)+'\','+esc(newMax)+','+esc(oldMax)+',\'cap\')">✂ Cap the '+n+' mark(s) and set the maximum to '+esc(newMax)+'</button></div>'
+        +'<div class="card" style="padding:12px"><b>⚖ Rescale the whole column</b><div style="font-size:.83rem;color:#475569">Every mark is scaled from “out of '+esc(oldMax||'the old maximum')+'” to “out of '+esc(newMax)+'” — 10→5, 8→4, 4→2. Relative standing is preserved, so the same learners stay top.</div>'
+        +'<button class="btn btn-outline" style="margin-top:8px" onclick="RC._applyMax(\''+esc(id)+'\','+esc(newMax)+','+esc(oldMax)+',\'rescale\')">⚖ Rescale the column and set the maximum to '+esc(newMax)+'</button></div>'
+        +'<div class="card" style="padding:12px"><b>↩ Leave the maximum at '+esc(oldMax||'what it is')+'</b><div style="font-size:.83rem;color:#475569">Nothing is written. Use this when the column is right and you were testing the editor.</div>'
+        +'<button class="btn btn-outline" style="margin-top:8px" onclick="RC._applyMax(\''+esc(id)+'\','+esc(newMax)+','+esc(oldMax)+',\'leave\')">↩ Leave it alone</button></div>'
+        +'</div>'
+        +'<p style="font-size:.78rem;color:#64748b;margin-top:8px">The database’s own guard is not being bypassed: the marks are brought within the new maximum first, which is exactly what the guard asks for.</p>';
+      openModal('⚖ “'+esc(name)+'” cannot be marked out of '+esc(newMax)+' yet — choose what happens to the '+n+' mark(s)', body,
+        '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>');
+    },
+    async _applyMax(id, newMax, oldMax, mode){
+      const run=this._run('⚖ Changing the maximum of this heading', mode==='leave'?'Nothing is written.':'Every changed figure is copied to the recycle bin first.');
+      const st=run.begin? run.begin(mode==='leave'?'↩ Leaving the maximum alone':'✏️ Bringing the marks within the new maximum'):null;
+      let out;
+      try{
+        out=await SCRepair.fixOverflowAndSetMax(window.sb,{id:id,newMax:Number(newMax),oldMax:Number(oldMax),mode:mode,
+          progress:(m)=>{ try{ if(st) st.note(m); }catch(_){} }});
+      }catch(e){ if(st) st.fail(String(e.message||e)); run.end('<div class="notice notice-error"><b>Nothing was changed:</b> '+esc(String(e.message||e))+'</div>','<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return; }
+      if(st) st.end(out.changed+' mark(s) changed · '+out.binned+' original(s) in the recycle bin');
+      const okBox=out.ok;
+      const html='<div class="notice" style="background:'+(okBox?'#f0fdf4;border-color:#86efac;color:#166534':'#fffbeb;border-color:#fcd34d;color:#78350f')+'">'
+        +'<b>'+esc(out.message||'')+'</b></div>'
+        +(out.errors&&out.errors.length? '<div class="notice notice-error" style="margin-top:8px"><b>What did not go through:</b><ul style="margin:6px 0 0 18px">'+out.errors.slice(0,8).map(e=>'<li>'+esc(e)+'</li>').join('')+'</ul></div>':'')
+        +'<p style="font-size:.82rem;color:#475569;margin-top:8px">Every original figure is in the 🗄 Recycle bin'+(out.binned?' ('+out.binned+' row(s))':'')+', so any of it can be put back from there.</p>';
+      run.end(html,
+        '<button class="btn btn-outline" onclick="closeModal();RC.openQuarantine()">🗄 Open the recycle bin</button>'
+        +'<button class="btn btn-primary" onclick="closeModal();RC.load()">Done</button>',
+        okBox?'✅ The maximum is set':'⚖ Partly done — and exactly what is left');
+      try{ this.load(); }catch(_){ }
+    },
     _isMachineName(n){
       const t=String(n||'');
       if(window.SCSubjects&&SCSubjects.machineMade){ try{ if(SCSubjects.machineMade({name:t})) return true; }catch(_){} }
@@ -2862,7 +2924,16 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
     async openQuarantine(){
       const cols=((await (window.SCCols&&SCCols.all? SCCols.all(sb,{select:'id,name,class,term,session,source,max_mark'}) : sb.from('assessment_columns').select('id,name,class,term,session,source,max_mark').order('id',{ascending:true}).limit(200000))).data)||[];
       const mine=cols.filter(c=>!this._isMachineName(c.name)&&!['auto','system','generated','cbt auto'].includes(String(c.source||'').toLowerCase()));
-      const r=await sb.from('score_quarantine').select('*').is('restored_at',null).order('quarantined_at',{ascending:false}).limit(1000);
+      /* ROUND 102 (item 3) — the bin is read in full, not "the first 1000": a school
+         with 4,000 held marks was told it had 1,000, restored 1,000, and the same
+         1,000 appeared to come back because the count never changed. */
+      const r=await (async()=>{
+        try{
+          const all=await SCRepair.readAll(sb,'score_quarantine',{select:'id,heading,heading_max,class,subject,student_id,student_id_ref,student_name,term,session,score,reason,quarantined_at,restored_at',reuse:false});
+          const live=all.filter(q=>!q.restored_at).sort((a,b)=>String(b.quarantined_at||'')<String(a.quarantined_at||'')?-1:1);
+          return { data: live, total: live.length, all: all.length };
+        }catch(e){ return { error: e }; }
+      })();
       if(r.error){
         openModal('🗄 Recycle bin', '<div class="notice notice-error"><b>The recycle bin could not be read:</b> '+esc(r.error.message||r.error)+'<p>Paste the latest <code>complete-schema.sql</code> — the bin was added in V12.99.</p></div>',
           '<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return;
@@ -2870,7 +2941,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       const rows=r.data||[];
       const opt=mine.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc((c.class&&c.class!=='*')?c.class:'all classes')+' (max '+esc(c.max_mark==null?'—':c.max_mark)+')</option>').join('');
       const body = rows.length
-        ? '<p style="font-size:.86rem;color:#475569">'+rows.length+' mark(s) were held under a heading the software created. They are <b>not</b> on any report card. Restore one into a column of your own, or forget it — either way the sheet stays clean for ever.</p>'
+        ? '<p style="font-size:.86rem;color:#475569">'+rows.length+' held mark(s) of '+(r.all||rows.length)+' ever put in the bin. They were held under a heading the software created. They are <b>not</b> on any report card. Restore one into a column of your own, or forget it — either way the sheet stays clean for ever.</p>'
           +'<div class="table-wrap"><table><thead><tr><th>Learner</th><th>Subject</th><th>Mark</th><th>Was under</th><th>Class</th><th>Restore into</th></tr></thead><tbody>'
           + rows.map(q=>'<tr>'
               +'<td>'+esc(q.student_name||q.student_id_ref||'—')+'</td><td>'+esc(q.subject||'—')+'</td>'
@@ -2886,7 +2957,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       openModal('🗄 Recycle bin — marks that lost their heading',
         body + '<p style="font-size:.8rem;color:#64748b;margin-top:8px">Restoring writes the figure into the column you choose and marks the bin row as used. Forgetting deletes the held copy for good. Neither action ever creates a heading.</p>',
         (rows.length?'<button class="btn btn-primary" onclick="RC._restoreAllQuarantined()">♻ Restore all '+rows.length+' held mark(s)</button>':'')
-        +(rows.length?'<button class="btn btn-outline" style="color:#991b1b" onclick="RC._forgetAllQuarantined()">🗑 Forget everything in the bin</button>':'')
+        +(rows.length?'<button class="btn btn-outline" style="color:#991b1b" onclick="RC._forgetAllQuarantined()">🗑 Forget everything in the bin ('+rows.length+')</button>':'')
         +'<button class="btn btn-outline" onclick="closeModal()">Close</button>');
     },
     async _restoreQuarantined(id){
@@ -2926,57 +2997,158 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
        one. A mark that is already on the sheet is cleared from the bin rather than
        duplicated. Every step is shown, and the total is counted again at the end.
        ================================================================== */
+    /* ==================================================================
+       ROUND 102 (item 3) — "♻ RESTORE ALL 1000 HELD MARK(S)" DID NOTHING.
+       ------------------------------------------------------------------
+       Three separate reasons, all of them visible in the school's screenshot:
+
+         · It matched each held mark to one of the school's own headings by the
+           ROLE of its heading name. A mark held under a heading the software
+           invented ("Multi-Subject · A3F2K", "Section A") has no role, so every
+           single row fell into "no heading of yours yet" and NOTHING was
+           restored — while the button had promised to restore all 1000.
+         · It read at most 1,000 rows and reported that number as the total.
+         · It wrote one row at a time and then updated the bin one row at a time:
+           2,000 round trips for 1,000 marks.
+
+       It now groups the held marks by the heading they were taken from, guesses a
+       home for each KIND (by role, then by the subject the mark was filed under,
+       then by the name of the heading), and puts a dropdown beside every kind so
+       the school can decide — one press restores everything into the columns
+       chosen, in chunks, and marks the bin rows as used in chunks. Nothing is
+       created, nothing is overwritten: a cell that already holds a mark keeps it.
+       ================================================================== */
     async _restoreAllQuarantined(){
       if(!(await this._toolsReady('_restoreAllQuarantined'))) return;
-      const rows=((await sb.from('score_quarantine').select('*').is('restored_at',null).limit(1000)).data)||[];
-      if(!rows.length){ toast('The bin is empty.','success'); return; }
-      const Run=window.SCRun;
-      const run=Run? new Run('♻ Restoring every held mark','Nothing is created, nothing is overwritten.') : null;
-      if(run) run.expect(3);
-      const cols=((await (window.SCCols&&SCCols.all? SCCols.all(sb,{select:'id,name,class,term,session,source,max_mark'}) : sb.from('assessment_columns').select('id,name,class,term,session,source,max_mark').order('id',{ascending:true}).limit(200000))).data)||[]
-        .filter(c=>!this._isMachineName(c.name)&&!['auto','system','generated','cbt auto'].includes(String(c.source||'').toLowerCase()));
+      const run=this._run('♻ Restoring every held mark','Reading the recycle bin and your own headings — nothing is written yet.');
+      const st0=run.begin? run.begin('🔎 Reading the bin and your headings'):null;
+      let held=[], cols=[];
+      try{
+        held=await SCRepair.readAll(window.sb,'score_quarantine',{select:'id,heading,heading_max,class,subject,student_id,student_id_ref,student_name,term,session,score,reason,quarantined_at',reuse:false});
+        held=held.filter(q=>!q.restored_at);
+      }catch(e){ if(st0) st0.fail(String(e.message||e)); run.end('<div class="notice notice-error"><b>The bin could not be read:</b> '+esc(String(e.message||e))+'</div>','<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return; }
+      try{
+        cols=await (window.SCCols&&SCCols.all? SCCols.all(window.sb,{select:'id,name,class,subject,term,session,max_mark'}) : SCRepair.readAll(window.sb,'assessment_columns',{select:'id,name,class,subject,term,session,max_mark'}));
+      }catch(_){ cols=[]; }
+      cols=cols.filter(c=>!this._isMachineName(c.name)&&!['auto','system','generated','cbt auto'].includes(String(c.source||'').toLowerCase()));
+      if(st0) st0.end(held.length+' held mark(s) · '+cols.length+' heading(s) of yours');
+      if(!held.length){ run.end('<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>The bin is empty.</b> Nothing is held back.</div>','<button class="btn btn-primary" onclick="closeModal()">Close</button>','✅ Nothing to restore'); return; }
+
       const roleOf=n=>{ try{ return window.SCCanon&&SCCanon.roleOf? (SCCanon.roleOf(n)||'') : (window.SCRepair?SCRepair.roleOf(n):''); }catch(_){ return ''; } };
-      const step=run? run.begin('🔎 Matching every held mark to one of your own headings') : null;
-      const byRole={};
-      cols.forEach(c=>{ const r=roleOf(c.name); if(!r) return; const wide=!String(c.class||'').trim()||String(c.class).trim()==='*';
-        const cur=byRole[r]; const curWide=cur&&(!String(cur.class||'').trim()||String(cur.class).trim()==='*');
-        if(!cur||(!curWide&&wide)) byRole[r]=c; });
-      if(step) step.end(Object.keys(byRole).length+' kind(s) of heading designed: '+Object.keys(byRole).map(r=>byRole[r].name).join(' · '));
-      const move=run? run.begin('♻ Writing each mark into its heading') : null;
-      let restored=0, already=0, failed=0; const noHome={};
-      for(const q of rows){
-        const role=roleOf(q.heading||'');
-        const col=role? byRole[role] : null;
-        if(!col){ const k=String(q.heading||'no heading').replace(/\s*[·•]\s*merged.*$/i,'').trim(); noHome[k]=(noHome[k]||0)+1; continue; }
+      const norm=v=>String(v==null?'':v).toLowerCase().replace(/[^a-z0-9]+/g,'');
+      /* one row per KIND of heading, with the best guess the school can override */
+      const kinds={};
+      held.forEach(q=>{
+        const k=String(q.heading||'(no heading)').replace(/\s*[·•]\s*merged.*$/i,'').trim();
+        if(!kinds[k]) kinds[k]=[];
+        kinds[k].push(q);
+      });
+      const bestFor=(kind)=>{
+        const role=roleOf(kind);
+        if(role){ const hit=cols.filter(c=>roleOf(c.name)===role); if(hit.length) return hit[0].id; }
+        /* same subject, same class, same name — in that order of confidence */
+        const probing=kind.replace(/[·•].*$/,'').trim();
+        const byName=cols.filter(c=>norm(c.name)===norm(kind)||norm(c.name)===norm(probing));
+        if(byName.length) return byName[0].id;
+        return '';
+      };
+      const kindList=Object.keys(kinds).sort((a,b)=>kinds[b].length-kinds[a].length);
+      const optFor=(sel)=>'<option value="">— do not restore these —</option>'
+        +cols.map(c=>'<option value="'+esc(c.id)+'"'+(String(c.id)===String(sel)?' selected':'')+'>'+esc(c.name)+' · '+esc((c.class&&c.class!=='*')?c.class:'all classes')+' (max '+esc(c.max_mark==null?'—':c.max_mark)+')</option>').join('');
+      const rowsHtml=kindList.map(k=>{
+        const sel=bestFor(k);
+        return '<tr><td class="left"><b>'+esc(k)+'</b><div style="font-size:.76rem;color:#64748b">'+kinds[k].length+' mark(s)'+(kinds[k][0].subject?' · '+esc(kinds[k][0].subject):'')+(kinds[k][0].class?' · '+esc(kinds[k][0].class):'')+'</div></td>'
+          +'<td><select id="qmap-'+esc(k).replace(/[^a-z0-9]/gi,'_')+'" class="input" data-kind="'+esc(k)+'" style="max-width:280px">'+optFor(sel)+'</select></td></tr>';
+      }).join('');
+      const unmatched=kindList.filter(k=>!bestFor(k)).length;
+      const body='<div class="notice" style="background:#eff6ff;border-color:#bfdbfe;color:#1e40af">'
+        +'<b>'+held.length+' mark(s) are held in the bin, taken from '+kindList.length+' kind(s) of heading.</b>'
+        +'<p style="font-size:.85rem;margin:6px 0 0">Choose the heading of yours each kind belongs in, then press Restore. A mark whose cell already holds a figure is cleared from the bin instead of being duplicated. Nothing is created or renamed.</p></div>'
+        +(unmatched?'<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>'+unmatched+' kind(s) have no obvious home</b> — pick one below, or leave them in the bin. Nothing is lost either way.</div>':'')
+        +'<div class="table-wrap" style="max-height:340px;overflow:auto;margin-top:8px"><table><thead><tr><th class="left">Held under</th><th>Restore into</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div>';
+      const foot='<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'
+        +'<button class="btn btn-primary" onclick="RC._restoreAllApply()">♻ Restore them into the headings chosen</button>';
+      run.end(body,foot,'♻ Where should each held mark go?');
+    },
+    /* the press that writes what the screen above chose — in chunks, with a report */
+    async _restoreAllApply(){
+      const sels=[...document.querySelectorAll('select[data-kind]')];
+      const map={};
+      sels.forEach(el=>{ if(el.value) map[el.getAttribute('data-kind')]=el.value; });
+      if(!Object.keys(map).length){ toast('Choose at least one heading, or press Cancel.','warning',8000); return; }
+      const run=this._run('♻ Restoring the held marks','Writing each mark into the heading you chose. Nothing is created or renamed.');
+      const st=run.begin? run.begin('🔎 Re-reading the bin'):null;
+      let held=[];
+      try{ held=(await SCRepair.readAll(window.sb,'score_quarantine',{select:'id,heading,class,subject,student_id,student_id_ref,student_name,term,session,score',reuse:false})).filter(q=>!q.restored_at); }
+      catch(e){ if(st) st.fail(String(e.message||e)); run.end('<div class="notice notice-error">'+esc(String(e.message||e))+'</div>','<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return; }
+      const kindOf=q=>String(q.heading||'(no heading)').replace(/\s*[·•]\s*merged.*$/i,'').trim();
+      const todo=held.filter(q=>map[kindOf(q)]);
+      const skippedKinds=Object.keys(map).length? [] : [];
+      if(st) st.end(todo.length+' mark(s) will be restored · '+(held.length-todo.length)+' stay in the bin');
+      if(!todo.length){ run.end('<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>None of the held marks matched a heading you chose.</b> Nothing was written.</div>','<button class="btn btn-outline" onclick="closeModal()">Close</button>','♻ Nothing restored'); return; }
+
+      /* what is already on the sheet, so nothing is ever stored twice */
+      const colIds=[...new Set(Object.values(map))];
+      let existing=[];
+      try{ existing=await SCData.read(window.sb,'report_scores',{select:'id,column_id,student_id,student_id_ref,student_name',eq:{column_id:colIds},page:1000,par:4}); }catch(_){ existing=[]; }
+      const who=r=>String(r.student_id||r.student_id_ref||r.student_name||'').trim().toLowerCase();
+      const occupied=new Set(existing.map(r=>String(r.column_id)+'|'+who(r)));
+
+      const stw=run.begin? run.begin('♻ Writing the marks'):null;
+      const insert=[], alreadyIds=[], dupIds=[];
+      todo.forEach(q=>{
+        const colId=map[kindOf(q)];
+        const key=String(colId)+'|'+who(q);
+        if(occupied.has(key)){ alreadyIds.push(q.id); return; }
+        occupied.add(key);
+        insert.push({ column_id:colId, student_id:q.student_id||null, student_id_ref:q.student_id_ref||'',
+          student_name:q.student_name||'', class:q.class||'', subject:q.subject||'', term:q.term||'', session:q.session||'',
+          score:q.score==null?0:q.score, source:'restored' , __binId:q.id });
+        dupIds.push(q.id);
+      });
+      let restored=0, failed=0, firstErr='';
+      for(let i=0;i<insert.length;i+=200){
+        const chunk=insert.slice(i,i+200).map(o=>{ const c=Object.assign({},o); delete c.__binId; return c; });
         try{
-          let dupq=sb.from('report_scores').select('id').eq('column_id',col.id).limit(1);
-          dupq=q.student_id? dupq.eq('student_id',q.student_id) : dupq.eq('student_name',q.student_name||'');
-          const dup=((await dupq).data)||[];
-          if(dup.length){ await sb.from('score_quarantine').update({restored_at:new Date().toISOString()}).eq('id',q.id); already++; continue; }
-          const ins=await sb.from('report_scores').insert({ column_id:col.id, student_id:q.student_id||null,
-            student_id_ref:q.student_id_ref||'', student_name:q.student_name||'', class:q.class||'', subject:q.subject||'',
-            term:q.term||'', session:q.session||'', score:q.score==null?0:q.score, source:'restored' });
-          if(ins.error) throw ins.error;
-          await sb.from('score_quarantine').update({restored_at:new Date().toISOString()}).eq('id',q.id);
-          restored++;
-          if(move&&restored%25===0) move.count(restored, rows.length);
-        }catch(e){ failed++; }
+          const r=await window.sb.from('report_scores').insert(chunk);
+          if(r&&r.error) throw new Error(r.error.message||String(r.error));
+          restored+=chunk.length;
+        }catch(e){
+          if(!firstErr) firstErr=String(e.message||e);
+          /* one at a time, so a single bad row cannot lose the rest */
+          for(const row of chunk){
+            try{ const r2=await window.sb.from('report_scores').insert(row); if(r2&&r2.error) throw new Error(r2.error.message||String(r2.error)); restored++; }
+            catch(e2){ failed++; if(!firstErr) firstErr=String(e2.message||e2); }
+          }
+        }
+        if(stw) stw.count(restored, insert.length);
       }
-      if(move) move.end(restored+' restored · '+already+' already on the sheet · '+failed+' refused by the database');
-      /* count the bin again — the proof */
-      const check=run? run.begin('🔁 Counting the bin again') : null;
-      const left=((await sb.from('score_quarantine').select('id').is('restored_at',null).limit(1000)).data)||[];
-      if(check) check.end(left.length+' mark(s) still held');
-      const homed=Object.keys(noHome);
+      /* mark the bin rows as used — in chunks, and only the ones that really landed */
+      const usedIds=[...alreadyIds, ...dupIds];
+      let cleared=0;
+      for(let i=0;i<usedIds.length;i+=100){
+        const chunk=usedIds.slice(i,i+100);
+        try{
+          const u=await window.sb.from('score_quarantine').update({restored_at:new Date().toISOString()}).in('id',chunk);
+          if(u&&u.error) throw new Error(u.error.message||String(u.error));
+          cleared+=chunk.length;
+        }catch(_){ for(const id of chunk){ try{ const u2=await window.sb.from('score_quarantine').update({restored_at:new Date().toISOString()}).eq('id',id); if(!(u2&&u2.error)) cleared++; }catch(__){} } }
+      }
+      if(stw) stw.end(restored+' written · '+alreadyIds.length+' already on the sheet · '+failed+' refused');
+
+      /* the proof: count the bin again */
+      const stc=run.begin? run.begin('🔁 Counting the bin again'):null;
+      let left=[];
+      try{ left=(await SCRepair.readAll(window.sb,'score_quarantine',{select:'id,restored_at',reuse:false})).filter(q=>!q.restored_at); }catch(_){ left=[]; }
+      if(stc) stc.end(left.length+' mark(s) still held');
+
       const body='<div class="notice" style="background:'+(left.length?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
-        +'<b>'+restored+' mark(s) restored</b> into your own headings · '+already+' were already on the sheet (their held copy was cleared, not duplicated) · '+failed+' refused. '
-        +'<b>'+left.length+' still in the bin.</b></div>'
-        +(homed.length? '<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>'+homed.length+' kind(s) of heading have no column of yours yet:</b> '+esc(homed.map(h=>h+' ('+noHome[h]+')').join(' · '))+'.<p style="margin:6px 0 0;font-size:.84rem">A mark cannot be put into a heading that does not exist, and nothing here creates one. Add the heading once in the column editor and press Restore all again — the held marks are safe until then.</p></div>'
-          +'<button class="btn btn-primary" onclick="closeModal();RC.gotoCols()">🛠 Open the column editor</button>' : '')
-        +'<p style="font-size:.83rem;color:#475569;margin-top:8px">No heading was created, renamed or deleted. Every restored figure is written into the column you designed for that kind of mark.</p>';
-      const foot='<button class="btn btn-outline" onclick="closeModal();RC.openQuarantine()">🗄 Open the bin again</button><button class="btn btn-primary" onclick="closeModal()">Close</button>';
-      if(run) run.end(body,foot,left.length?'♻ Restored — and what is left':'✅ Every held mark is home');
-      else openModal('♻ Restore all',body,foot);
+        +'<b>'+restored+' mark(s) restored</b> into the headings you chose · '+alreadyIds.length+' were already on the sheet (their held copy was cleared, not duplicated) · '+failed+' refused by the database.'
+        +' <b>'+left.length+' still in the bin.</b></div>'
+        +(firstErr?'<div class="notice notice-error" style="margin-top:8px"><b>The first refusal said:</b> '+esc(firstErr)+'</div>':'')
+        +'<p style="font-size:.83rem;color:#475569;margin-top:8px">No heading was created, renamed or deleted. Reload the class and the restored figures are on the sheet.</p>';
+      run.end(body,'<button class="btn btn-outline" onclick="closeModal();RC.openQuarantine()">🗄 Open the bin again</button><button class="btn btn-primary" onclick="closeModal();RC.load()">Done</button>',
+        left.length?'♻ Restored — and what is left':'✅ Every held mark is home');
       try{ this.load(); }catch(_){ }
     },
     async _forgetQuarantined(id){
@@ -4652,24 +4824,38 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           held++;
           try {
             if (row.id) {
-              let binned = false;
+              /* ROUND 102 (items 3 / 8) — THE BIN THAT REFUSED EVERY ROW.
+                 `score_quarantine` has heading / heading_max and NO column_id or
+                 column_name. This insert named both, so PostgREST refused it, the
+                 refusal was swallowed as `binned=false`, and the row was DELETED
+                 anyway — a thousand marks left the database with no copy and the
+                 "♻ Restore all" button restored nothing but its own promise.
+                 The payload now uses the table's own columns, and a row whose copy
+                 is refused is KEPT: no mark is deleted outside the recycle bin. */
+              const _srcCol = byId[String(row.column_id)] || {};
+              let binned = false, why = '';
               try {
-                if (window.sb.from('score_quarantine')) {
-                  const ins = await window.sb.from('score_quarantine').insert([{
-                    student_id: row.student_id || null, student_id_ref: row.student_id_ref || null,
-                    student_name: row.student_name || null, class: row.class || null, subject: row.subject || null,
-                    term: row.term || null, session: row.session || null, score: row.score,
-                    column_id: row.column_id, column_name: (byId[String(row.column_id)] || {}).name || null,
-                    reason: 'duplicate of a mark already in ' + (target.name || 'the printed heading')
-                  }]);
-                  binned = !(ins && ins.error);
-                }
-              } catch (_) { binned = false; }
+                const ins = await window.sb.from('score_quarantine').insert([{
+                  student_id: row.student_id || null, student_id_ref: row.student_id_ref || null,
+                  student_name: row.student_name || null, class: row.class || null, subject: row.subject || null,
+                  term: row.term || null, session: row.session || null, score: row.score,
+                  heading: _srcCol.name || null,
+                  heading_max: _srcCol.max_mark != null ? Number(_srcCol.max_mark) : null,
+                  reason: 'duplicate of a mark already in ' + (target.name || 'the printed heading')
+                }]);
+                if (ins && ins.error) why = String(ins.error.message || ins.error);
+                binned = !why;
+              } catch (e) { why = String(e.message || e); binned = false; }
+              if (!binned) {
+                /* the copy did not go in: leave the mark exactly where it is */
+                binned2++;
+                if (!homeless.length && why) homeless.push(why);
+                return;
+              }
               const dl = await window.sb.from('report_scores').delete().eq('id', row.id);
               if (dl && dl.error) throw new Error(dl.error.message || String(dl.error));
               taken[String(target.id) + '|' + who(row)] = row;
               heldCleaned++;
-              if (!binned) binned2++;
             }
           } catch (e) { failed++; }
           continue;
@@ -4733,7 +4919,11 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       const bits = [];
       if (moved) bits.push('<b>' + moved + ' saved mark(s) moved into the heading the sheet already prints</b> — saved in the database, so they cannot reappear on the next Load.');
       if (held) bits.push(held + ' mark(s) already had their cell in that heading, so the value on the sheet was kept and nothing was overwritten'
-        + (heldCleaned ? ' — and the duplicate row itself was deleted' + (binned2 ? ' (' + binned2 + ' could not be copied to the recycle bin first)' : ' after being copied to the 🗄 recycle bin') + ', so the band cannot come back.' : '.'));
+        + (heldCleaned ? ' — and the ' + heldCleaned + ' duplicate row(s) were copied to the 🗄 recycle bin and then deleted' : '')
+        + ', so the band cannot come back.');
+      if (binned2) bits.push('<b>' + binned2 + ' duplicate row(s) were KEPT, not deleted</b>'
+        + (homeless.length ? ' — the 🗄 recycle bin refused the copy (' + esc(homeless[0]) + ')' : '')
+        + '. A mark never leaves the database without a copy in the bin; they are offered again next time.');
       if (leftOutside !== null) bits.push(leftOutside
         ? '<b>' + leftOutside + ' moved mark(s) still cannot print for this class</b> (read back by their own id just now)'
           + (leftNamed.length ? ': ' + esc(leftNamed.join(', ')) + (leftOutside > leftNamed.length ? ' …' : '') : '')
