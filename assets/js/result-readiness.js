@@ -623,6 +623,145 @@
     }
   };
 
+  /* ======================================================================
+     ROUND 102 (item 7) — "🔧 REPAIR EVERYTHING THAT CAN BE REPAIRED" REPAIRED
+     NOTHING, AND THE SAME LIST CAME BACK.
+     ----------------------------------------------------------------------
+     It called `SCFix.run`, which repairs HEADINGS AND MARKS. But the list on that
+     screen is a different list — the school-level readiness checks:
+
+       · "787 mark(s) belong to a learner who is not in this class"
+       · "15 heading(s) are not on the Subjects page"
+       · "27 subject(s) have marks but no subject column"
+       · "no attendance register exists for this class and period"
+       · "23 learner(s) have no class-teacher comment"
+
+     Not one of those is a heading or a mark fault, so the repair ran, found nothing
+     of its kind, and honestly reported "nothing to change" — on a screen listing
+     fourteen blockers. Two of them ARE repairable without asking anybody anything,
+     and they are the two that dominate the list:
+
+       1. MARKS FILED UNDER THE WRONG CLASS. The learner's own record says which
+          class they are in. The mark's `class` field is corrected to it — the mark
+          itself is not touched, nothing is deleted, and the class it wrongly
+          appeared on stops printing it.
+       2. SUBJECTS THAT ARE NOT ON THE SUBJECTS PAGE. A subject that carries marks
+          is a subject the school takes. It is registered (name + the classes that
+          carried it), so the next audit stops calling it unregistered. Every one
+          registered is named in the report, and they can be deleted on the Subjects
+          page like any other.
+
+     The rest genuinely need a person — a comment to write, a register to take — and
+     the report now says exactly that, per item, with the button that opens the right
+     page, instead of pretending they were repaired.
+     ====================================================================== */
+  async function repairSchool(term, session, opts) {
+    opts = opts || {};
+    /* the whole school in one gather (`gather` takes a class; every class is asked for) */
+    const D = await gather('', term, session);
+    const T = global.SCTerm || null;
+    const samePeriod = (x, p) => T && T.periodEq ? T.periodEq(x, p) : true;
+    const key = v => String(v == null ? '' : v).trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const canon = v => (global.SCSubjects && SCSubjects.canonical) ? SCSubjects.canonical(String(v || '')) : key(v);
+    const G = global.SCRepair || null;
+    const out = { refiled: 0, refileClasses: 0, registered: [], subjectNames: [], remaining: [], errors: [], ms: 0 };
+    const t0 = Date.now();
+    const step = (m) => { try { if (opts.progress) opts.progress(m); } catch (_) { } };
+
+    /* ---- 1. marks filed under a class their learner is not in ---- */
+    step('🔎 Matching every mark to the class its learner is really in');
+    const byId = {}, byAdm = {}, byName = {};
+    (D.students || D.learners || []).forEach(s => {
+      if (s.id) byId[String(s.id)] = s;
+      if (s.admission_no) byAdm[key(s.admission_no)] = s;
+      if (s.full_name) byName[key(s.full_name)] = s;
+    });
+    const cols = (D.columns || []).slice();
+    const colIds = new Set(cols.map(c => String(c.id)));
+    const stray = (D.scores || []).filter(r => {
+      if (!colIds.has(String(r.column_id))) return false;
+      if (!samePeriod(r, { term, session })) return false;
+      const s = byId[String(r.student_id)] || byAdm[key(r.student_id_ref)] || byName[key(r.student_name)];
+      if (!s) return false;                                  /* an unknown learner is a different, non-repairable fault */
+      const own = String(s.class || '').trim();
+      const filed = String(r.class || '').trim();
+      return own && filed && key(own) !== key(filed);
+    });
+    /* one update per (target class) instead of one per row */
+    const byTarget = new Map();
+    stray.forEach(r => {
+      const s = byId[String(r.student_id)] || byAdm[key(r.student_id_ref)] || byName[key(r.student_name)];
+      const to = String(s.class || '').trim();
+      const k = key(to);
+      if (!byTarget.has(k)) byTarget.set(k, { to: to, ids: [] });
+      byTarget.get(k).ids.push(r.id);
+    });
+    for (const [, grp] of byTarget) {
+      const ids = grp.ids.filter(Boolean);
+      for (let i = 0; i < ids.length; i += 100) {
+        const chunk = ids.slice(i, i + 100);
+        try {
+          const r = await global.sb.from('report_scores').update({ class: grp.to }).in('id', chunk);
+          if (r && r.error) throw new Error(r.error.message || String(r.error));
+          out.refiled += chunk.length;
+        } catch (e) {
+          for (const id of chunk) {
+            try { const r2 = await global.sb.from('report_scores').update({ class: grp.to }).eq('id', id); if (!(r2 && r2.error)) out.refiled++; }
+            catch (e2) { out.errors.push('mark ' + String(id).slice(0, 8) + ': ' + String(e2.message || e2)); }
+          }
+        }
+      }
+      out.refileClasses++;
+      step('🏫 ' + out.refiled + ' mark(s) re-filed to the class their learner is in (' + grp.to + ')');
+    }
+
+    /* ---- 2. subjects that carry marks but are not on the Subjects page ---- */
+    step('📚 Reading the Subjects page');
+    const regKeys = new Set((D.subjects || []).map(s => canon(s.name)));
+    const marked = new Map();
+    (D.scores || []).forEach(r => {
+      if (!colIds.has(String(r.column_id))) return;
+      if (!samePeriod(r, { term, session })) return;
+      const name = String(r.subject || '').trim();
+      if (!name || name === '*' || regKeys.has(canon(name))) return;
+      if (!marked.has(canon(name))) marked.set(canon(name), { name: name, classes: new Set() });
+      if (String(r.class || '').trim()) marked.get(canon(name)).classes.add(String(r.class).trim());
+    });
+    if (marked.size) {
+      step('📚 Registering ' + marked.size + ' subject(s) that carry marks');
+      for (const [, v] of marked) {
+        const row = { name: v.name, classes: [...v.classes].join(', ') };
+        try {
+          const r = await global.sb.from('subjects').insert(row);
+          if (r && r.error) throw new Error(r.error.message || String(r.error));
+          out.registered.push(v.name); out.subjectNames.push(v.name);
+        } catch (e) {
+          /* a subject the page already holds under another spelling is a finding, not a fault */
+          out.errors.push('could not register “' + v.name + '”: ' + String(e.message || e));
+        }
+      }
+    }
+
+    /* ---- 3. what a button may not invent: named, with the page that can ---- */
+    const needsPerson = [
+      { code: 'missing-comments', label: 'class-teacher comments', href: 'report-cards.html', why: 'A comment is a person’s words about a child; the software will not invent one.' },
+      { code: 'missing-affective', label: 'cognitive / affective ratings', href: 'domains.html', why: 'A rating is a teacher’s judgement.' },
+      { code: 'missing-psychomotor', label: 'psychomotor ratings', href: 'domains.html', why: 'A rating is a teacher’s judgement.' },
+      { code: 'no-attendance', label: 'the attendance register', href: 'attendance.html', why: 'A register records who was actually present; it cannot be manufactured from marks.' },
+      { code: 'silent-learners', label: 'learners with no mark at all', href: 'report-cards.html', why: 'Those marks have to be entered.' },
+      { code: 'subject-without-column', label: 'subjects with no column of their own', href: 'report-cards.html', why: 'A heading has to be designed for that subject.' }
+    ];
+    out.remaining = needsPerson;
+    out.ms = Date.now() - t0;
+    out.message = (out.refiled || out.registered.length)
+      ? out.refiled + ' mark(s) re-filed to their learner’s own class'
+        + (out.registered.length ? '; ' + out.registered.length + ' subject(s) registered on the Subjects page (' + out.registered.slice(0, 6).join(', ') + (out.registered.length > 6 ? ', …' : '') + ')' : '')
+        + '. The rest of the list needs a person: a comment to write, a rating to give, a register to take — each with the button that opens it.'
+      : 'Nothing in this list could be repaired without a person. Each line below names what it needs and where to do it.';
+    return out;
+  }
+
+  RR.repairSchool = repairSchool;
   global.RR = RR;
   global.ResultReadiness = RR;
 })(typeof window !== 'undefined' ? window : globalThis);

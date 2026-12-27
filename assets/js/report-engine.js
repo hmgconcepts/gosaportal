@@ -4017,9 +4017,28 @@ const ReportEngine = {
           if(box) box.innerHTML = log.slice(-9).map(l=>'<div>'+this.esc(l)+'</div>').join('');
         }catch(_){ }
       };
+      /* ROUND 102 (item 5) — THE PROGRESS THAT WAS INVISIBLE.
+         The counter was written into the button of the PREVIOUS dialog, and this
+         line replaces that dialog — so from the moment the push began the button no
+         longer existed and the only sign of life was a scrolling log. There is now a
+         real bar in the live window: exam 3 of 12, a figure, and the clock. */
+      let _done = 0, _t0 = Date.now();
+      const progress = () => {
+        try {
+          const bar = document.getElementById('sc-push-bar');
+          const txt = document.getElementById('sc-push-count');
+          const sec = Math.round((Date.now() - _t0) / 1000);
+          if (bar) bar.style.width = Math.max(2, Math.round(100 * _done / Math.max(1, ids.length))) + '%';
+          if (txt) txt.textContent = 'exam ' + Math.min(_done, ids.length) + ' of ' + ids.length + ' · ' + sec + 's elapsed';
+        } catch (_) { }
+      };
       try{
         openModal('⏳ Pushing CBT scores — live log',
-          '<div id="sc-push-log" style="font:12px/1.7 ui-monospace,Menlo,monospace;background:#0f172a;color:#e2e8f0;border-radius:10px;padding:12px;min-height:120px">'
+          '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px">'
+          + '<b id="sc-push-count">exam 0 of ' + ids.length + ' · 0s elapsed</b>'
+          + '<span style="font-size:.78rem;color:#64748b">every batch reports here as it lands</span></div>'
+          + '<div style="height:10px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin-bottom:10px"><div id="sc-push-bar" style="height:100%;width:2%;background:#0284c7;transition:width .3s"></div></div>'
+          + '<div id="sc-push-log" style="font:12px/1.7 ui-monospace,Menlo,monospace;background:#0f172a;color:#e2e8f0;border-radius:10px;padding:12px;min-height:120px">'
           +(log.length?log.slice(-9).map(l=>'<div>'+this.esc(l)+'</div>').join(''):'<div>starting…</div>')+'</div>'
           +'<p style="font-size:.82rem;color:#475569;margin:10px 0 0">You can close this window; the push continues and the result is shown at the end. Nothing is written twice.</p>',
           '<button class="btn btn-outline" onclick="closeModal()">Hide</button>');
@@ -4053,6 +4072,7 @@ const ReportEngine = {
           paint('✓ saved ' + Number(d.saved||0) + ' row(s) from ' + chunk.length + ' exam(s)');
           return true;
         }
+        _done += chunk.length; progress();
         if (chunk.length > 1 && isTimeout(msg)) {
           const half = Math.ceil(chunk.length/2);
           paint('⚠ timeout on a batch of ' + chunk.length + ' — splitting into ' + half + ' and ' + (chunk.length-half));
@@ -4067,8 +4087,10 @@ const ReportEngine = {
       };
 
       for (let i = 0; i < ids.length; i += CHUNK) {
-        if (btn) btn.textContent = '⏳ Pushing ' + (Math.min(i+CHUNK, ids.length)) + ' of ' + ids.length + '…';
+        if (btn && btn.isConnected) btn.textContent = '⏳ Pushing ' + (Math.min(i+CHUNK, ids.length)) + ' of ' + ids.length + '…';
+        progress();
         await runChunk(ids.slice(i, i + CHUNK));
+        progress();
       }
       window.__scPushLog = log;
       window.__scPushOkExams = okExams;

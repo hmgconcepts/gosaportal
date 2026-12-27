@@ -59,6 +59,66 @@
     }
   }
 
+  /* ======================================================================
+     THE PALETTE (round 102, colour pass)
+
+     "The colour is [not] the same as the colour on the login page."
+
+     It was not, and the reason was that the colour lived in the HTML: the front
+     door carried the wizard's default theme while login.html and dashboard.html
+     carried the deployment's own. Two pages of the same school, two palettes.
+
+     From here the palette is a runtime fact too — `SCHOOL.primary` / `SCHOOL.accent`
+     in assets/js/config.js, which is the file this deployment owns. The build reads
+     the school's existing palette out of its own login page and writes it into
+     config.js (tools/sync-v5-repos.py, `harmonise_palette`), so nothing changes
+     colour on the day this ships: every page simply agrees with the one that was
+     already right, and a future theme change is one line in config.js.
+
+     No hex is invented here: a value is used only if it is a valid hex colour, and a
+     page whose deployment has no palette is left exactly as it is.
+     ====================================================================== */
+  function hexOf(v) {
+    var t = String(v || '').trim();
+    return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(t) ? t : '';
+  }
+  function shade(h, k) {
+    h = hexOf(h); if (!h) return '';
+    if (h.length === 4) h = '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
+    var n = parseInt(h.slice(1), 16);
+    var r = Math.min(255, Math.max(0, Math.round(((n >> 16) & 255) * k)));
+    var g = Math.min(255, Math.max(0, Math.round(((n >> 8) & 255) * k)));
+    var b = Math.min(255, Math.max(0, Math.round((n & 255) * k)));
+    return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+  }
+  function applyPalette() {
+    var s = school();
+    if (!s) return false;
+    /* a page that must keep its own painted colours (a print sheet, a branded
+       notice) says so: <html data-palette="own"> */
+    try {
+      if (String(document.documentElement.getAttribute('data-palette') || '').toLowerCase() === 'own') return false;
+    } catch (_) { }
+    var primary = hexOf(s.primary);
+    if (!primary) return false;
+    var accent = hexOf(s.accent) || primary;
+    var st = document.documentElement.style;
+    var grad = 'linear-gradient(135deg,' + primary + ' 0%,' + accent + ' 100%)';
+    st.setProperty('--primary', primary);
+    st.setProperty('--sc-primary', primary);
+    st.setProperty('--primary-dark', shade(primary, 0.72));
+    st.setProperty('--primary-light', shade(primary, 1.35));
+    st.setProperty('--accent', accent);
+    st.setProperty('--sc-accent', accent);
+    st.setProperty('--gradient', grad);
+    st.setProperty('--gradient-dark', grad);
+    try {
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', primary);
+    } catch (_) { }
+    return true;
+  }
+
   function textNodes() {
     var nodes = [];
     try { nodes = document.querySelectorAll('[data-brand]'); } catch (_) { return []; }
@@ -68,6 +128,9 @@
   function paint() {
     var s = school();
     if (!s) return false;
+
+    /* 0. the colours, before the words — a page must not repaint in two steps */
+    try { applyPalette(); } catch (_) { }
 
     /* 1. elements that said which field they want */
     textNodes().forEach(function (el) {
@@ -144,5 +207,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 
-  window.SCBrand = { paint: paint, foreignNames: FOREIGN.slice(), school: school };
+  window.SCBrand = { paint: paint, palette: applyPalette, foreignNames: FOREIGN.slice(), school: school };
 })();

@@ -386,8 +386,40 @@
     if (RUN && FIX && G.sb) {
       var ui = new RUN('🔧 Repair the whole school — live', 'Every class, every heading, every mark…');
       try {
+        /* ==================================================================
+           ROUND 102 (item 7) — THE LIST ON THIS SCREEN IS NOT A HEADING LIST.
+           ------------------------------------------------------------------
+           `SCFix` repairs headings, maxima and marks. The fourteen blockers on the
+           readiness screen are school-level: marks filed under the wrong class,
+           subjects missing from the Subjects page, comments and ratings that do not
+           exist yet, a register that was never taken. So the button ran, found
+           nothing of its kind, and the same fourteen came back — which is exactly
+           what "nothing was repaired" looks like from the outside.
+
+           The school-level repairs now run FIRST, in this same dialog, and say what
+           they did; then the heading repairs run; then the school is audited again.
+           Whatever is left is named with the page that can do it.
+           ================================================================== */
+        var schoolRep = null;
+        if (G.RR && typeof G.RR.repairSchool === 'function') {
+          var sStep = ui.begin('🏫 Repairing what a button safely can: marks filed under the wrong class, subjects missing from the Subjects page');
+          try {
+            schoolRep = await G.RR.repairSchool(term, session, { progress: function (m) { try { sStep.note(m); } catch (_) { } } });
+            sStep.end((schoolRep.refiled || 0) + ' mark(s) re-filed · ' + ((schoolRep.registered || []).length) + ' subject(s) registered'
+              + ((schoolRep.errors || []).length ? ' · ' + schoolRep.errors.length + ' note(s)' : ''));
+          } catch (e) {
+            sStep.fail(String((e && e.message) || e));
+          }
+        }
         var rep = await FIX.run(G.sb, { run: ui, term: term, session: session, assignmentMax: 5 });
-        ui.end(FIX.html(rep) + (host ? '<div id="sr-fix-report"></div>' : ''),
+        ui.end((schoolRep ? '<div class="notice" style="background:#eff6ff;border-color:#bfdbfe;color:#1e40af"><b>🏫 What the school-level repair did</b><br>'
+            + esc(schoolRep.message || '')
+            + ((schoolRep.errors || []).length ? '<div style="font-size:.8rem;margin-top:4px">' + schoolRep.errors.slice(0, 6).map(function (e) { return '· ' + esc(e); }).join('<br>') + '</div>' : '')
+            + ((schoolRep.remaining || []).length ? '<div style="font-size:.82rem;margin-top:6px"><b>Still needs a person:</b><ul style="margin:4px 0 0 18px">'
+                + schoolRep.remaining.map(function (r) { return '<li><b>' + esc(r.label) + '</b> — ' + esc(r.why) + ' <a href="' + esc(r.href) + '" target="_blank">Open the page</a></li>'; }).join('')
+                + '</ul></div>' : '')
+            + '</div><h4 style="margin:12px 0 4px">Now the headings, maxima and marks</h4>' : '')
+          + FIX.html(rep) + (host ? '<div id="sr-fix-report"></div>' : ''),
           '<button class="btn btn-primary" onclick="closeModal();SCSchoolReadiness.run()">↻ Audit the school again</button>'
           + '<button class="btn btn-outline" onclick="closeModal()">Close</button>',
           rep.after.total === 0 ? '✅ The whole school is clean — and counted again' : '🔧 Repaired — and what is left, by name');

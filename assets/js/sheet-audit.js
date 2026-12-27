@@ -113,6 +113,41 @@
   }
 
   /* ------------------------------- CLASS BROADSHEET ------------------------------- */
+  /* ======================================================================
+     ROUND 102 (items 1 / the sheet audit that listed rubbish) — WHO IS A LEARNER.
+     ----------------------------------------------------------------------
+     The audit printed, as blockers, things that are not learners at all:
+
+         "printed on this class sheet but not on the class roster: 0 of 18 (—)"
+         "printed on this class sheet but not on the class roster: SAT (AVERAGE)"
+         "the same learner is printed 2 times: 1of18"
+
+     Those are the sheet's own summary cells — a coverage note ("k of N"), a column
+     legend ("SAT (AVERAGE)"), a totals line — picked up as if a child were sitting
+     in that row. Forty-one blockers, most of them about arithmetic in a footer.
+
+     A row is a learner only when its name reads like a name: it is not a number,
+     not "n of N", not a dash, not one of the words a sheet uses for its own
+     statistics. Everything else is counted once, as "summary rows ignored: n",
+     so the school can see the audit looked at them and did not count them.
+     ====================================================================== */
+  var NOT_A_LEARNER = /^(?:sat|sat\.?|average|avg|mean|total|totals|sum|position|pos|rank|grade|remark|remarks|summary|class\s*average|class\s*mean|subject\s*average|cumulative|highest|lowest|highest\s*in\s*class|lowest\s*in\s*class|none|n\/a|na|-|—|–)$/i;
+
+  function looksLikeLearner(name, adm) {
+    var t = String(name == null ? '' : name).trim();
+    if (!t) return false;
+    if (/^[-—–\s.]+$/.test(t)) return false;
+    if (/^\d+\s*(?:of|\/)\s*\d+/i.test(t)) return false;              /* "0 of 18", "1/18" */
+    if (/^\d+(?:\.\d+)?%?$/.test(t)) return false;                     /* a bare number */
+    if (/^\(?\s*(?:average|avg|total|position|pos|rank|grade|remark)\s*\)?$/i.test(t)) return false;
+    if (/^(.*?)\s*\((?:average|avg|total|position|rank|sat)\)$/i.test(t)) return false;
+    var bare = t.replace(/\s*\((?:average|avg|total|position|rank|sat|%)\)\s*$/i, '').trim();
+    if (NOT_A_LEARNER.test(bare)) return false;
+    /* a name with no letters at all cannot be a child */
+    if (!/[a-z]/i.test(t)) return false;
+    return true;
+  }
+
   function parseBroadsheet(html) {
     var rs = rowsOf(html);
     var head = null, subjects = [], body = [];
@@ -145,11 +180,20 @@
       if (skip[i]) return;
       if (i && i < firstTail && h) subjects.push({ name: h, index: i });
     });
+    var ignored = 0;
     rs.forEach(function (r) {
       var c = cells(r);
-      if (!c.length || c === head) return;
+      /* ROUND 102 — THE HEADER ROW WAS BEING READ AS A CHILD.
+         `c === head` compares two fresh arrays, so it was never true: the heading
+         row ("S/N · NAME · ADM · MATHS …") came back as a learner called NAME, and
+         every subject column in it was reported as "is not a number". Compare the
+         WORDS, and skip any row whose name cell is the heading's own label. */
+      if (!c.length) return;
+      if (hk.length && c.length === hk.length && c.every(function (x, i) { return k(x) === hk[i]; })) return;
       if (iName < 0 || !c[iName]) return;
       if (/full name|student name/i.test(c[iName])) return;
+      /* ROUND 102 — a footer, a coverage note or a legend is not a learner */
+      if (!looksLikeLearner(c[iName], iAdm >= 0 ? c[iAdm] : '')) { ignored++; return; }
       var cellsBySubject = {};
       subjects.forEach(function (s) { cellsBySubject[s.name] = c[s.index]; });
       body.push({
@@ -163,7 +207,7 @@
       });
     });
     var metaM = /<p class="meta">([\s\S]*?)<\/p>/i.exec(String(html || ''));
-    return { head: head, subjects: subjects, rows: body, meta: metaM ? stripTags(metaM[1]) : '' };
+    return { head: head, subjects: subjects, rows: body, ignored: ignored, meta: metaM ? stripTags(metaM[1]) : '' };
   }
 
   /* roster: [{id, full_name, admission_no, class}] — the truth about who belongs */
@@ -238,7 +282,11 @@
       }
       parsed.subjects.forEach(function (s) {
         var raw = r.cells[s.name], v = num(raw);
-        if (raw && v === null) add('warning', 'non-numeric-cell', r.name + ' / ' + s.name + ': "' + stripTags(raw).slice(0, 24) + '" is not a number', r.name);
+        /* ROUND 102 — "—" is how a sheet prints "no mark yet". It is not a fault, and
+           printing one warning per learner per subject turned 6 blanks into 96 lines. */
+        var txt = stripTags(raw == null ? '' : raw).trim();
+        var blankish = !txt || /^[-—–.\s]+$/.test(txt) || /^n\/?a$/i.test(txt);
+        if (raw && !blankish && v === null) add('warning', 'non-numeric-cell', r.name + ' / ' + s.name + ': "' + txt.slice(0, 24) + '" is not a number', r.name);
         if (v !== null && (v < 0 || v > 100)) add('blocker', 'out-of-range', r.name + ' / ' + s.name + ': ' + v + ' is outside 0–100', r.name);
       });
     });
@@ -278,6 +326,7 @@
     var seen = {};
     rows.forEach(function (r) {
       var name = r.student_name || r.name || '';
+      if (!looksLikeLearner(name, r.student_id_ref || r.admission_no || '')) return;
       var K = k(name) + '|' + k(r.student_id_ref || r.admission_no || '');
       seen[K] = (seen[K] || 0) + 1;
       var vals = [r.ca1, r.ca2, r.ca3, r.project, r.midterm, r.cbt, r.exam, r.paper, r.total].map(num).filter(function (v) { return v !== null; });
@@ -354,7 +403,16 @@
   }
 
   /* ------------------------------------ the console ------------------------------------ */
-  function summarise(findings) {
+  function summarise(findings, parsed) {
+    var base = _summarise(findings);
+    if (parsed && parsed.ignored) {
+      base.ignored = parsed.ignored;
+      base.note = parsed.ignored + ' summary row(s) on the sheet (totals, averages, coverage notes) were read and deliberately not counted as learners.';
+    }
+    return base;
+  }
+
+  function _summarise(findings) {
     var f = findings || [];
     var b = f.filter(function (x) { return x.severity === 'blocker'; });
     var w = f.filter(function (x) { return x.severity === 'warning'; });

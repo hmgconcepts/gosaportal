@@ -503,8 +503,11 @@
      -------------------------------------------------------------------------- */
   /* both budgets can be raised by a deployment that knows its own network, and both
      can be lowered by a suite that has 10 seconds to prove the run always ends */
-  var PASS_BUDGET_MS = Math.max(2000, num(root.SC_FIX_PASS_BUDGET_MS) || 45000);
-  var RUN_BUDGET_MS = Math.max(5000, num(root.SC_FIX_RUN_BUDGET_MS) || 150000);
+  /* ROUND 102 — the passes are batched now (one request per 200 rows instead of one
+     per row), so a pass that needs more than this is a pass waiting on a dead link,
+     not a pass doing work. The ceiling went up because the WORK went down. */
+  var PASS_BUDGET_MS = Math.max(2000, num(root.SC_FIX_PASS_BUDGET_MS) || 75000);
+  var RUN_BUDGET_MS = Math.max(5000, num(root.SC_FIX_RUN_BUDGET_MS) || 240000);
 
   async function run(db, opts) {
     opts = opts || {};
@@ -602,15 +605,23 @@
 
     var after;
     try {
-      after = await withTimeout(diagnose(db, ctx), Math.min(30000, Math.max(3000, budgetLeft())), 'Counting the faults again');
+      /* ROUND 102 — THE PROOF IS NEVER THE THING THAT GETS STARVED.
+         "Counting the faults again did not answer within 6s" (the school's screenshot)
+         happened because the second count was handed whatever was LEFT of the run's
+         budget — six seconds — after the passes had used the rest. It now always gets
+         45 s of its own, because a repair nobody could verify reads as a repair that
+         did not happen. */
+      after = await withTimeout(diagnose(db, ctx), Math.max(45000, Math.min(90000, budgetLeft())), 'Counting the faults again');
       if (ui) {
         var sv = ui.begin('🔁 Counting the faults AGAIN — this is the proof');
         sv.end(after.total === 0 ? 'zero left: a second run will change nothing' : after.total + ' left, each one named below');
         ui.pctTo(100);
       }
     } catch (e) {
-      after = { ctx: ctx, faults: [{ code: 'unverified', title: 'The repairs ran, but the second count did not answer', count: 1,
-        canFix: false, fix: '', why: String((e && e.message) || e) + ' — press the repair again; the passes already done will report "nothing to change".', items: [] }],
+      after = { ctx: ctx, faults: [{ code: 'unverified', title: 'The repairs ran, but the second count did not answer in time', count: 1,
+        canFix: true, fix: 'count', transient: true,
+        why: String((e && e.message) || e) + ' — this is not a fault that needs a person: press ↻ Count again (30–45 s, nothing is written) and the list is read fresh. Every pass that ran finished its own work.',
+        items: [] }],
         fixable: 0, total: 1, columns: [], scores: [], marks: 0, message: 'The repairs ran; the second count could not be read.' };
       if (ui) {
         var sv2 = ui.begin('🔁 Counting the faults AGAIN — this is the proof');
@@ -625,7 +636,9 @@
       changed: before.fixable - after.fixable,
       fixedAll: after.fixable === 0,
       ms: nowMs() - t0,
-      message: after.total === 0
+      message: (after.faults || []).some(function (f) { return f.code === 'unverified'; })
+        ? 'The repairs ran to the end. The second count could not finish in the time left, so it is not a proof yet — press ↻ Count again to read the list fresh. Nothing was left half-written.'
+        : after.total === 0
         ? 'Repaired, and counted again: nothing is left. Pressing this again will change nothing.'
         : (after.fixable === 0
             ? 'Every repairable item is fixed; ' + after.total + ' are left and each needs a person — the reason is beside each one.'
@@ -654,17 +667,24 @@
       return '<tr><td class="left" style="font-size:.82rem">' + esc(p.label) + '</td>'
         + '<td class="left" style="font-size:.8rem;color:' + (p.failed ? '#b91c1c' : '#166534') + '">' + esc(p.note || '') + '</td></tr>';
     }).join('');
-    var left = a.faults.filter(function (f) { return f.count > 0; });
-    var leftHtml = left.length
+    var left = a.faults.filter(function (f) { return f.count > 0 && !f.transient; });
+    var transient = a.faults.filter(function (f) { return f.count > 0 && f.transient; });
+    var leftHtml = (left.length
       ? '<table style="width:100%;border-collapse:collapse;font-size:.84rem;margin-top:6px"><thead><tr><th class="left">Still open</th><th>Count</th><th class="left">What clears it</th></tr></thead><tbody>'
         + left.map(function (f) {
-            var btn = f.fix === 'recover' ? '<button class="btn btn-sm btn-outline" onclick="closeModal();RC.recoverMarks()">🩺 Recover every recorded mark</button>'
+            var btn = f.fix === 'count' ? '<button class="btn btn-sm btn-outline" onclick="closeModal();RC.fixEverythingSafe()">↻ Count again — nothing is written</button>'
+              : f.fix === 'recover' ? '<button class="btn btn-sm btn-outline" onclick="closeModal();RC.recoverMarks()">🩺 Recover every recorded mark</button>'
               : f.canFix ? '<button class="btn btn-sm btn-outline" onclick="closeModal();RC.fixEverythingSafe()">↻ Press the repair again</button>'
               : '<span style="font-size:.78rem;color:#92400e">needs a person</span>';
             return '<tr><td class="left">' + esc(f.title) + (f.items && f.items.length ? '<div style="font-size:.75rem;color:#64748b">' + esc(f.items.slice(0, 6).join(' · ')) + (f.items.length > 6 ? ' …' : '') + '</div>' : '') + '</td>'
               + '<td><b>' + f.count + '</b></td><td class="left" style="font-size:.78rem">' + esc(f.why || '') + ' ' + btn + '</td></tr>';
           }).join('') + '</tbody></table>'
-      : '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Nothing is left.</b> This was counted a second time, from the database, after the repairs — and it is zero.</div>';
+      : '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>Nothing is left.</b> This was counted a second time, from the database, after the repairs — and it is zero.</div>')
+      + (transient.length
+          ? '<div class="notice" style="margin-top:8px;background:#eff6ff;border-color:#bfdbfe;color:#1e40af"><b>One check could not finish:</b> '
+            + esc(transient.map(function (f) { return f.why || ''; }).join(' '))
+            + '</div>'
+          : '');
     return '<div class="notice" style="background:' + (a.total ? '#fffbeb;border-color:#fcd34d;color:#78350f' : '#f0fdf4;border-color:#86efac;color:#166534') + '">'
       + '<b>' + esc(rep.message) + '</b> <span style="opacity:.75">(' + Math.round(num(rep.ms) / 100) / 10 + 's)</span></div>'
       + '<h4 style="margin:10px 0 4px">1. What each repair did</h4>'

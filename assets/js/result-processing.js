@@ -442,7 +442,19 @@
       if (run.expect) run.expect(3);
       const st0 = run.begin ? run.begin('🔎 Reading the headings this class prints, and every copy beside them') : null;
       let _pair = null;
-      this._tidyProgress = (msg) => { try { if (!_pair && run.begin) _pair = run.begin('🔧 Merging the duplicates, pair by pair'); if (_pair) _pair.note(msg); } catch (_) { } };
+      /* ROUND 102 (item 8 / 31) — A COUNT NEXT TO EVERY LINE.
+         The screen that said "pair by pair" for eighty-four minutes never said which
+         pair, how many there were, or how long the pass had been running. Every line
+         now carries its number and the engine's own elapsed clock, and a stop request
+         is honoured between pairs instead of after all of them. */
+      let _pairs = 0;
+      this._tidyProgress = (msg) => {
+        try {
+          _pairs++;
+          if (!_pair && run.begin) _pair = run.begin('🔧 Merging the duplicates, pair by pair');
+          if (_pair) _pair.note('pair ' + _pairs + ' · ' + msg);
+        } catch (_) { }
+      };
       let plan;
       try { plan = await this._tidy(true); }
       catch (e) {
@@ -469,6 +481,7 @@
           + '<p style="font-size:.83rem;color:#475569">The template was read just now; a second press reads the same answer.</p>';
         modal(skips.length ? '🔧 Nothing merged — and every reason' : '✅ Nothing to merge', html,
           '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+          + '<button class="btn btn-outline" onclick="closeModal();ResultProcessing.deleteDuplicateHeadings()">🗑 Delete the duplicates that hold nothing of their own</button>'
           + '<button class="btn btn-primary" onclick="closeModal();ResultProcessing.tidyTemplate()">🧽 Tidy the template instead</button>');
         return { ok: true, moved: 0, merged: 0 };
       }
@@ -497,6 +510,67 @@
         + ((out.errors && out.errors.length) ? '<div style="font-size:.83rem"><b>Notes:</b><ul>' + out.errors.slice(0, 10).map(b => '<li>' + esc(b) + '</li>').join('') + '</ul></div>' : ''),
         '<button class="btn btn-primary" onclick="closeModal();ResultProcessing.auditNow()">↻ Re-audit this class</button>');
       return { ok: true, moved: out.marksMoved, merged: out.merged };
+    },
+
+    /* ==================================================================
+       ROUND 102 (item 8) — "CAN WE NOT JUST DELETE THE EXTRA ATTENDANCE COLUMNS?"
+       ------------------------------------------------------------------
+       Yes, for most of them. A duplicated heading that holds no mark, or whose every
+       mark is already printed by the surviving heading with the same figure, can be
+       removed without changing a single figure on a card. Only a copy that holds a
+       mark the survivor does NOT have needs a merge — and the screen now says how
+       many of those there are before you press anything, so "merge" stops looking
+       endless: usually it is zero, and the rest is one deletion.
+       ================================================================== */
+    async deleteDuplicateHeadings() {
+      const run = this._run('🗑 Deleting the duplicate headings that hold nothing of their own',
+        'A heading that holds no mark, or only copies of marks the printed heading already has, is removed. Nothing that prints on a card changes.');
+      const st = run.begin ? run.begin('🔎 Reading every heading and counting its marks') : null;
+      let plan;
+      try {
+        plan = await SCRepair.purgeDuplicates(window.sb, { term: (this.ctx || {}).term, session: (this.ctx || {}).session, dryRun: true });
+      } catch (e) {
+        if (st) st.fail(String(e.message || e));
+        run.end('<div class="notice notice-error"><b>Nothing was changed:</b> ' + esc(String(e.message || e)) + '</div>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return;
+      }
+      if (st) st.end(plan.groups + ' group(s) of duplicate headings');
+      const nothing = !(plan.emptyDeleted || plan.copiesDeleted);
+      const body = '<div class="notice" style="background:' + (nothing ? '#fffbeb;border-color:#fcd34d;color:#78350f' : '#f0fdf4;border-color:#86efac;color:#166534') + '">'
+        + '<b>' + esc(plan.message) + '</b></div>'
+        + (plan.needMerge && plan.needMerge.length
+            ? '<div class="notice" style="margin-top:8px;background:#fff7ed;border-color:#fdba74;color:#7c2d12"><b>' + plan.needMerge.length + ' heading(s) are NOT safely deletable</b> — each holds a mark the printed heading does not have, so a merge is the only honest way:<ul style="margin:6px 0 0 18px;font-size:.84rem">'
+              + plan.needMerge.slice(0, 8).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>'
+            : '')
+        + '<p style="font-size:.83rem;color:#475569;margin-top:8px">Every row that is removed is copied to the 🗄 Recycle bin first, so any of it can be put back. No mark that the card prints is touched.</p>';
+      run.end(body,
+        (nothing ? '' : '<button class="btn btn-primary" onclick="closeModal();ResultProcessing.confirmDeleteDuplicateHeadings()">🗑 Delete the ' + (plan.emptyDeleted + plan.copiesDeleted) + ' safely</button>')
+        + '<button class="btn btn-outline" onclick="closeModal();ResultProcessing.mergeDuplicates()">🔧 Merge instead</button>'
+        + '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>',
+        nothing ? '🗑 Nothing can be deleted safely' : '🗑 ' + (plan.emptyDeleted + plan.copiesDeleted) + ' heading(s) can go without changing a figure');
+    },
+    async confirmDeleteDuplicateHeadings() {
+      const run = this._run('🗑 Removing the duplicate headings', 'Every removed row is copied to the recycle bin first.');
+      const st = run.begin ? run.begin('🗑 Working') : null;
+      let out;
+      try {
+        out = await SCRepair.purgeDuplicates(window.sb, { term: (this.ctx || {}).term, session: (this.ctx || {}).session,
+          progress: (m) => { try { if (st) st.note(m); } catch (_) { } } });
+      } catch (e) {
+        if (st) st.fail(String(e.message || e));
+        run.end('<div class="notice notice-error"><b>Stopped:</b> ' + esc(String(e.message || e)) + '</div>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return;
+      }
+      if (st) st.end((out.emptyDeleted + out.copiesDeleted) + ' heading(s) removed · ' + out.rowsBinned + ' row(s) in the bin');
+      const left = out.stillDuplicated;
+      run.end('<div class="notice" style="background:' + (left ? '#fffbeb;border-color:#fcd34d;color:#78350f' : '#f0fdf4;border-color:#86efac;color:#166534') + '">'
+        + '<b>' + esc(out.message) + '</b></div>'
+        + (out.errors && out.errors.length ? '<div class="notice notice-error" style="margin-top:8px"><b>What did not go through:</b><ul style="margin:6px 0 0 18px;font-size:.84rem">' + out.errors.slice(0, 8).map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></div>' : '')
+        + '<p style="font-size:.82rem;color:#475569;margin-top:8px">Pressing this again on a clean class finds nothing to delete — that is the proof it stuck.</p>',
+        '<button class="btn btn-outline" onclick="closeModal();RC.openQuarantine()">🗄 Recycle bin</button>'
+        + '<button class="btn btn-primary" onclick="closeModal();ResultProcessing.auditNow()">↻ Re-audit this class</button>',
+        left ? '🗑 Removed — and what is left' : '✅ Done — no duplicate heading left');
+      try { this.load(); } catch (_) { }
     },
 
     /* 🧽 the one button that puts the whole template back in order */
@@ -817,11 +891,18 @@
           cardFindings.push.apply(cardFindings, one.findings);
         }
       } catch (_) { }
+      /* ROUND 102 (items 1) — ONE LINE PER PROBLEM, AND NO FOOTER COUNTED AS A CHILD.
+         298 warnings and 41 blockers, most of them the same sentence about one wrong
+         maximum repeated per learner ("—" printed as "is not a number" for every subject
+         of every child). Identical findings are grouped here, so the table is a list of
+         problems to act on rather than a list of rows. */
       const all = (sheet.findings || []).concat(cardFindings);
       const sum = A.summarise(all);
-      const rows = all.map(f => '<tr><td>' + esc(f.doc) + '</td><td>' + esc(f.severity) + '</td><td>' + esc(f.text) + '</td><td>' + esc(f.who || '') + '</td></tr>').join('');
+      const grouped = A.groupFindings ? A.groupFindings(all) : all;
+      const rows = grouped.map(f => '<tr><td>' + esc(f.doc) + '</td><td>' + esc(f.severity) + '</td><td>' + esc(f.text) + '</td><td>' + esc(f.who || '') + '</td></tr>').join('');
       say('<h3 style="margin-top:0">🔎 Sheet audit — ' + esc(cls) + ' · ' + esc(term) + ' ' + esc(session) + '</h3>'
         + '<div style="font-weight:700;margin:6px 0;color:' + (sum.ok ? '#166534' : '#991b1b') + '">' + esc(sum.verdict) + '</div>'
+        + (sheet.ignored ? '<p style="font-size:.8rem;color:#64748b">' + sheet.ignored + ' summary row(s) on the sheet (totals, averages, “k of N” coverage notes) were read and deliberately not counted as learners.</p>' : '')
         + '<p style="font-size:.84rem;color:#475569">' + sheet.stats.learners + ' row(s) · ' + sheet.stats.subjects + ' subject column(s) · ' + sheet.stats.blanks + ' blank cell(s) · class average ' + (sheet.stats.classAverage == null ? '—' : sheet.stats.classAverage + '%') + ' · ' + sum.blockers.length + ' blocker(s), ' + sum.warnings.length + ' warning(s)</p>'
         + (all.length ? '<div class="table-wrap"><table><thead><tr><th>Document</th><th>Severity</th><th>Finding</th><th>Learner</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
           : '<div class="notice notice-success">Nothing found. The documents match the data.</div>')
@@ -953,8 +1034,42 @@
         + 'Sessions scored: ' + p.total + ' (' + p.openingDays + ' opening days × 2)\n'
         + 'New marks: ' + p.counts.insert + ' · already correct: ' + p.counts.unchanged + '\n'
         + 'Report-card columns this push creates: 0' + warn + miss + '\n\nContinue?')) return say('<b>Attendance push cancelled.</b> Nothing changed.');
-      const res = await A.push(S(), p, { overwrite: true, onProgress: (n, t) => { const b = document.getElementById('rp-att-prog'); if (b) b.textContent = n + ' / ' + t; } });
-      say('<h3 style="margin-top:0">🗓 Attendance → score</h3><div id="rp-att-prog"></div><pre style="white-space:pre-wrap;font-size:.86rem">' + esc(A.reportText(res)) + '</pre>');
+      /* ROUND 102 (item 6) — a push that reports errors must also offer the repair.
+         The write itself is batched now (no more one-upsert-per-mark with an ON
+         CONFLICT the table has no unique index for — that was where the wall of
+         identical errors came from). Whatever is still refused is grouped by reason,
+         and each reason gets the one press that clears it. */
+      const run = this._run('🗓 Pushing attendance scores', 'Writing one attendance figure per learner and subject into the columns that already exist. No column is created.');
+      const st = run.begin ? run.begin('🗓 Writing ' + p.lines.length + ' mark(s)') : null;
+      let res;
+      try {
+        res = await A.push(S(), p, { overwrite: true, onProgress: (n, t) => { try { if (st) st.count(n, t); } catch (_) { } } });
+      } catch (e) {
+        if (st) st.fail(String(e.message || e));
+        run.end('<div class="notice notice-error"><b>The push stopped:</b> ' + esc(String(e.message || e)) + '</div>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return;
+      }
+      if (st) st.end(res.written + ' written · ' + (res.updated || 0) + ' replaced · ' + res.skipped + ' already correct · ' + res.errors.length + ' refused');
+      const reasons = Object.keys(res.byReason || {});
+      const fixable = reasons.some(r => /above the maximum|already has a row|required field/i.test(r));
+      const html = '<div class="notice" style="background:' + (res.errors.length ? '#fffbeb;border-color:#fcd34d;color:#78350f' : '#f0fdf4;border-color:#86efac;color:#166534') + '">'
+        + '<b>Attendance pushed for ' + esc(cls) + ' · ' + esc(term) + ' ' + esc(session) + '</b> — '
+        + res.written + ' mark(s) written, ' + (res.updated || 0) + ' replaced, ' + res.skipped + ' were already correct'
+        + (res.errors.length ? ', <b>' + res.errors.length + ' refused</b>.' : ', nothing refused.') + '</div>'
+        + (reasons.length ? '<h4 style="margin:10px 0 4px">What was refused, by reason</h4><table style="width:100%;border-collapse:collapse;font-size:.85rem"><tbody>'
+            + reasons.map(r => '<tr><td style="padding:4px 6px"><b>' + esc(r) + '</b></td><td style="padding:4px 6px;width:70px;text-align:right">' + res.byReason[r] + '</td></tr>').join('')
+            + '</tbody></table>' : '')
+        + (res.errors.length ? '<details style="margin-top:8px"><summary style="cursor:pointer;font-size:.84rem">The first few, in full</summary><pre style="white-space:pre-wrap;font-size:.8rem">' + esc(res.errors.slice(0, 12).join('\n')) + '</pre></details>' : '')
+        + '<pre style="white-space:pre-wrap;font-size:.84rem;margin-top:8px">' + esc(A.reportText(res)) + '</pre>'
+        + '<p style="font-size:.82rem;color:#475569">Nothing was created: the push only writes into the Attendance heading you already have.</p>';
+      run.end(html,
+        (fixable ? '<button class="btn btn-primary" onclick="closeModal();RC.fixEverythingSafe()">🛠 Fix what was refused, then push again</button>' : '')
+        + '<button class="btn btn-outline" onclick="closeModal();ResultProcessing.pushAttendanceScores()">↻ Push again</button>'
+        + '<button class="btn btn-outline" onclick="closeModal()">Close</button>',
+        res.errors.length ? '🗓 Pushed — and exactly what was refused' : '✅ Attendance pushed');
+      try { this.auditNow(); } catch (_) { }
+      return;
       try { if (global.RC && RC.sweepInventedColumns) await RC.sweepInventedColumns(); } catch (_) { }
     },
 

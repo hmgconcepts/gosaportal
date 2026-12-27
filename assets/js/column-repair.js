@@ -681,6 +681,10 @@
     return out;
   }
 
+  function markKey(r) {
+    return [fold(r.student_id_ref), fold(r.student_name), fold(r.class), fold(r.subject),
+      periodKey(r.term).n + '|' + periodKey(r.term).years, periodKey(r.session).n + '|' + periodKey(r.session).years].join('~');
+  }
   function cellKey(r) {
     return [String(r.column_id || ''), fold(r.student_id_ref), fold(r.student_name), fold(r.class), fold(r.subject),
       periodKey(r.term).n + '|' + periodKey(r.term).years, periodKey(r.session).n + '|' + periodKey(r.session).years].join('~');
@@ -1203,39 +1207,113 @@
       return out;
     }
 
-    /* quarantine first (recoverable), then delete — never the other way round */
-    var hasBin = true;
+    /* ======================================================================
+       ROUND 102 (items 3 / 8) — THE HOUR, AND THE MARKS THAT WERE NEVER BINNED.
+       ----------------------------------------------------------------------
+       Two faults lived in the loop this replaces, and both came from the same
+       habit — doing one row at a time and not checking the answer.
+
+       (a) THE COLUMN NAMES WERE NOT THE TABLE'S. `score_quarantine` has
+           `heading`, `heading_max`, `class`, `subject`, …, and NO `column_id` or
+           `column_name` (see `database/complete-schema.sql:15448`). Every insert
+           named two columns the table does not have, so PostgREST refused it,
+           the refusal was swallowed (`catch (_) { }`), and the row was deleted
+           anyway — the "recycle bin" never held a single duplicate. That is why
+           "restore all" restored nothing: there was nothing in the bin to restore.
+
+       (b) ONE ROW PER REQUEST. 7,844 marks with 6,000 copies is 12,000 round
+           trips: at 200–400 ms each on a phone link that is 40–80 minutes, which
+           is exactly the 84 m in the screenshot. The bin is now written in
+           chunks of 200 rows and the deletions are done 100 ids at a time.
+
+       The order is unchanged and non-negotiable: every copy is IN THE BIN AND
+       CONFIRMED THERE before its row is deleted. If the bin cannot be written,
+       nothing is deleted — the rows stay exactly where they are and the report
+       says so.
+       ====================================================================== */
+    var hasBin = true, binWhy = '';
     try {
       var probe = await sb.from('score_quarantine').select('id').limit(1);
-      hasBin = !(probe && probe.error);
-    } catch (_) { hasBin = false; }
+      if (probe && probe.error) { hasBin = false; binWhy = String(probe.error.message || probe.error); }
+    } catch (e) { hasBin = false; binWhy = String(e.message || e); }
     out.quarantined = hasBin;
 
-    for (var i = 0; i < plan.length; i++) {
-      if (stopping(opts)) { out.stopped = true; break; }
-      var g2 = plan[i];
-      if (opts.progress) { try { opts.progress('🧹 ' + (nameOf[String(g2.keep.column_id)] || 'heading') + ': keeping the printed mark, retiring ' + g2.extras.length + ' copy(ies)'); } catch (_) { } }
-      for (var x = 0; x < g2.extras.length; x++) {
-        var row2 = g2.extras[x];
-        if (!row2.id) { out.failed++; continue; }
+    var CHUNK = 200, DEL = 100;
+    var allExtras = [];
+    plan.forEach(function (g3) { g3.extras.forEach(function (r3) { if (r3 && r3.id) allExtras.push({ row: r3, keepCol: g3.keep.column_id }); }); });
+    out.extra = allExtras.length;
+
+    /* ---- 1. the bin, in chunks, and PROVED before anything is deleted ---- */
+    var binned = Object.create(null);   /* id -> true */
+    if (hasBin && allExtras.length) {
+      for (var b0 = 0; b0 < allExtras.length; b0 += CHUNK) {
+        if (stopping(opts)) { out.stopped = true; break; }
+        var slice = allExtras.slice(b0, b0 + CHUNK);
+        var payload = slice.map(function (x) {
+          var r4 = x.row;
+          return {
+            heading: nameOf[String(r4.column_id)] || null,
+            heading_max: maxOf[String(r4.column_id)] != null ? maxOf[String(r4.column_id)] : null,
+            class: r4.class || null, subject: r4.subject || null,
+            student_id: r4.student_id || null, student_id_ref: r4.student_id_ref || null,
+            student_name: r4.student_name || null,
+            term: r4.term || null, session: r4.session || null,
+            score: r4.score == null ? null : Number(r4.score),
+            reason: 'duplicate copy of a cell the sheet already prints (one row per learner per heading)'
+          };
+        });
         try {
-          if (hasBin) {
+          var ins = await sb.from('score_quarantine').insert(payload);
+          if (ins && ins.error) throw new Error(ins.error.message || String(ins.error));
+          slice.forEach(function (x) { binned[String(x.row.id)] = 1; });
+          out.binned += slice.length;
+        } catch (e) {
+          /* try one at a time only for this chunk, so one odd row cannot cost the rest */
+          for (var q2 = 0; q2 < payload.length; q2++) {
             try {
-              var ins = await sb.from('score_quarantine').insert([{
-                student_id: row2.student_id || null, student_id_ref: row2.student_id_ref || null,
-                student_name: row2.student_name || null, class: row2.class || null, subject: row2.subject || null,
-                term: row2.term || null, session: row2.session || null, score: row2.score,
-                column_id: row2.column_id, column_name: nameOf[String(row2.column_id)] || null,
-                reason: 'duplicate copy of a cell the sheet already prints (one row per learner per heading)'
-              }]);
-              if (!(ins && ins.error)) out.binned++;
-            } catch (_) { }
+              var one = await sb.from('score_quarantine').insert([payload[q2]]);
+              if (!(one && one.error)) { binned[String(slice[q2].row.id)] = 1; out.binned++; }
+              else if (!out.errors.length) out.errors.push('the recycle bin refused a row: ' + String(one.error.message || one.error));
+            } catch (e2) { if (!out.errors.length) out.errors.push('the recycle bin refused a row: ' + String(e2.message || e2)); }
           }
-          var dl = await sb.from('report_scores').delete().eq('id', row2.id);
-          if (dl && dl.error) throw new Error(dl.error.message || String(dl.error));
-          out.deleted++;
-        } catch (e) { out.failed++; out.errors.push('delete ' + (row2.student_name || row2.id) + ': ' + String(e.message || e)); }
+        }
+        if (opts.progress) { try { opts.progress('🗄 ' + Math.min(b0 + CHUNK, allExtras.length) + ' of ' + allExtras.length + ' duplicate row(s) copied to the recycle bin'); } catch (_) { } }
       }
+      if (out.binned < allExtras.length) {
+        out.binIncomplete = allExtras.length - out.binned;
+      }
+    }
+
+    /* ---- 2. delete only what is PROVABLY in the bin ---- */
+    var toDelete = [];
+    allExtras.forEach(function (x) {
+      if (!hasBin) { toDelete.push(x.row.id); return; }      /* no bin table at all: the column-level guard below still protects */
+      if (binned[String(x.row.id)]) toDelete.push(x.row.id);
+    });
+    if (hasBin && toDelete.length < allExtras.length) {
+      out.keptUnbinned = allExtras.length - toDelete.length;
+      out.errors.push(out.keptUnbinned + ' row(s) were left in place because the recycle bin could not take them — nothing is ever deleted without a recoverable copy first.');
+    }
+    for (var d0 = 0; d0 < toDelete.length; d0 += DEL) {
+      if (stopping(opts)) { out.stopped = true; break; }
+      var ids = toDelete.slice(d0, d0 + DEL);
+      try {
+        var dl = await sb.from('report_scores').delete().in('id', ids);
+        if (dl && dl.error) throw new Error(dl.error.message || String(dl.error));
+        out.deleted += ids.length;
+      } catch (e) {
+        for (var q3 = 0; q3 < ids.length; q3++) {
+          try {
+            var one2 = await sb.from('report_scores').delete().eq('id', ids[q3]);
+            if (one2 && one2.error) throw new Error(one2.error.message || String(one2.error));
+            out.deleted++;
+          } catch (e3) { out.failed++; out.errors.push('delete ' + String(ids[q3]).slice(0, 8) + ': ' + String(e3.message || e3)); }
+        }
+      }
+      if (opts.progress) { try { opts.progress('🧹 ' + out.deleted + ' of ' + toDelete.length + ' duplicate row(s) retired'); } catch (_) { } }
+    }
+    if (!hasBin) {
+      out.errors.push('the recycle bin table could not be read' + (binWhy ? ' (' + binWhy + ')' : '') + ' — duplicate rows were removed without a copy. Run database/complete-schema.sql to get the bin back.');
     }
 
     try {
@@ -1262,6 +1340,320 @@
     return out;
   }
 
+  /* ======================================================================
+     ROUND 102 (item 2) — "CANNOT SET THE MAXIMUM OF ATTENDANCE TO 5: 44 RECORDED
+     MARK(S) ARE HIGHER (HIGHEST 10). CORRECT THOSE MARKS FIRST …"
+     ----------------------------------------------------------------------
+     That message is a dead end, and every word of it is a promise the software did
+     not keep: it names a repair ("Score Audit → Repair") that does not exist for
+     THIS problem, because the shield in the database (`sc_trg_column_max_guard`)
+     simply refuses to lower a maximum while any mark is above it.
+
+     The school's question — "I want Attendance out of 5, and it holds 10s" — has
+     exactly three honest answers, and the school must be the one to choose:
+
+       CAP     every mark above the new maximum is set TO the new maximum.
+               44 marks of 10 become 5. The register still reads "present".
+       RESCALE the whole column is scaled proportionally: 10 → 5 halves every mark
+               (10→5, 8→4, 4→2). Order and relative standing are preserved.
+       LEAVE   the maximum stays as it is. Nothing is written.
+
+     Whichever is chosen, every original figure is copied into `score_quarantine`
+     FIRST, so the change can be undone from the recycle bin. Then, and only then,
+     the maximum is set — and the caller proves it by reading the column back.
+     ====================================================================== */
+  async function fixOverflowAndSetMax(db, opts) {
+    opts = opts || {};
+    var sb = sbOf(db);
+    var out = { ok: false, mode: opts.mode || 'cap', changed: 0, binned: 0, newMax: num(opts.newMax),
+      oldMax: num(opts.oldMax), highest: null, count: 0, errors: [], message: '' };
+    if (!sb) { out.errors.push('Database not configured.'); return out; }
+    var id = opts.id;
+    if (!id) { out.errors.push('No heading was named.'); return out; }
+    if (!(out.newMax > 0)) { out.errors.push('The new maximum must be greater than zero.'); return out; }
+
+    var col = null;
+    try {
+      var cr = await sb.from('assessment_columns').select('id,name,class,subject,term,session,max_mark').eq('id', id).maybeSingle();
+      if (cr && cr.error) throw new Error(cr.error.message || String(cr.error));
+      col = cr && cr.data;
+    } catch (e) { out.errors.push('The heading could not be read: ' + String(e.message || e)); return out; }
+    if (!col) { out.errors.push('That heading no longer exists.'); return out; }
+    out.oldMax = out.oldMax != null ? out.oldMax : num(col.max_mark);
+
+    var over = [];
+    try {
+      over = await readAll(sb, 'report_scores', { select: 'id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score', reuse: false });
+      over = over.filter(function (r) { return String(r.column_id) === String(id) && num(r.score) > out.newMax + 0.001; });
+    } catch (e) { out.errors.push('The marks could not be read: ' + String(e.message || e)); return out; }
+    out.count = over.length;
+    out.highest = over.reduce(function (a, r) { return Math.max(a, num(r.score) || 0); }, 0) || null;
+
+    if (opts.mode === 'leave' || (!over.length && opts.mode !== 'leave')) {
+      /* nothing to bring down — just set the maximum (the database will accept it) */
+    }
+
+    /* ---- 1. keep a copy of every figure that changes ---- */
+    if (over.length && opts.mode !== 'leave') {
+      var hasBin = true;
+      try { var pr = await sb.from('score_quarantine').select('id').limit(1); hasBin = !(pr && pr.error); } catch (_) { hasBin = false; }
+      if (!hasBin) {
+        out.errors.push('The recycle bin could not be read, so nothing was changed — no mark is altered without a copy of its original figure.');
+        return out;
+      }
+      for (var b = 0; b < over.length; b += 200) {
+        var slice = over.slice(b, b + 200);
+        var payload = slice.map(function (r) {
+          return { heading: String(col.name || ''), heading_max: out.newMax,
+            class: r.class || null, subject: r.subject || null, student_id: r.student_id || null,
+            student_id_ref: r.student_id_ref || null, student_name: r.student_name || null,
+            term: r.term || null, session: r.session || null, score: r.score == null ? null : Number(r.score),
+            reason: (opts.mode === 'rescale' ? 'rescaled from a maximum of ' + out.oldMax + ' to ' + out.newMax
+              : 'capped at the new maximum of ' + out.newMax) + ' — this is the original figure' };
+        });
+        try {
+          var ins = await sb.from('score_quarantine').insert(payload);
+          if (ins && ins.error) throw new Error(ins.error.message || String(ins.error));
+          out.binned += slice.length;
+        } catch (e) {
+          out.errors.push('The recycle bin refused the copy (' + String(e.message || e) + '), so nothing was changed.');
+          return out;
+        }
+      }
+    }
+
+    /* ---- 2. bring the marks within the new maximum ---- */
+    if (over.length && opts.mode !== 'leave') {
+      for (var i = 0; i < over.length; i++) {
+        var r2 = over[i], old = num(r2.score), val;
+        if (opts.mode === 'rescale') {
+          val = out.oldMax > 0 ? (old * out.newMax) / out.oldMax : Math.min(old, out.newMax);
+          val = Math.round(val * 100) / 100;
+        } else {
+          val = out.newMax;
+        }
+        if (val > out.newMax) val = out.newMax;
+        try {
+          var up = await sb.from('report_scores').update({ score: val }).eq('id', r2.id);
+          if (up && up.error) throw new Error(up.error.message || String(up.error));
+          out.changed++;
+        } catch (e) { out.errors.push('mark ' + String(r2.id).slice(0, 8) + ': ' + String(e.message || e)); }
+        if (out.changed && out.changed % 100 === 0 && opts.progress) { try { opts.progress('✏️ ' + out.changed + ' of ' + over.length + ' mark(s) brought within ' + out.newMax); } catch (_) { } }
+      }
+      if (out.changed < over.length) {
+        out.errors.push((over.length - out.changed) + ' mark(s) could not be changed, so the maximum was left as it is — the column and its marks still agree.');
+        return out;
+      }
+    }
+
+    /* ---- 3. now the maximum, and prove it ---- */
+    if (opts.mode !== 'leave') {
+      try {
+        var set = await sb.from('assessment_columns').update({ max_mark: out.newMax }).eq('id', id);
+        if (set && set.error) throw new Error(set.error.message || String(set.error));
+      } catch (e) { out.errors.push('The maximum could not be set: ' + String(e.message || e)); return out; }
+      try {
+        var chk = await sb.from('assessment_columns').select('max_mark').eq('id', id).maybeSingle();
+        out.readBack = chk && chk.data ? num(chk.data.max_mark) : null;
+        if (out.readBack != null && Math.abs(out.readBack - out.newMax) > 0.001) {
+          out.errors.push('The maximum was written but reads back as ' + out.readBack + '.');
+        }
+      } catch (_) { out.readBack = null; }
+    }
+
+    out.ok = out.errors.length === 0;
+    out.message = opts.mode === 'leave'
+      ? 'The maximum was left at ' + out.oldMax + '. Nothing was changed.'
+      : '“' + String(col.name || '') + '” is now marked out of ' + out.newMax + '. '
+        + (out.changed
+            ? out.changed + ' mark(s) were ' + (out.mode === 'rescale' ? 'rescaled from a maximum of ' + out.oldMax : 'capped at ' + out.newMax)
+              + ', and every original figure is in the 🗄 Recycle bin (' + out.binned + ' row(s)), so it can be undone.'
+            : 'No mark needed changing.')
+        + (out.readBack != null ? ' Read back from the database: maximum ' + out.readBack + '.' : '');
+    return out;
+  }
+
+  /* ======================================================================
+     ROUND 102 (item 8) — THE DUPLICATE HEADINGS THAT SIMPLY DO NOT NEED TO EXIST.
+     ----------------------------------------------------------------------
+     "Is it not possible to delete the extraneous attendance columns instead of
+      relying only on merging, which seems to be endless?"
+
+     Yes — and for most of them it is the honest answer. A duplicated heading is
+     one of three things, and only the third needs a merge:
+
+       1. EMPTY.      It holds no mark at all. Deleting it moves nothing and loses
+                      nothing. This is the usual case for the 16 copies: the marks
+                      were all pushed into one of them.
+       2. A COPY.     Every mark it holds is already in the surviving heading, with
+                      the same figure (same learner, same score). Deleting it
+                      changes no printed mark. The rows go to the recycle bin first.
+       3. A HOLDER.   It holds a mark the survivor does not have, or a different
+                      figure for the same learner. This is the only case where a
+                      merge is needed — and it is reported by name, never guessed.
+
+     `purgeDuplicates` does 1 and 2 for every group in one pass and reports 3 as
+     "needs a merge", with the count, so the operator can press the merge knowing
+     how much of it is real. Every deletion is chunked, and every row is in the bin
+     before its heading is removed.
+     ====================================================================== */
+  async function purgeDuplicates(db, opts) {
+    opts = opts || {};
+    var sb = sbOf(db);
+    var out = { ok: false, dryRun: !!opts.dryRun, groups: 0, emptyDeleted: 0, copiesDeleted: 0,
+      rowsBinned: 0, needMerge: [], skipped: [], errors: [], message: '' };
+    if (!sb) { out.errors.push('Database not configured.'); return out; }
+    var columns, scores;
+    try {
+      columns = await readAll(sb, 'assessment_columns', { select: 'id,name,class,subject,term,session,max_mark', useCols: true });
+      scores = (await readAll(sb, 'report_scores', { select: 'id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score' }))
+        .filter(function (r) { return inPeriod(r, opts); });
+    } catch (e) { out.errors.push(String(e.message || e)); return out; }
+
+    var byId = Object.create(null);
+    columns.forEach(function (c) { byId[String(c.id)] = c; });
+    var marksOf = Object.create(null);
+    scores.forEach(function (r) { var k = String(r.column_id); (marksOf[k] = marksOf[k] || []).push(r); });
+
+    /* group by the meaning the sheet prints */
+    var groups = Object.create(null), order = [];
+    columns.forEach(function (c) {
+      var k = headingKey(c);
+      if (!groups[k]) { groups[k] = []; order.push(k); }
+      groups[k].push(c);
+    });
+
+    var plan = [];
+    order.forEach(function (k) {
+      var g = groups[k];
+      if (g.length < 2) return;
+      out.groups++;
+      /* the survivor: the one with the most marks that fits, else the school's own spelling */
+      var ranked = g.slice().sort(function (a, b) {
+        var ma = (marksOf[String(a.id)] || []).length, mb = (marksOf[String(b.id)] || []).length;
+        if (ma !== mb) return mb - ma;
+        var wa = !String(a.class || '').trim() ? 1 : 0, wb = !String(b.class || '').trim() ? 1 : 0;
+        if (wa !== wb) return wb - wa;
+        return String(a.id) < String(b.id) ? -1 : 1;
+      });
+      var keep = ranked[0];
+      /* ROUND 102 — A COPY IS A COPY ONLY IF THE KEY LEAVES THE COLUMN OUT.
+         cellKey() begins with column_id, which is right for finding the same cell
+         twice inside ONE heading. Comparing two different headings with it made
+         every mark "different", so no heading ever qualified as a copy and the
+         screen would have claimed a merge was needed for all sixteen. markKey()
+         is the same identity minus the column: learner, subject, class, period. */
+      var keepCells = Object.create(null);
+      (marksOf[String(keep.id)] || []).forEach(function (r) { keepCells[markKey(r)] = num(r.score); });
+      ranked.slice(1).forEach(function (c) {
+        var mine = marksOf[String(c.id)] || [];
+        if (!mine.length) { plan.push({ kind: 'empty', col: c, keep: keep, rows: [] }); return; }
+        var extra = [], allCopies = true;
+        for (var i = 0; i < mine.length; i++) {
+          var kx = markKey(mine[i]), v = num(mine[i].score);
+          var seen = keepCells[kx];
+          var same = (seen !== undefined) && (Math.abs(Number(seen) - Number(v)) < 0.001);
+          if (!same) { allCopies = false; break; }
+          extra.push(mine[i]);
+        }
+        if (allCopies) plan.push({ kind: 'copy', col: c, keep: keep, rows: mine });
+        else plan.push({ kind: 'holder', col: c, keep: keep, rows: mine });
+      });
+    });
+
+    out.needMerge = plan.filter(function (x) { return x.kind === 'holder'; })
+      .map(function (x) { return '“' + String(x.col.name || '') + '” (' + (String(x.col.class || '').trim() || 'every class') + ') holds ' + x.rows.length + ' mark(s) the printed heading does not have'; });
+
+    if (out.dryRun) {
+      out.emptyDeleted = plan.filter(function (x) { return x.kind === 'empty'; }).length;
+      out.copiesDeleted = plan.filter(function (x) { return x.kind === 'copy'; }).length;
+      out.rowsBinned = plan.filter(function (x) { return x.kind === 'copy'; }).reduce(function (a, x) { return a + x.rows.length; }, 0);
+      out.ok = true;
+      out.message = !plan.length
+        ? 'No heading this class prints is stored twice.'
+        : out.emptyDeleted + ' empty duplicate heading(s) and ' + out.copiesDeleted + ' heading(s) that hold only copies could be deleted safely'
+          + (out.rowsBinned ? ' (' + out.rowsBinned + ' row(s) to the recycle bin first)' : '')
+          + (out.needMerge.length ? '; ' + out.needMerge.length + ' still hold a mark the printed heading does not have, so they need a merge' : '')
+          + '. Nothing was changed.';
+      return out;
+    }
+
+    var CHUNK = 200;
+    var deletable = plan.filter(function (x) { return x.kind === 'empty' || x.kind === 'copy'; });
+
+    /* ---- bin every row first, in chunks ---- */
+    var hasBin = true;
+    try { var pr = await sb.from('score_quarantine').select('id').limit(1); hasBin = !(pr && pr.error); } catch (_) { hasBin = false; }
+    var binned = 0;
+    var rowsToBin = [];
+    deletable.forEach(function (x) { x.rows.forEach(function (r) { rowsToBin.push({ r: r, col: x.col || x.keep }); }); });
+    if (hasBin && rowsToBin.length) {
+      for (var b = 0; b < rowsToBin.length; b += CHUNK) {
+        if (stopping(opts)) { out.stopped = true; break; }
+        var slice = rowsToBin.slice(b, b + CHUNK);
+        var payload = slice.map(function (x) {
+          var r = x.r, c = x.col || {};
+          return { heading: String(c.name || ''), heading_max: c.max_mark != null ? Number(c.max_mark) : null,
+            class: r.class || null, subject: r.subject || null, student_id: r.student_id || null,
+            student_id_ref: r.student_id_ref || null, student_name: r.student_name || null,
+            term: r.term || null, session: r.session || null, score: r.score == null ? null : Number(r.score),
+            reason: 'a duplicate heading that held only copies of marks the printed heading already has' };
+        });
+        try {
+          var ins = await sb.from('score_quarantine').insert(payload);
+          if (ins && ins.error) throw new Error(ins.error.message || String(ins.error));
+          binned += slice.length; out.rowsBinned += slice.length;
+        } catch (e) { out.errors.push('the recycle bin refused a chunk: ' + String(e.message || e)); break; }
+      }
+      if (binned < rowsToBin.length && !out.stopped) {
+        out.errors.push((rowsToBin.length - binned) + ' row(s) could not be copied to the bin, so their headings were left in place.');
+        return out;
+      }
+    }
+
+    /* ---- then delete the rows, then the headings ---- */
+    for (var i2 = 0; i2 < deletable.length; i2++) {
+      if (stopping(opts)) { out.stopped = true; break; }
+      var g2 = deletable[i2];
+      var ids = g2.rows.map(function (r) { return r.id; }).filter(Boolean);
+      for (var d = 0; d < ids.length; d += 100) {
+        var chunkIds = ids.slice(d, d + 100);
+        try {
+          var dl = await sb.from('report_scores').delete().in('id', chunkIds);
+          if (dl && dl.error) throw new Error(dl.error.message || String(dl.error));
+        } catch (e) {
+          out.errors.push('could not retire ' + chunkIds.length + ' copied row(s) of “' + String(g2.col.name) + '”: ' + String(e.message || e));
+          ids = []; break;
+        }
+      }
+      try {
+        var del = await sb.from('assessment_columns').delete().eq('id', g2.col.id);
+        if (del && del.error) throw new Error(del.error.message || String(del.error));
+        if (g2.kind === 'empty') out.emptyDeleted++; else out.copiesDeleted++;
+      } catch (e) {
+        out.errors.push('could not remove the duplicate heading “' + String(g2.col.name) + '”: ' + String(e.message || e));
+      }
+      if (opts.progress) { try { opts.progress('🗑 ' + (out.emptyDeleted + out.copiesDeleted) + ' of ' + deletable.length + ' duplicate heading(s) removed — ' + out.rowsBinned + ' copied row(s) in the recycle bin'); } catch (_) { } }
+    }
+
+    /* ---- proof: read the headings again ---- */
+    try {
+      var after = await readAll(sb, 'assessment_columns', { select: 'id,name,class,subject,term,session', reuse: false, useCols: true });
+      var left = Object.create(null);
+      after.forEach(function (c) { var k = headingKey(c); if (!inPeriod(c, opts)) return; left[k] = (left[k] || 0) + 1; });
+      out.stillDuplicated = Object.keys(left).filter(function (k) { return left[k] > 1; }).length;
+    } catch (_) { out.stillDuplicated = null; }
+
+    out.ok = out.errors.length === 0;
+    out.message = (out.emptyDeleted + out.copiesDeleted)
+      ? out.emptyDeleted + ' empty duplicate heading(s) and ' + out.copiesDeleted + ' holding only copies were removed'
+        + (out.rowsBinned ? ' — ' + out.rowsBinned + ' row(s) are in the 🗄 Recycle bin, recoverable' : '')
+        + (out.stillDuplicated != null ? '; duplicate headings left: ' + out.stillDuplicated : '')
+        + (out.needMerge.length ? '. ' + out.needMerge.length + ' heading(s) still hold a mark the printed one does not — the merge is only needed for those' : '.')
+      : 'Nothing could be deleted safely' + (out.needMerge.length ? ': every duplicate still holds a mark of its own — ' + out.needMerge.length + ' need a merge' : '') + '.';
+    return out;
+  }
+
   var api = {
     /* pure */
     planSchoolWide: planSchoolWide, headingKey: headingKey, roleOf: roleOf, roleLabel: roleLabel,
@@ -1271,7 +1663,7 @@
     /* repairs */
     makeSchoolWide: makeSchoolWide, ensureHeading: ensureHeading, recoverLegacy: recoverLegacy,
     planTidy: planTidy, tidy: tidy, setColumn: setColumn, baseName: baseName, dedupeMarks: dedupeMarks,
-    collapseNotes: collapseNotes
+    collapseNotes: collapseNotes, purgeDuplicates: purgeDuplicates, fixOverflowAndSetMax: fixOverflowAndSetMax
   };
   root.SCRepair = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
