@@ -1,137 +1,255 @@
 <!DOCTYPE html>
+<!-- =====================================================================
+     THE SCHOOL'S FRONT DOOR — the page the generator has always produced
+     (restored in round 102, second pass)
+
+     What went wrong, in order:
+       1. round 100 replaced this page with a slim teal landing, because the GoSA
+          deployment was opening on the vendor's marketing page;
+       2. round 102 first restored the wrong thing — that marketing page, with the
+          school's name on it — and the school said, correctly, that it is not the
+          design the portal ever had.
+
+     This file is not a reconstruction and it is not a new design. It is the output of
+     `T.head(config,'Home') + Generator.indexContent(config) + standardScripts()`,
+     i.e. the landing page `assets/js/generator.js` has produced for every generated
+     school since the first build: the nav with About / Contact / Admissions / Sign in,
+     the hero ("Welcome to <school>" with the motto beneath it and three actions), the
+     nine-card feature grid, and the four-column footer with the school's address,
+     phone and email. Layout, wording and classes are the generator's own — so a
+     regenerated site and a shipped site are the same page.
+
+     The only additions are the ones later rounds made mandatory:
+       · `data-brand="name|motto|address|phone|email"` — assets/js/brand.js repaints
+         these from assets/js/config.js at runtime, so no deployment can show another
+         school's name (round 97, t149);
+       · `brand.js` loaded straight after `config.js`, as on every other page.
+
+     The build replaces "God of Seed Academy" with each deployment's own name
+     (tools/sync-v5-repos.py, `rebrand`).
+     ===================================================================== -->
 <html lang="en">
 <head>
-<!-- =====================================================================
-     THE SCHOOL'S FRONT DOOR — round 100 (item 1)
-
-     WHY THIS FILE EXISTS
-     --------------------
-     "I uploaded the GoSA portal zip to the GoSA repo and, when I visited it, I
-      saw the School Connect site. That is wrong."
-
-     It was not a file from another repository: it was our own PRODUCT HOMEPAGE.
-     Every client build took its `index.html` from the vendor's marketing page, so
-     the first thing a parent, a head teacher or an inspector saw at the school's
-     own address was an advertisement for somebody else's product — with the school
-     name only in the browser tab.
-
-     A deployed school needs a SCHOOL front door: its name, its motto, its address,
-     one obvious way to sign in, and the parts of the platform it actually uses.
-     That is what this template is. It carries the generator's demo name in the text
-     (`God of Seed Academy`), which the build replaces with each deployment's
-     own name from `assets/js/config.js` — GoSA's becomes God of Seed Academy, the
-     demonstration college keeps its own. `assets/js/brand.js` then corrects the tab
-     title and every data-brand element from the same config at runtime, so the page
-     cannot show another school's name even if a build step is ever skipped.
-     ===================================================================== -->
-<script>/* pre-paint theme — no flash of the wrong colours */(function(){try{var m=null;try{m=localStorage.getItem('sc-theme');}catch(e){}if(!m){try{m=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}catch(e){m='light';}}m=(m==='dark'?'dark':'light');document.documentElement.setAttribute('data-theme',m);document.documentElement.dataset.theme=m;}catch(e){}})();</script>
+<script>/* School Connect V12.23 pre-paint theme — robust like Fleet Console + Adewale — runs synchronously before CSS to avoid FOUC */(function(){try{var m=null;try{m=localStorage.getItem('sc-theme');}catch(e){}if(!m){try{m=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}catch(e){m='light';}}m=(m==='dark'?'dark':'light');document.documentElement.setAttribute('data-theme',m);document.documentElement.dataset.theme=m;try{var c=JSON.parse(localStorage.getItem('sc-theme-colors')||'null');if(c&&c.primary){var r=document.documentElement.style;r.setProperty('--primary',c.primary);r.setProperty('--sc-primary',c.primary);if(c.accent){r.setProperty('--accent',c.accent);r.setProperty('--sc-accent',c.accent);r.setProperty('--gradient','linear-gradient(135deg,'+c.primary+' 0%,'+c.accent+' 100%)');}}}catch(e){}}catch(e){}})();</script>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>God of Seed Academy — Portal</title>
-<meta name="description" content="God of Seed Academy — results, attendance, fees, CBT and admissions in one portal. Sign in as staff, a parent or a student.">
-<meta name="theme-color" content="#0f172a">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Home • God of Seed Academy</title>
+<meta name="description" content="God of Seed Academy — Home. Free school management platform by HMG Concepts.">
+<meta name="keywords" content="God of Seed Academy, school management, GoSA, HMG Concepts">
+<meta name="theme-color" content="#0506ae">
+<link rel="icon" type="image/svg+xml" href="assets/img/logo-512.png">
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="assets/img/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+<meta property="og:title" content="Home • God of Seed Academy">
+<meta property="og:description" content="God of Seed Academy — Free school management by HMG Concepts">
+<meta property="og:image" content="assets/img/logo-512.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="assets/css/style.css">
 <style>
-  :root{--ink:#0f172a;--muted:#475569;--line:#e2e8f0;--paper:#ffffff;--wash:#f8fafc;--brand:#0f766e;--brand2:#f59e0b}
-  [data-theme="dark"]{--ink:#f1f5f9;--muted:#94a3b8;--line:#1e293b;--paper:#0b1220;--wash:#0f172a;--brand:#2dd4bf;--brand2:#fbbf24}
-  *{box-sizing:border-box}
-  body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--wash);color:var(--ink)}
-  a{color:var(--brand)}
-  .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
-  header.hero{background:linear-gradient(150deg,var(--brand) 0%,#0b3b36 55%,#06231f 100%);color:#fff;padding:44px 0 40px}
-  .badge{display:inline-block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;background:rgba(255,255,255,.16);padding:5px 11px;border-radius:999px}
-  h1{margin:14px 0 6px;font-size:clamp(26px,4.6vw,40px);line-height:1.15}
-  .motto{margin:0;opacity:.92;font-size:clamp(15px,2vw,18px)}
-  .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
-  .btn{display:inline-block;padding:12px 22px;border-radius:12px;text-decoration:none;font-weight:800;font-size:15px}
-  .btn-main{background:#fff;color:#0b3b36}
-  .btn-ghost{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.35)}
-  main{padding:34px 0 10px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
-  .card{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
-  .card h3{margin:8px 0 4px;font-size:16px}
-  .card p{margin:0;color:var(--muted);font-size:14px}
-  .card a{text-decoration:none;font-weight:700;font-size:14px}
-  h2{font-size:clamp(19px,2.6vw,24px);margin:30px 0 12px}
-  .who{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
-  .who .card{border-left:4px solid var(--brand2)}
-  footer{margin-top:34px;padding:22px 0 34px;border-top:1px solid var(--line);color:var(--muted);font-size:13.5px}
-  footer .row{display:flex;gap:18px;flex-wrap:wrap}
-  .note{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:12px;padding:12px 14px;font-size:14px;margin:18px 0}
-  [data-theme="dark"] .note{background:#0b1e3a;border-color:#1e40af;color:#bfdbfe}
+/* FIX S-06: Theme color overrides + font (previously ~50 duplicate lines per page)
+   Now a single source of truth: assets/css/style.css handles all layout styles.
+   ROUND 102 (colour pass) — THE PALETTE IS NOT WRITTEN HERE ANY MORE.
+   It used to be: this block carried the wizard's default theme (#0f2a43 navy, #d4af37
+   gold) while the school's own pages — login, dashboard — carried theirs
+   (#0506ae, #964eec), so the front door was a different colour from the page behind
+   it. The values below are only the fallback for a deployment with no config.js;
+   `assets/js/config.js` owns the real palette and the script under this block applies
+   it before the first paint. Nothing in this file has to be edited to recolour it. */
+:root{--primary:#0506ae;--primary-dark:#000b8c;--accent:#964eec;--gradient:linear-gradient(135deg,#0506ae,#964eec);--font:'Inter',system-ui,sans-serif;--sc-primary:#0506ae;--sc-accent:#964eec}
+body{font-family:var(--font)!important}
+/* ROUND 102 — the bell sat on top of the nav's "Sign in" button. `.notif-bell` is
+   fixed at top:14px for the app pages, where the topbar is tall enough to clear it;
+   the landing page has a 70px nav in the same corner, so here it drops below it. */
+#notif-bell { top: 84px !important; }
+#notif-dropdown { top: 132px !important; }
+@media (max-width: 640px) { #notif-bell { top: 76px !important; } }
 </style>
+<script src="assets/js/config.js"></script>
+<script>
+/* PRE-PAINT PALETTE — the front door wears the same colours as the portal behind it.
+   config.js is loaded immediately above (and only here — a second copy of a file that
+   declares `const SUPABASE_URL` at top level would be a redeclaration error), so
+   window.SCHOOL is already on the page when this runs. If the deployment has no
+   palette, the fallback in the <style> above stands untouched. */
+(function () {
+  try {
+    var s = window.SCHOOL || {};
+    var hex = function (v) { return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(v || '').trim()) ? String(v).trim() : ''; };
+    var shift = function (h, k) {               /* k < 1 darker, k > 1 lighter */
+      h = hex(h); if (!h) return '';
+      if (h.length === 4) h = '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
+      var n = parseInt(h.slice(1), 16);
+      var r = Math.min(255, Math.max(0, Math.round(((n >> 16) & 255) * k)));
+      var g = Math.min(255, Math.max(0, Math.round(((n >> 8) & 255) * k)));
+      var b = Math.min(255, Math.max(0, Math.round((n & 255) * k)));
+      return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+    };
+    var primary = hex(s.primary), accent = hex(s.accent) || primary;
+    if (!primary) return;
+    var st = document.documentElement.style;
+    st.setProperty('--primary', primary);
+    st.setProperty('--sc-primary', primary);
+    st.setProperty('--primary-dark', shift(primary, .72));
+    st.setProperty('--primary-light', shift(primary, 1.35));
+    st.setProperty('--accent', accent);
+    st.setProperty('--sc-accent', accent);
+    var grad = 'linear-gradient(135deg,' + primary + ' 0%,' + accent + ' 100%)';
+    st.setProperty('--gradient', grad);
+    st.setProperty('--gradient-dark', grad);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', primary);
+  } catch (e) { }
+})();
+</script>
 </head>
-<body>
-<header class="hero">
-  <div class="wrap">
-    <span class="badge">School portal</span>
-    <h1 data-brand="name">God of Seed Academy</h1>
-    <p class="motto" data-brand="motto">Excellence in Learning and Character</p>
-    <div class="cta">
-      <a class="btn btn-main" href="login.html">Sign in</a>
-      <a class="btn btn-ghost" href="apply.html">Apply for admission</a>
-      <a class="btn btn-ghost" href="results.html">Check a result</a>
+<body data-theme="light" data-school="God of Seed Academy" data-font="inter">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"EducationalOrganization","name":"God of Seed Academy","alternateName":"GoSA","slogan":"Excellence in Learning and Character","url":"https://gosaportal.vercel.app","telephone":"2348088667076","email":"godofseedacademy@gmail.com","address":{"@type":"PostalAddress","streetAddress":"63B, Ishaga Abosule Street, Agbado Crossing, Ogun State"},"sameAs":["https://hmgconcepts.pages.dev/"],"application":{"@type":"SoftwareApplication","name":"School Connect","applicationCategory":"EducationApplication","operatingSystem":"Web, Android, iOS (PWA)","offers":{"@type":"Offer","price":"0","priceCurrency":"NGN"},"publisher":{"@type":"Organization","name":"HMG Concepts","url":"https://hmgconcepts.pages.dev/"}}}</script>
+<div id="notif-bell" class="notif-bell" title="Notifications" data-chatbot>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+  <span id="notif-badge" class="notif-badge" style="display:none">0</span>
+  <div id="notif-dropdown" class="notif-dropdown"><div style="padding:16px 20px;border-bottom:1px solid var(--gray-200)"><strong>Notifications</strong></div><div id="notif-list"><div class="toast-msg" style="padding:24px;text-align:center">Loading…</div></div></div>
+</div>
+<div id="pwa-install-banner" class="pwa-install">
+  <div class="pwa-install-header">
+    <img src="assets/img/logo-512.png" alt="" class="pwa-install-icon">
+    <div style="flex:1">
+      <div class="pwa-install-title">📲 Install <span data-pwa-school>School Connect</span></div>
+      <div class="pwa-install-msg">Get push notifications for messages and announcements.</div>
+    </div>
+    <button class="modal-close" data-pwa-action="dismiss">×</button>
+  </div>
+  <div class="pwa-install-actions">
+    <button class="btn btn-outline btn-sm" data-pwa-action="never">Not now</button>
+    <button class="btn btn-primary btn-sm" data-pwa-action="install">Install App</button>
+  </div>
+</div>
+<div id="toast-container" class="toast-container"></div>
+<div style="min-height:100vh;display:flex;flex-direction:column">
+  <nav class="nav">
+    <div class="nav-inner">
+      <div class="nav-logo">
+        <img src="assets/img/logo-512.png" alt="God of Seed Academy" onerror="this.style.display='none'">
+        <span data-brand="name">God of Seed Academy</span>
+      </div>
+      <ul class="nav-links">
+        <li><a href="about.html">About</a></li>
+        <li><a href="contact.html">Contact</a></li>
+        <li><a href="apply.html">Admissions</a></li>
+        <li><a href="login.html" class="btn-primary">Sign in</a></li>
+      </ul>
+      <button class="mobile-toggle" onclick="document.querySelector('.nav-links').classList.toggle('show')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <div class="hero">
+    <div class="hero-badge">🏫 HMG Concepts Ecosystem Tool</div>
+    <h1>Welcome to <span class="highlight" data-brand="name">God of Seed Academy</span></h1>
+    <p class="hero-sub">Excellence in Learning and Character</p>
+    <div class="hero-actions">
+      <a href="login.html" class="btn-hero btn-hero-primary">🔐 Sign in to Portal</a>
+      <a href="apply.html" class="btn-hero btn-hero-secondary">📝 Apply for Admission</a>
+      <a href="about.html" class="btn-hero btn-hero-secondary">ℹ️ Learn More</a>
     </div>
   </div>
-</header>
 
-<main class="wrap">
-  <div class="note">
-    <b>This is the front door of the school, not a product page.</b> Everything here belongs to
-    <b data-brand="name">God of Seed Academy</b>. Staff, parents and students sign in with one button — the same
-    account they have always used.
+  <div class="section">
+    <div class="section-head">
+      <span class="section-eyebrow">FEATURES</span>
+      <h2 class="section-title">Everything your school needs</h2>
+      <p class="section-sub">From admissions to report cards, CBT exams to payroll — in one HMG Concepts platform.</p>
+    </div>
+    <div class="grid grid-3" style="max-width:1000px;margin:0 auto">
+      <div class="card"><div class="card-icon">👨‍🎓</div><h3>Student Management</h3><p>Complete register, CSV import, profile photos, and class grouping.</p></div>
+      <div class="card"><div class="card-icon">📊</div><h3>Results &amp; Report Cards</h3><p>CA + exam scores, broadsheets, printable report cards.</p></div>
+      <div class="card"><div class="card-icon">💻</div><h3>CBT / Online Exams</h3><p>17 question types, anti-cheat, auto-grade, certificates.</p></div>
+      <div class="card"><div class="card-icon">📋</div><h3>Attendance</h3><p>Daily tracking, QR check-in, CSV export.</p></div>
+      <div class="card"><div class="card-icon">💰</div><h3>Fees &amp; Finance</h3><p>Payment recording, balance tracking, printable receipts.</p></div>
+      <div class="card"><div class="card-icon">💼</div><h3>HR &amp; Payroll</h3><p>Staff directory, payslips, loans, bonuses, appraisals.</p></div>
+      <div class="card"><div class="card-icon">📢</div><h3>Announcements</h3><p>Priority notices, pinned alerts, audience targeting.</p></div>
+      <div class="card"><div class="card-icon">🗳️</div><h3>Voting &amp; Polls</h3><p>Class elections, head boy/girl contests, live results.</p></div>
+      <div class="card"><div class="card-icon">🔔</div><h3>Push Notifications</h3><p>Browser + email + WhatsApp + SMS — through configured channels.</p></div>
+    </div>
   </div>
 
-  <h2>What you can do here</h2>
-  <div class="grid">
-    <div class="card"><div style="font-size:22px">🧾</div><h3>Report cards &amp; results</h3>
-      <p>Term results, broadsheets and report cards, printed on the school&rsquo;s own headings.</p>
-      <a href="results.html">Check a result →</a></div>
-    <div class="card"><div style="font-size:22px">🗓</div><h3>Attendance</h3>
-      <p>Daily marking, the register and the attendance column on every report card.</p>
-      <a href="login.html">Open the register →</a></div>
-    <div class="card"><div style="font-size:22px">💳</div><h3>Fees</h3>
-      <p>Bills, part payments, receipts and the balance a parent actually owes.</p>
-      <a href="login.html">See the fees →</a></div>
-    <div class="card"><div style="font-size:22px">🖥</div><h3>CBT &amp; assignments</h3>
-      <p>Computer-based tests, practice papers and class assignments, marked as they are taken.</p>
-      <a href="login.html">Start a test →</a></div>
-    <div class="card"><div style="font-size:22px">📚</div><h3>Digital library</h3>
-      <p>Textbooks and past papers, readable on a phone without downloading anything.</p>
-      <a href="login.html">Open the library →</a></div>
-    <div class="card"><div style="font-size:22px">📝</div><h3>Admissions</h3>
-      <p>Apply online; the office receives the application with the documents attached.</p>
-      <a href="apply.html">Apply now →</a></div>
+  <div class="footer">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <h4 data-brand="name">God of Seed Academy</h4>
+        <p data-brand="motto">Excellence in Learning and Character</p>
+        <ul style="list-style:none;padding:0;margin-top:10px"><li>📍 <span data-brand="address">63B, Ishaga Abosule Street, Agbado Crossing, Ogun State</span></li><li>📞 <a href="tel:2348088667076"><span data-brand="phone">2348088667076</span></a></li><li>✉️ <a href="mailto:godofseedacademy@gmail.com"><span data-brand="email">godofseedacademy@gmail.com</span></a></li></ul>
+      </div>
+      <div>
+        <h5>Quick Links</h5>
+        <ul>
+          <li><a href="login.html">Sign in</a></li>
+          <li><a href="apply.html">Admissions</a></li>
+          <li><a href="contact.html">Contact</a></li>
+        </ul>
+      </div>
+      <div>
+        <h5>Resources</h5>
+        <ul>
+          <li><a href="feature-guide.html">Feature Guide</a></li>
+          <li><a href="verify-certificate.html">Verify Certificate</a></li>
+          <li><a href="ecosystem.html">HMG Ecosystem</a></li>
+          <li><a href="hmg-ecosystem.html">HMG Services</a></li>
+        </ul>
+      </div>
+      <div>
+        <h5>Powered By</h5>
+        <ul>
+          <li><a href="https://hmgconcepts.pages.dev/" target="_blank" rel="noopener">HMG Concepts</a></li>
+          <li><a href="https://supabase.com" target="_blank" rel="noopener">Supabase</a></li>
+          
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      
+      © 2026 <span data-brand="name">God of Seed Academy</span> · Developed by <a href="https://hmgtechnologies.pages.dev" target="_blank" rel="noopener" style="color:#94a3b8">HMG Technologies</a>
+    </div>
   </div>
-
-  <h2>Who is this for?</h2>
-  <div class="who">
-    <div class="card"><h3>Parents &amp; students</h3>
-      <p>One sign-in shows the child&rsquo;s results, attendance, fees and homework. Nothing is posted home that is not also here.</p></div>
-    <div class="card"><h3>Teachers</h3>
-      <p>Enter marks once. The same figures reach the report card, the broadsheet and the scoresheet — no re-typing, no second copy.</p></div>
-    <div class="card"><h3>Office &amp; management</h3>
-      <p>The register, the fees, the staff list and the term&rsquo;s readiness in one place, with a report for every action taken.</p></div>
-  </div>
-</main>
-
-<footer class="wrap">
-  <div class="row">
-    <span>📍 <span data-brand="address">63B, Ishaga Abosule Street, Agbado Crossing, Ogun State</span></span>
-    <span>☎ <a data-brand="phone" href="tel:+2348000000000">+234 800 000 0000</a></span>
-    <span>✉ <a data-brand="email" href="mailto:office@example.com">office@example.com</a></span>
-  </div>
-  <p style="margin-top:10px">© <span id="sc-year">2026</span> <span data-brand="name">God of Seed Academy</span> ·
-    <a href="login.html">Sign in</a> ·
-    <a href="apply.html">Admissions</a> ·
-    <a href="feature-guide.html">Help</a></p>
-</footer>
-
-<script src="assets/js/config.js"></script>
+</div>
+<script>
+/* A DEPLOYMENT WHOSE config.js DOES NOT CREATE A CLIENT (round 102, colour pass).
+   Every client config.js ends with `window.sb = null; var sb = null;` — the front
+   door's default. The generator's own config is a BUILDER config and has neither, so
+   on that build the landing page threw `ReferenceError: sb is not defined` before it
+   finished loading, and a page error is a broken page even when it looks right. This
+   creates the same global the client config creates, and nothing else:
+   `window.sb = null` is exactly what a client site has before Supabase answers. */
+window.sb = (typeof window.sb !== 'undefined') ? window.sb : null;
+</script>
+<script src="assets/vendor/supabase-js-2.58.0.js"></script>
+<script src="assets/vendor/chart.umd.js"></script>
 <script src="assets/js/brand.js"></script>
-<script src="assets/js/legibility.js"></script>
+<script src="assets/js/license.js"></script>
+<script src="assets/js/demo.js"></script>
+<script src="assets/js/data-portability.js"></script>
+<script src="assets/js/notifications.js"></script>
+<script src="assets/js/voting.js"></script>
 <script src="assets/js/pwa-install.js"></script>
-<script>try{document.getElementById('sc-year').textContent=new Date().getFullYear();}catch(e){}</script>
-</body>
-</html>
+<script src="assets/js/site-help.js"></script>
+<script src="assets/js/super.js"></script>
+<script src="assets/js/enterprise.js"></script>
+<script src="assets/js/crud.js"></script>
+<script src="assets/js/app.js"></script><script>
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    if (window.Notifications) Notifications.init(sb, reg);
+    if (window.Voting) Voting.init(sb);
+  }).catch(e => console.warn('SW registration failed:', e.message));
+} else {
+  if (window.Notifications) Notifications.init(sb);
+  if (window.Voting) Voting.init(sb);
+}
+if (window.PWAInstall) PWAInstall.init();
+if (window.Super) Super.init(sb, window.SCHOOL);
+if (window.Enterprise) Enterprise.init(sb);
+if (window.CRUD) CRUD.init(sb);
+</script></body></html>
