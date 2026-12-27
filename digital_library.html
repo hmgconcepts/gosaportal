@@ -1006,7 +1006,7 @@ const DLP={
     try{const r=await sb.rpc('sc_save_report_score',{p_rows:rows});
       if(r.data&&r.data.ok!==false){saved=Number(r.data.saved||rows.length);failed=Number(r.data.blocked||0);}else throw new Error((r.data&&r.data.error)||(r.error&&r.error.message)||'RPC failed');
     }catch(e){
-      for(const row of rows){const q=await sb.from('report_scores').upsert(row,{onConflict:'column_id,student_id_ref,student_name,class,subject,term,session'});if(q.error)failed++;else saved++;}
+      if(window.SCWrite&&SCWrite.upsert){const w=await SCWrite.upsert(sb,'report_scores',rows,['column_id','student_id_ref','student_name','class','subject','term','session']);saved=(w.written||0)+(w.unchanged||0);failed=(w.failed||[]).length;}else{for(const row of rows){const q=await sb.from('report_scores').upsert(row,{onConflict:'column_id,student_id_ref,student_name,class,subject,term,session'});if(q.error)failed++;else saved++;}}
     }
     closeModal();toast('🚀 Pushed '+saved+' reading score(s) into the report card'+(failed?' · '+failed+' failed':'')+'.',failed?'warning':'success',9000);
     if(window.App&&App.logActivity)App.logActivity('push','reading_scores',t.cls+'|'+t.sub);
