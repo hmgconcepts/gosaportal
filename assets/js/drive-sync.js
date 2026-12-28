@@ -336,29 +336,38 @@ const DriveSync = {
         return await DP.collectFull(null, cb);
       };
       env = await collect((done, total, table, rows, phase, extra) => {
+        /* ROUND 103 (audit 2) — ONE NUMBER PER SENTENCE.
+           `rows` is now this TABLE's row count and `extra.rowsExpected` this TABLE's total;
+           `extra.rowsInHand` is the whole school so far. Before, the dialog paired the
+           school-wide figure with a single table's total ("426,664 of 940 row(s)") and the
+           estimate derived from that pair said "0s left" for as long as the school was
+           willing to watch. */
         lastTable = table || lastTable;
-        lastRows = rows || lastRows;
-        const expected = (extra && extra.rowsExpected) || 0;
-        const frac = expected > 0 ? Math.min(1, rows / expected)
-          : Math.min(1, (done || 0) / Math.max(1, total || 1));
+        lastRows = (extra && extra.rowsInHand) || rows || lastRows;
+        const inTable = Number(rows) || 0;
+        const expected = (extra && Number(extra.rowsExpected)) || 0;
+        const inHand = (extra && Number(extra.rowsInHand)) || inTable;
+        const tableFrac = expected > 0 ? Math.min(1, inTable / expected) : (phase === 'done' ? 1 : 0);
+        const doneN = Number(done) || 0, totalN = Math.max(1, Number(total) || 1);
+        const frac = Math.min(1, (doneN + (phase === 'done' ? 0 : tableFrac)) / totalN);
         lastPct = 5 + Math.round(70 * frac);
         const secs = Math.round((Date.now() - startedAt) / 1000);
-        /* FINITE AND HONEST: the row count we are aiming at, the rows in hand, the
-           percentage of the whole school that is done, and when it should finish. */
         const eta = (frac > 0.03 && secs > 3)
           ? (() => { const left = Math.round(secs * (1 - frac) / frac); return left < 90 ? left + 's left' : Math.ceil(left / 60) + ' min left'; })()
           : '';
-        const rowsLine = expected > 0
-          ? rows.toLocaleString() + ' of ' + expected.toLocaleString() + ' row(s)'
-          : rows.toLocaleString() + ' row(s)';
+        const tableLine = expected > 0
+          ? inTable.toLocaleString() + ' of ' + expected.toLocaleString() + ' row(s) in this table'
+          : inTable.toLocaleString() + ' row(s) so far in this table';
         const label = phase === 'start'
-          ? 'Reading “' + table + '” — table ' + (done + 1) + ' of ' + total + ' · ' + rowsInHandLine()
-          : 'Reading “' + table + '” — ' + rowsLine + ' · table ' + Math.min(total, done + (phase === 'done' ? 0 : 1)) + ' of ' + total
+          ? 'Reading “' + table + '” — table ' + (doneN + 1) + ' of ' + totalN + ' · counting its rows first'
+          : 'Reading “' + table + '” — ' + tableLine
+            + ' · table ' + Math.min(totalN, doneN + (phase === 'done' ? 0 : 1)) + ' of ' + totalN
+            + ' · ' + inHand.toLocaleString() + ' row(s) in hand'
             + ' · ' + elapsed() + (eta ? ' · ' + eta : '');
-        function rowsInHandLine() { return (extra && extra.rowsExpected ? Math.round(100 * frac) + '% of the school read' : 'counting each table as it opens'); }
         this._progress(opts, label, {
           stage: 'collect', pct: lastPct,
-          tables: { done: done, total: total, current: table }, rows: rows, rowsExpected: expected, elapsed: elapsed(), eta
+          tables: { done: doneN, total: totalN, current: table }, rows: inHand, rowsExpected: expected,
+          rowsThisTable: inTable, elapsed: elapsed(), eta
         });
       });
     } catch (e) {
@@ -735,8 +744,17 @@ Object.assign(DriveSync, {
       'activity_log','login_audit','notifications','attendance_checkins','staff_clock','student_clock'],
   /* what a backup must never truncate, and what it may */
   LOG_TABLES: ['activity_log','login_audit','notifications','attendance_checkins','staff_clock','student_clock'],
-  CAP: { activity_log: 5000, login_audit: 2000, notifications: 2000, attendance_checkins: 5000, staff_clock: 5000, student_clock: 5000 },
+  CAP: { activity_log: 5000, login_audit: 2000, notifications: 2000, attendance_checkins: 5000, staff_clock: 5000, student_clock: 5000,
+    /* ROUND 103 (audit 2) — THE RECYCLE BIN IS THE BIGGEST TABLE IN THE SCHOOL.
+       `score_quarantine` holds every row any repair ever retired; on the school's own
+       database that was 426,664 rows against 940 for the next table. A backup that copies
+       all of it is not a backup of the school, it is a backup of its history — and it is
+       why "Google Drive backup" sat on one table for an hour. The bin keeps its newest
+       20,000 rows, and the archive's own metadata says so by name. */
+    score_quarantine: 20000, report_cards: 20000 },
   BUDGET_MS: 10 * 60 * 1000,
+  /* a single table may not hold the whole backup hostage */
+  TABLE_BUDGET_MS: 90 * 1000,
 
   async readSchool(onStep) {
       const db = window.sb || (this.sb && this.sb());
@@ -745,15 +763,21 @@ Object.assign(DriveSync, {
       const started = Date.now();
       const out = { tables: [], meta: { collected_at: new Date().toISOString(), source: 'drive-sync reader (round 103)', capped: [], skipped: [], timings: {} } };
       let rowsInHand = 0, tablesDone = 0, rowsExpected = 0;
-      const say = (table, rows, phase) => {
-        try { if (onStep) onStep(tablesDone, SELF_TABLES.length, table, rowsInHand, phase, { rowsExpected, tablesDone }); } catch (_) { }
+      /* `rows` is THIS TABLE's rows; `rowsInHand` is the whole school so far. The callback
+         gets both, and the dialog prints each next to its own total. */
+      const say = (table, rows, phase, rowsExpected) => {
+        try {
+          if (onStep) onStep(tablesDone, SELF_TABLES.length, table, rows,
+            phase, { rowsExpected: (rowsExpected == null ? null : rowsExpected), rowsInHand: rowsInHand, tablesDone: tablesDone });
+        } catch (_) { }
       };
 
       const readTable = async (t) => {
         const t0 = Date.now();
         const cap = CAP[t] || null;
         const rows = [];
-        let expected = null, from = 0, capped = false;
+        let expected = null, from = 0, capped = false, why = '';
+        const TABLE_BUDGET = this.TABLE_BUDGET_MS || 90000;
         while (true) {
           /* the first page is also the count: one request, not two */
           const q = db.from(t).select('*', from === 0 ? { count: 'exact' } : undefined);
@@ -767,11 +791,28 @@ Object.assign(DriveSync, {
           if (page.length) {
             rows.push.apply(rows, page);
             rowsInHand += page.length;
-            say(t, rows.length, 'page');
+            /* ROUND 103 (audit 2) — THE NUMBERS THAT WERE BEING PRINTED TOGETHER.
+               The dialog showed "426,664 of 940 row(s)": the first figure was every row
+               read so far across the WHOLE school, the second the count of the ONE table
+               in hand. Both were true and the sentence was nonsense — it read as a loop
+               that would never finish, and the estimate built from it said "0s left" for
+               an hour. This table's own figures are passed as such, and the school-wide
+               figure is passed separately. */
+            say(t, rows.length, 'page', expected);
           }
-          if (cap && rows.length >= cap) { capped = true; break; }
+          if (cap && rows.length >= cap) { capped = true; why = 'cap'; break; }
           if (page.length < 1000) break;
           from += 1000;
+          /* a single huge table may not spend the whole backup: stop it, keep what is
+             read, and NAME it in the archive's metadata. The marks it holds are in
+             report_scores; the bin is history, not the school. */
+          if (Date.now() - t0 > TABLE_BUDGET) {
+            capped = true; why = 'time';
+            out.meta.capped.push(t + ' — stopped after ' + Math.round((Date.now() - t0) / 1000) + 's with '
+              + rows.length.toLocaleString() + ' of ' + (expected == null ? '?' : expected.toLocaleString())
+              + ' rows read; the rest of this table is history, not school records');
+            break;
+          }
           if (from > 200000) {
             /* ROUND 103 AUDIT — this stop used to be recorded as "skipped", not as
                "capped": the table went into the archive with 200,001 of its rows and the

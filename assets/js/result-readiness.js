@@ -91,7 +91,7 @@
        now: the wall clock is barely different, the database is not stampeded, and the
        first table's rows are already in memory when the next page is asked for. */
     const sequential = async (list) => { const out = []; for (const p of list) out.push(await get(p, [])); return out; };
-    const [stR, colR, subR, scR, comR, affR, psyR, metR, rcR] = await sequential([
+    const [stR, colR, subR, scR, comR, affR, psyR, metR, rcR, perR] = await sequential([
       readAll('students', 'id,full_name,admission_no,class,status,department'),
       readAll('assessment_columns', '*'),
       readAll('subjects', 'name,level,department,classes'),
@@ -100,7 +100,19 @@
       readAll('affective_traits', 'student_id,term,session,ratings'),
       readAll('psychomotor_traits', 'student_id,term,session,ratings'),
       readAll('student_term_metrics', 'student_id,class,term,session,height_cm,weight_kg'),
-      readAll('attendance', 'student_id,class,date,status,term,session')
+      /* ROUND 103 (audit 2) — THE ATTENDANCE READ ASKED FOR COLUMNS THAT DO NOT EXIST.
+         `public.attendance` is (student_id, class, date, status, time_in, recorded_by,
+         created_at): there is no `term` and no `session` column. Asking PostgREST for them
+         fails the whole statement with 42703, the reader's catch turned that into an empty
+         list, and this module then reported "no attendance register exists for this class
+         and period" for EVERY class — on a school whose register was full (104 records on
+         the day the screenshots were taken). The two columns are gone from the read; the
+         period is decided by the register's own DATES, below. */
+      readAll('attendance', 'student_id,class,date,status'),
+      /* the term's own dates, so "this period" can be a date window for a table that
+         carries only a date. A school that never filled them still works: a row with no
+         window is accepted for any period it could belong to (see inWindow below). */
+      readAll('academic_periods', 'term,session,starts_on,ends_on')
     ]);
     return {
       students: (stR.data || []),
@@ -112,6 +124,7 @@
       psychomotor: (psyR.data || []),
       metrics: (metR.data || []),
       attendance: (rcR.data || []),
+      periods: (perR.data || []),
       class: cls, term, session,
       partialRead: _partial.slice(),
       truncated: _partial.length > 0
@@ -235,15 +248,39 @@
     if (noAff.length) warnings.push({ code: 'missing-affective', n: noAff.length, text: noAff.length + ' learner(s) have no cognitive/affective ratings' });
     if (noPsy.length) warnings.push({ code: 'missing-psychomotor', n: noPsy.length, text: noPsy.length + ' learner(s) have no psychomotor ratings' });
 
-    /* 7. attendance */
-    const att = D.attendance.filter(a => samePeriod(a, { term, session }) && (key(a.class) === key(cls) || !String(a.class || '').trim()));
+    /* 7. attendance — BY THE REGISTER'S OWN DATES.
+       ROUND 103 (audit 2) — `attendance` has a `date`, a `class` and a `status`, and no
+       period columns at all. Filtering it with samePeriod() therefore matched nothing, and
+       every class was declared to have "no attendance register" while its register was
+       full. A row belongs to this period when it says so (some schools added the columns)
+       OR when its date falls inside the period's own window. A school that never filled
+       in starts_on/ends_on is not punished for it: with no window, the register is
+       accepted and the warning copy says what is missing instead. */
+    const isoD = (v) => String(v == null ? '' : v).slice(0, 10);
+    const per = (D.periods || []).find(x => samePeriod(x, { term, session }))
+      || (D.periods || []).find(x => samePeriod(x, { term: '', session: '' })) || null;
+    const winStart = isoD(per && per.starts_on), winEnd = isoD(per && per.ends_on);
+    const inWindow = (d) => {
+      const x = isoD(d);
+      if (!x) return true;                       /* no date recorded — never hide a row */
+      if (winStart && x < winStart) return false;
+      if (winEnd && x > winEnd) return false;
+      return true;
+    };
+    const attBelongs = (a) => {
+      const hasOwn = String(a.term || '').trim() || String(a.session || '').trim();
+      if (hasOwn) return samePeriod(a, { term, session });   /* the row says which period */
+      return inWindow(a.date);                               /* the date decides */
+    };
+    const att = D.attendance.filter(a => attBelongs(a) && (key(a.class) === key(cls) || !String(a.class || '').trim()));
     if (!att.length) blockers.push({ code: 'no-attendance', n: 0, text: 'no attendance register exists for this class and period' });
     else {
       const attStudents = new Set(att.map(a => String(a.student_id)));
       const noAtt = roster.filter(s => !attStudents.has(String(s.id || '')));
       if (noAtt.length) warnings.push({ code: 'attendance-partial', n: noAtt.length, text: noAtt.length + ' learner(s) have no attendance record' });
       const days = new Set(att.map(a => String(a.date || '').slice(0, 10)));
-      info.push({ code: 'attendance-days', text: days.size + ' school day(s) taken · ' + att.length + ' attendance record(s)' });
+      info.push({ code: 'attendance-days', text: days.size + ' school day(s) taken · ' + att.length + ' attendance record(s)'
+        + (winStart || winEnd ? ' · period ' + (winStart || '…') + ' to ' + (winEnd || '…') : ' · the period has no dates on file, so every register date counts') });
     }
 
     /* 8. subjects with no column at all */

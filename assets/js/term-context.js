@@ -92,6 +92,38 @@
     }
     return s;
   }
+  /* =====================================================================
+     ROUND 103 (audit 2) — A TERM IS NOT A HEADING.
+     ------------------------------------------------------------------
+     "the field (Term) should only contain terms but not something like Assignment and
+     Attendance." The dropdowns were filled with every value the school's rows happen to
+     hold in a `term` column — and the assignment/CBT screens write their PURPOSE into
+     that column ("Assignment", "Attendance", "Midterm", "Test 1"). So the Term box
+     offered headings, and choosing one asked for a period that exists nowhere: the
+     report card came back empty and the audits said the period had no data.
+     A value is now only offered as a term when it IS one — "First/Second/Third Term",
+     "1st/2nd/3rd Term", "Term 1/2/3" — or when it came from the school's own period
+     records. A session must look like a school year. Nothing else is invented, and a
+     value already chosen is never removed from under the person using the page.
+     ===================================================================== */
+  const TERM_SHAPE = /^(?:(?:first|second|third|fourth|1st|2nd|3rd|4th)\s*term|term\s*[1-4])$/i;
+  const SESSION_SHAPE = /^\d{4}\s*[/\\\-_. ]\s*\d{4}$/;
+  const NOT_A_PERIOD = /^(assignment|assignments|attendance|test|tests|exam|exams|examination|midterm|mid\s*term|quiz|quizzes|project|projects|homework|classwork|practical|ca|c\.a|c\.a\.|continuous\s*assessment|note|notes|remark|remarks|other|none|n\/a|-+)$/i;
+  function isTermish(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s || NOT_A_PERIOD.test(s)) return false;
+    if (TERM_SHAPE.test(s)) return true;
+    /* "First Term 2026/2027" and the school's own naming are allowed, but only when the
+       word TERM is in it — that is the one thing a heading never has. */
+    return /\bterm\b/i.test(s) && s.length <= 40;
+  }
+  function isSessionish(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s || NOT_A_PERIOD.test(s)) return false;
+    return SESSION_SHAPE.test(s) || /^\d{4}$/.test(s);
+  }
+  function periodish(kind, v) { return kind === 'session' ? isSessionish(v) : isTermish(v); }
+
   function cleanSession(v) {
     let s = String(v == null ? '' : v).trim().replace(/[–—]/g, '-');
     if (!s) return '';
@@ -299,6 +331,11 @@
 
   const API = {
     dayList: dayList, isoDay: isoDay, coverage: coverage,
+    /* ROUND 103 (audit 2) — one definition of "is this a period?", exported, so the
+       report-card page's own dropdowns agree with every other page instead of each
+       building its own list from whatever the rows held. */
+    isTerm: isTermish, isSession: isSessionish, isPeriod: periodish,
+    cleanTerm: cleanTerm, cleanSession: cleanSession,
     /* ------------------------------------------------------------------
        round 70 (user rule: the term and the session are CHOSEN, never typed).
        Any <select data-period-select="term|session"> on any page is filled from
@@ -311,9 +348,11 @@
       var db = global.sb || null;
       var keep = String(el.value || '').trim();
       var list = [];
-      var add = function (v) {
+      var add = function (v, trusted) {
         v = String(v == null ? '' : v).trim();
         if (!v || v === 'null') return;
+        /* from the school's own period table, or shaped like a period — never a heading */
+        if (!trusted && !periodish(kind === 'session' ? 'session' : 'term', v)) return;
         if (list.map(function (x) { return x.toLowerCase(); }).indexOf(v.toLowerCase()) < 0) list.push(v);
       };
       try {
@@ -325,7 +364,7 @@
           } catch (_) {
             try { var r2 = await db.from('academic_periods').select('term,session,is_current').limit(200); rows = (r2 && r2.data) || []; } catch (_2) { }
           }
-          rows.forEach(function (x) { add(kind === 'term' ? (x.term || x.name) : (x.session || x.name)); });
+          rows.forEach(function (x) { add(kind === 'term' ? (x.term || x.name) : (x.session || x.name), true); });
           if (!list.length) {
             var col = kind === 'term' ? 'term' : 'session';
             try {
@@ -337,6 +376,10 @@
         }
       } catch (_) { }
       if (keep && list.indexOf(keep) < 0) list.unshift(keep);      /* never lose what was chosen */
+      /* ROUND 103 (audit 2) — the value already in the box may itself be a heading
+         ("Assignment") because it was chosen before this fix. It stays selectable so the
+         page does not silently change what the operator is looking at, but the options
+         underneath it are periods only. */
       if (!list.length) {
         if (kind === 'term') list = ['First Term', 'Second Term', 'Third Term'];
         else { try { var cur = await this.resolve(db); if (cur && cur.session) list = [cur.session]; } catch (_5) { } }

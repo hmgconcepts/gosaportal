@@ -340,27 +340,23 @@
         if (r2 && r2.error) throw new Error(r2.error.message || String(r2.error));
         res.written += part.length;
       } catch (e2) {
-        /* ROUND 103 — a failed chunk is retried through SCWrite, not one raw INSERT
-           per row. SCWrite re-reads the chunk's keys and turns a row the database
-           already holds into an UPDATE instead of a duplicate-key failure, so the
-           "no unique or exclusion constraint" wall can no longer be printed here. */
+        /* ==================================================================
+           ROUND 103 (audit 2) — ONE ROW AT A TIME, AND NEVER `ON CONFLICT`.
+           ------------------------------------------------------------------
+           The school's screenshot: "0 mark(s) written ... 19 refused" and every
+           refusal read `there is no unique or exclusion constraint matching the
+           ON CONFLICT specification`. That sentence can only come from an upsert:
+           the batch was retried through SCWrite.upsert, whose FIRST attempt is the
+           fast `ON CONFLICT` write this database cannot do, and its per-row failure
+           list carried that message up to the screen verbatim. The retry is now a
+           plain INSERT per row — the one verb that cannot ask for a unique index —
+           and a duplicate-key refusal is answered by finding that row by its own key
+           and correcting it in place. `ON CONFLICT` is not used on this path at all,
+           so its message can no longer reach the school.
+           ================================================================== */
         var why = String(e2 && e2.message || e2);
-        var W = (typeof window !== 'undefined' && window.SCWrite) || null;
-        if (W && W.upsert) {
-          var w = await W.upsert(sb, 'report_scores', part, ['column_id', 'student_id_ref', 'student_name', 'class', 'subject', 'term', 'session']);
-          res.written += (w.inserted || 0); res.updated += (w.updated || 0); res.skipped += (w.unchanged || 0);
-          (w.failed || []).forEach(function (f) {
-            var row = f.row || {}; var msg = String(f.error || 'refused');
-            note((row.student_name || row.student_id_ref || 'a learner') + ' / ' + (row.subject || '?') + ': ' + msg,
-              /above the maximum|maximum/i.test(msg) ? 'a mark is above the heading maximum'
-                : /duplicate|already exists|unique/i.test(msg) ? 'that learner already has a row for this heading'
-                : /violates|not-null|null value/i.test(msg) ? 'a required field is empty'
-                : /row-level security|policy/i.test(msg) ? 'this account is not allowed to write that heading'
-                : msg);
-          });
-          if (opts.onProgress) opts.onProgress(res.written + res.updated, p.lines.length);
-          continue;
-        }
+        var dupKey = /duplicate key|already exists|23505|unique/i.test(why);
+        if (!dupKey) note(String(part.length) + ' mark(s) were refused as a batch: ' + why, 'the database refused the whole batch');
         for (var c = 0; c < part.length; c++) {
           try {
             var r3 = await sb.from('report_scores').insert(part[c]);
@@ -368,11 +364,40 @@
             res.written++;
           } catch (e3) {
             var msg = String(e3 && e3.message || e3);
-            note((part[c].student_name || part[c].student_id) + ' / ' + part[c].subject + ': ' + msg,
-              /above the maximum|maximum/i.test(msg) ? 'a mark is above the heading’s maximum'
-                : /duplicate|unique/i.test(msg) ? 'that learner already has a row for this heading'
-                : /violates|constraint|not-null|null value/i.test(msg) ? 'a required field is empty'
-                : msg);
+            /* the row is already there: find it by key and set the figure */
+            if (/duplicate key|already exists|23505|unique/i.test(msg)) {
+              try {
+                var key6 = { column_id: part[c].column_id, student_id_ref: part[c].student_id_ref,
+                  student_name: part[c].student_name, subject: part[c].subject,
+                  term: part[c].term, session: part[c].session };
+                var q6 = sb.from('report_scores').select('id,score').limit(5);
+                Object.keys(key6).forEach(function (k) {
+                  q6 = q6.eq(k, key6[k] == null ? '' : key6[k]);
+                });
+                var found = await q6;
+                var hit = ((found && found.data) || [])[0];
+                if (hit && hit.id) {
+                  if (Math.abs((Number(hit.score) || 0) - (Number(part[c].score) || 0)) < 0.001) { res.skipped++; continue; }
+                  if (!opts.overwrite) { res.overwriteSkipped++; continue; }
+                  var up6 = await sb.from('report_scores').update({ score: part[c].score, updated_at: new Date().toISOString() }).eq('id', hit.id);
+                  if (up6 && up6.error) throw new Error(up6.error.message || String(up6.error));
+                  res.updated++;
+                  continue;
+                }
+                note((part[c].student_name || part[c].student_id_ref || 'a learner') + ' / ' + (part[c].subject || '?')
+                  + ': the database says this learner already has a row for this heading, but it could not be found by its key — press “Make the duplicate rows one”, then push again',
+                  'that learner already has a row for this heading');
+              } catch (e4) {
+                note((part[c].student_name || part[c].student_id_ref || 'a learner') + ' / ' + (part[c].subject || '?') + ': ' + String(e4 && e4.message || e4),
+                  'that learner already has a row for this heading');
+              }
+            } else {
+              note((part[c].student_name || part[c].student_id_ref || 'a learner') + ' / ' + (part[c].subject || '?') + ': ' + msg,
+                /above the maximum|maximum/i.test(msg) ? 'a mark is above the heading maximum'
+                  : /violates|not-null|null value/i.test(msg) ? 'a required field is empty'
+                  : /row-level security|policy|permission/i.test(msg) ? 'this account is not allowed to write that heading'
+                  : msg);
+            }
           }
         }
       }
