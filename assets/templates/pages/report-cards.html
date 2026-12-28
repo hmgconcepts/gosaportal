@@ -1646,10 +1646,41 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         }
       } catch (_) { }
       const tick = setInterval(() => { if (!el._done) paint(false, false); }, 1000);
+      /* ROUND 104 (items 5 / 6 / 15) — "ENDLESS (HOUR+). NOTHING HAPPENS."
+         A chip in the corner is not a progress report: after eight seconds of a school-
+         sized read the corner is the last place anyone looks, and the screen behind it
+         is unchanged, so the button gets pressed again and the work doubles. The chip
+         now keeps its own log and, after eight seconds, opens ONE readable panel that
+         says what it is doing, what it has read, how long it has been, and — when it
+         finishes — what it did and what remains. The panel never blocks the work and is
+         never opened twice.
+         Local time budget: every wrapped run declares a ceiling (SC_WATCH_MS, default
+         15 minutes) and a run that reaches it stops with everything it has, naming the
+         step it stopped in, instead of sitting there for an hour. */
+      const log = [];
+      const CEIL = Math.max(60, Number(window.SC_WATCH_MS) || 900000);
+      const panel = (final, why) => {
+        try {
+          const rows = log.length ? '<ol style="margin:6px 0 0;padding-left:20px;font-size:.85rem">'
+            + log.slice(-24).map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>' : '';
+          openModal((final ? '✅ ' : '⏳ ') + esc(title),
+            '<div class="notice" style="background:' + (final ? '#f0fdf4;border-color:#86efac;color:#166534' : '#eff6ff;border-color:#bfdbfe;color:#1e3a8a') + '">'
+            + '<b>' + esc(final ? (why || msg) : (msg + ' — still working')) + '</b>'
+            + '<div style="font-size:.85rem;margin-top:4px">Elapsed <b>' + secs() + '</b>' + (el._read ? ' · ' + esc(el._read) : '') + '</div>' + rows + '</div>',
+            '<button class="btn btn-primary" onclick="closeModal()">' + (final ? 'Close' : 'Keep waiting') + '</button>');
+        } catch (_) { }
+      };
+      const escalate = setTimeout(() => { if (!el._done) panel(false); }, 8000);
+      const ceiling = setTimeout(() => {
+        if (el._done) return;
+        msg = 'Stopped at the ' + Math.round(CEIL / 1000) + 's ceiling — what it did is listed; press again to continue';
+        el._done = 1; clearInterval(tick); paint(false, true); panel(true, msg);
+      }, CEIL * 1000);
       const api = {
-        step(m) { msg = m || msg; paint(false, false); return api; },
-        done(m) { msg = m || ('Done in ' + secs()); el._done = 1; clearInterval(tick); paint(true, false); setTimeout(() => { const e = document.getElementById('rc-chip'); if (e && e._done) e.remove(); }, 4000); return api; },
-        fail(m) { msg = m || ('Stopped after ' + secs()); el._done = 1; clearInterval(tick); paint(false, true); setTimeout(() => { const e = document.getElementById('rc-chip'); if (e && e._done) e.remove(); }, 9000); return api; }
+        step(m) { msg = m || msg; if (m) log.push(m); paint(false, false); return api; },
+        log(m) { if (m) log.push(String(m)); paint(false, false); return api; },
+        done(m) { msg = m || ('Done in ' + secs()); el._done = 1; clearInterval(tick); clearTimeout(escalate); clearTimeout(ceiling); if (log.length) panel(true, msg); paint(true, false); setTimeout(() => { const e = document.getElementById('rc-chip'); if (e && e._done) e.remove(); }, 4000); return api; },
+        fail(m) { msg = m || ('Stopped after ' + secs()); el._done = 1; clearInterval(tick); clearTimeout(escalate); clearTimeout(ceiling); paint(false, true); setTimeout(() => { const e = document.getElementById('rc-chip'); if (e && e._done) e.remove(); }, 9000); return api; }
       };
       this._chipLast = api;
       return api;
@@ -1937,6 +1968,9 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         + (passes.length?'<div class="notice" style="background:#f8fafc;border-color:#e2e8f0;color:#334155"><b>Every pass, counted:</b> '+passes.map(p=>'pass '+p.n+' → '+(p.placed)+' mark(s)').join(' · ')+(passes.length>1?'<br><span style="font-size:.8rem">The sweep stops when a pass places nothing — that is the proof that nothing is left to place.</span>':'')+'</div>':'')
         + ((r.bySource&&Object.keys(r.bySource).length)?'<div class="notice" style="background:#f5f3ff;border-color:#ddd6fe;color:#4c1d95"><b>Where they were found:</b> '+Object.keys(r.bySource).map(k=>({legacy:'the legacy results sheet',orphans:'a report column the sheet no longer prints',cbt:'the CBT engine',attendance:'the class register'}[k]||k)+' — <b>'+r.bySource[k]+'</b>').join(' · ')+'</div>':'')
         + ((r.createdHeadings||[]).length?'<div class="notice" style="background:#eef2ff;border-color:#c7d2fe;color:#3730a3">Headings created once, for the whole school: <b>'+r.createdHeadings.map(h=>esc(h.name)).filter((v,i,a)=>a.indexOf(v)===i).join(', ')+'</b></div>':'')
+        + ((Number(r.refused||0)>0)?'<div class="notice" style="background:#fef2f2;border-color:#fca5a5;color:#991b1b"><b>'+Number(r.refused)+' mark(s) were REFUSED by the database — this is why a run can report “0 recovered” while the marks are still missing.</b>'
+              + ((r.refusalReasons||[]).length?'<div style="margin-top:6px;font-family:ui-monospace,monospace;font-size:.8rem">'+esc((r.refusalReasons||[]).slice(0,4).join('\n'))+'</div>':'<div style="margin-top:6px">The database gave no reason.</div>')
+              + '<div style="margin-top:6px">Nothing was lost. The same rows are still in the record, so pressing this button again after the cause is cleared recovers them; the cause named above is the thing to clear.</div></div>':'')
         + ((r.unresolved||[]).length?'<p style="font-size:.82rem;color:#92400e">'+r.unresolved.length+' row(s) could not be tied to a learner — they are named in the audit, never guessed at.</p>':'')
         + (apply? '' : '<p style="font-size:.84rem;color:#475569">Nothing has been written yet. A mark already on the card — typed, pushed, or recovered earlier — is never replaced; only an empty cell is filled.</p>'),
         '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
