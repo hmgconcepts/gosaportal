@@ -69,6 +69,28 @@
     const sessOk = !s || same(row.session, s);
     return termOk && sessOk;
   }
+  /* ==================================================================
+     ROUND 104 — A HEADING WITH NO PERIOD IS NOT A HEADING FOR ANOTHER TERM.
+     ------------------------------------------------------------------
+     "Marks per column: 0 / 18 (0%)" on a screen that also said "21,586 cells
+     already held a mark" is only possible when the marks are there and the HEADINGS
+     are not being counted. periodEq() compared the heading's own term/session with the
+     screen's, so a heading whose `term` is blank — made before periods existed, made by
+     a push, or made by a repair that did not stamp one — failed every comparison and
+     took its marks out of every total. It is not "another term": it is unrecorded, and
+     the only honest reading is that it belongs to the period being looked at, which is
+     the rule the report card already uses (the column decides the period).
+     A heading that names a DIFFERENT term is still excluded — that is real.
+     ================================================================== */
+  function colPeriodEq(col, ctx) {
+    if (!col) return false;
+    const t = ctx && ctx.term, s = ctx && ctx.session;
+    const ct = String(col.term == null ? '' : col.term).trim();
+    const cs = String(col.session == null ? '' : col.session).trim();
+    const termOk = !t || !ct || same(ct, t);
+    const sessOk = !s || !cs || same(cs, s);
+    return termOk && sessOk;
+  }
   /* exact → same → same-term-only (used only where a fallback is honest) */
   function score(row, ctx) {
     if (!row) return 0;
@@ -334,7 +356,7 @@
     /* ROUND 103 (audit 2) — one definition of "is this a period?", exported, so the
        report-card page's own dropdowns agree with every other page instead of each
        building its own list from whatever the rows held. */
-    isTerm: isTermish, isSession: isSessionish, isPeriod: periodish,
+    isTerm: isTermish, isSession: isSessionish, isPeriod: periodish, colPeriodEq: colPeriodEq,
     cleanTerm: cleanTerm, cleanSession: cleanSession,
     /* ------------------------------------------------------------------
        round 70 (user rule: the term and the session are CHOSEN, never typed).

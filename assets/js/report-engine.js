@@ -1039,14 +1039,47 @@ const ReportEngine = {
        adapter (`.limit(5000)`): a school whose legacy record is bigger than the
        ceiling printed an arbitrary slice of it, which is how one class's paper exam
        survived a build while every other class's vanished. */
+    /* ROUND 104 — "BASIC SCIENCE (JSS 1)": EVERY CELL A DASH, 0.0% F.
+       ------------------------------------------------------------------
+       The read asked the database for `subject = 'BASIC SCIENCE'`. A school that spells
+       the same subject "Basic Science" in its own record (the push, an import, a tutor's
+       typing) answered with ZERO rows — so the subjects page, the class sheet and the
+       subject audit printed every cell as "—" while the marks sat in the table, and the
+       same sheet generated correctly for a class whose spelling happened to match.
+       The subject is no longer sent to the server as an exact filter: the class, term and
+       session are (they are cheap and indexed), and the subject is matched here, through
+       the school's own canonicaliser — "BASIC SCIENCE", "Basic Science", "basic-science"
+       and "Basic  Science " are one subject. Anything the matcher cannot place is kept in
+       `_unattached` and named in Audit everything, never silently dropped.
+       ================================================================== */
     const _eq = {};
     if (klass) _eq.class = klass;
-    if (subject) _eq.subject = subject;
     if (term) _eq.term = term;
     if (session) _eq.session = session;
     // Student name is resolved after joining the students list because many
     // legitimate legacy results contain student_id but a blank student_name.
-    const rows = await this._readPaged('results', { select: '*', eq: _eq, page: 1000, cap: 200000, order: 'id' });
+    let rows = await this._readPaged('results', { select: '*', eq: _eq, page: 1000, cap: 200000, order: 'id' });
+    if (subject) {
+      const _foldSub = (v) => String(v == null ? '' : v).trim().toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+      const want = _foldSub(subject);
+      const SC = (typeof window !== 'undefined' && window.SCSubjects) || null;
+      const canonOf = (v) => { try { return SC && SC.canon ? _foldSub(SC.canon(v) || v) : _foldSub(v); } catch (_) { return _foldSub(v); } };
+      const wantC = canonOf(subject);
+      const before = rows.length;
+      rows = rows.filter(r => {
+        const a = _foldSub(r.subject), b = canonOf(r.subject);
+        return a === want || b === wantC || a === wantC || b === want;
+      });
+      /* nothing matched, but the class DOES hold marks: say which spellings exist, so an
+         empty sheet is never a mystery the school has to solve by hand */
+      if (!rows.length) {
+        const spellings = [...new Set((await this._readPaged('results', { select: 'subject', eq: (klass ? { class: klass } : {}), page: 1000, cap: 200000, order: 'id' }) || [])
+          .map(r => String(r.subject == null ? '' : r.subject).trim()).filter(Boolean))].slice(0, 8);
+        this._lastEmptyReason = 'No mark in this school record is spelled “' + subject + '”' +
+          (spellings.length ? ' — this class records: ' + spellings.join(', ') + '.' : '.') +
+          ' (' + before + ' row(s) were read and none matched.)';
+      }
+    }
     // V5.2 data authority: raw CBT/reading/LMS attempts are NOT injected into
     // official reports. They appear only after an explicit push into report_scores.
     // This removes phantom scores and prevents a raw percentage from being counted
@@ -2971,7 +3004,10 @@ const ReportEngine = {
 
   async renderSubject(ctx){
     await this._preparePolicy(ctx, ctx.report_kind || 'terminal');
-    const data=await this.loadContext(ctx); const rows=data.rows; if(!rows.length)return this.empty('No subject score records found.');
+    const data=await this.loadContext(ctx); const rows=data.rows;
+    /* ROUND 104 — an empty subject sheet says WHICH spellings this class does record,
+       instead of leaving the school to guess why every cell was a dash. */
+    if(!rows.length) return this.empty('No subject score records found.' + (this._lastEmptyReason ? ' ' + this._lastEmptyReason : ''));
     const sc=data.school; const pct=r=>this.n(r.max)?this.n(r.total)/this.n(r.max)*100:0;
     /* V12.94 (round 57) — A LEARNER PRINTED ONCE, WHATEVER THE MARK'S SPELLING.
        `rows` is one row per (learner × subject-as-the-push-spelled-it). A column
@@ -3738,10 +3774,44 @@ const ReportEngine = {
        now only accepted when assessment_columns holds it for that class, term and
        session. */
     const _P=(v)=>String(v==null?'':v).trim().toLowerCase();
-    const have={}; (cols||[]).forEach(c=>{
-      have[[_P(c.class),_P(c.term),_P(c.session),_P(c.name)].join('|')]=(have[[_P(c.class),_P(c.term),_P(c.session),_P(c.name)].join('|')]||0)+1;
-    });
-    const existsFor=(e,name)=> !!have[[_P(e.class),_P(e.term),_P(e.session),_P(name)].join('|')];
+    /* ROUND 103 (audit 3) — A HEADING THAT THE PUSH WILL FIND IS NOT "MISSING".
+       ------------------------------------------------------------------
+       "192 exam(s) examined · 0 ready · 192 blocked — the heading “CBT EXAM” does not exist
+       for SSS 1 in First Term — create it on the Report card page", followed by a push that
+       wrote marks into that very heading. The audit and the push were answering the same
+       question differently: the push takes the school-wide heading (`class = '*'`, the one
+       the Report card page creates for every class) and the class-scoped heading alike,
+       while this check demanded an exact class match and a byte-identical term/session.
+       One definition now, used by both: a heading exists for an exam when its NAME matches
+       and its class is the exam's class, nobody's (`*`) or empty, and its period matches
+       once the school's spellings are normalised — "First Term" and "first term", "2025/2026"
+       and "2025-2026" are the same term, and an exam with no session recorded accepts any. */
+    const _TC=window.SCTerm||null;
+    const _norm=(v,kind)=>{ const t=String(v==null?'':v).trim(); if(!t||t==='*') return '';
+      try{ const f=kind==='session'?(_TC&&_TC.cleanSession):(_TC&&_TC.cleanTerm);
+           if(f){ const c=f(t); if(c) return _P(c); } }catch(_){ }
+      return _P(t).replace(/[\s_\-]+/g,' '); };
+    const _classOk=(colClass,examClass)=>{ const c=_P(colClass), e=_P(examClass);
+      if(!c||c==='*') return true;                 /* school-wide: valid for every class */
+      if(!e) return true;
+      if(c===e) return true;
+      try{ if(_TC&&_TC.sameClass&&_TC.sameClass(colClass,examClass)) return true; }catch(_){ }
+      /* "SSS 1" and "SSS1", "JSS 1 A" and "JSS1A" are one class once punctuation is gone */
+      return c.replace(/[^a-z0-9]/g,'')===e.replace(/[^a-z0-9]/g,'');
+    };
+    const _periodOk=(colVal,examVal,kind)=>{
+      const a=_norm(colVal,kind), b=_norm(examVal,kind);
+      if(!a||!b) return true;                     /* an unrecorded side accepts any period */
+      return a===b;
+    };
+    const existsFor=(e,name)=>{
+      if(!String(name==null?'':name).trim()) return false;
+      const want=_P(name);
+      return (cols||[]).some(c=> _P(c.name)===want
+        && _classOk(c.class,e.class)
+        && _periodOk(c.term,e.term,'term')
+        && _periodOk(c.session,e.session,'session'));
+    };
     const missingHeading=(e)=>{ const t=rowOfTarget(e); return !t? 'no report-card heading for this purpose' : (!existsFor(e,t) ? 'the heading “'+String(t)+'” does not exist for '+String(e.class||'this class')+' in '+String(e.term||'this term')+' — create it on the Report card page' : ''); };
 
     /* how many marks already sit in the destinations this batch would write into */

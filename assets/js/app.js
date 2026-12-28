@@ -2176,7 +2176,16 @@ const App = {
     const at = this.prepOpensAt(row);
     const open = String(row && row.status) === 'open';
     if (open) return '';
-    if (!at) return '<span style="font-size:.78rem;color:var(--gray-500)">opens ' + esc(row && row.start_local || '') + '</span>';
+    /* ROUND 103 (audit 3) — A PAPER THAT OPENS IN HALF A SECOND MUST NOT SAY "UPCOMING"
+       FOR EVER.
+       The server rounds `seconds_to_start` to whole seconds. A sitting 400 ms away is
+       therefore sent as 0 while its status is still `upcoming`, prepOpensAt() then returns
+       0 (no timer), no [data-opens-at] is painted, armPrepOpeners() finds nothing to arm
+       and returns — and the row sat on "opens 09:00" until the learner reloaded the page
+       by hand. A paper with no usable countdown now carries a one-second re-ask, so the
+       same tick that watches every other row watches this one too. */
+    if (!at) return '<span data-opens-at="' + (Date.now() + 1000) + '" style="font-size:.78rem;color:var(--gray-500)">opens ' +
+      esc(row && row.start_local || '') + ' <span class="prep-countdown">· checking…</span></span>';
     return '<span data-opens-at="' + at + '" style="font-size:.78rem;color:var(--gray-500)">opens ' +
       esc(row.start_local || '') + ' <span class="prep-countdown">· opens in ' + this.prepLeft(at - Date.now()) + '</span></span>';
   },

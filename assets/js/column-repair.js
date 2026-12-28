@@ -997,6 +997,22 @@
     out.bySource = {};
     extra.forEach(function (x) { out.bySource[x.source] = (out.bySource[x.source] || 0) + 1; });
 
+    /* ROUND 104 (item 9) — "SOME PROCESSES BLANK COLUMNS AND FORCE A MANUAL RECOVER."
+       ------------------------------------------------------------------
+       The marks that came back from the CBT engine and the register were placed only
+       when a school-wide heading ALREADY existed for them; when it did not, the row was
+       pushed into `unresolved` and the school read "2,200 mark(s) still have no cell" on
+       every run, for ever. The headings those marks name are real headings — the school
+       pushed into them. They are now created once, school-wide, exactly like the ones
+       the results sheet asks for; the second run finds them and creates nothing.
+       (Nothing is ever created in the DRY RUN.) */
+    extra.forEach(function (x) {
+      var nm = String(x.name || '').trim() || roleLabel(x.role || '');
+      if (!nm) return;
+      wanted.push({ role: x.role || '', name: nm, subject: x.subject || '*',
+        max_mark: num(x.max_mark) || roleMax(x.role) });
+    });
+
     /* one school-wide heading per (role × subject) — created once, never per class */
     var headingOf = Object.create(null);
     var uniq = Object.create(null);
@@ -1013,7 +1029,10 @@
       var w = uniq[keys[i]];
       var got = { column: null, created: false, reason: '' };
       if (opts.dryRun !== false) {
-        var found = columns.filter(function (c) { return inPeriod(c, opts) && isWide(c.class) && roleOf(c.name) === w.role; })[0];
+        var found = columns.filter(function (c) {
+          if (!inPeriod(c, opts) || !isWide(c.class)) return false;
+          return w.role ? roleOf(c.name) === w.role : fold(c.name) === fold(w.name);
+        })[0];
         got.column = found || null;
         if (!found) { got.created = true; out.createdHeadings.push({ name: w.name, subject: w.subject, max_mark: w.max_mark }); }
       } else {
@@ -1090,6 +1109,12 @@
     try { out.marksAfter = (await readAll(sb, 'report_scores', { select: 'id' })).length; }
     catch (_) { out.marksAfter = out.marksBefore + res.saved; }
     out.ok = true;
+    out.refusalReasons = [];
+    (res.errors || []).forEach(function (e) {
+      var m = String((e && e.message) || e || '').trim();
+      if (m && out.refusalReasons.indexOf(m) === -1) out.refusalReasons.push(m);
+    });
+    if (num(res.blocked) > 0 && !out.refusalReasons.length) out.refusalReasons.push('the database refused the row (no reason was given)');
     out.message = res.saved + ' mark(s) recovered from the school\u2019s own record into the school-wide headings ('
       + out.bands.map(function (b) { return roleLabel(b) + ' ' + out.byBand[b]; }).join(' · ') + '); '
       + out.existing + ' cell(s) already held a mark and were left untouched.';

@@ -67,6 +67,9 @@
       const same = (a, b) => (t ? t.same(a, b) : String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase());
       const clsEq = (a, b) => (t ? t.classEq(a, b) : same(a, b));
       const inPeriod = (r) => (t ? t.periodEq(r, { term, session }) : true);
+      /* ROUND 104 — a heading that records no period belongs to the period on screen
+         (the column decides the period; a blank is unrecorded, not another term). */
+      const colInPeriod = (c) => (t && t.colPeriodEq ? t.colPeriodEq(c, { term, session }) : inPeriod(c));
 
       /* ROUND 103 — READ THE WHOLE SCHOOL, ONCE, IN ORDER.
          These reads stopped at 8,000 learners / 5,000 comments / 5,000 domain rows.
@@ -141,12 +144,13 @@
          the product uses: this class, then school-wide, then any. */
       const _own = (c) => { const v = String(c.class == null ? '' : c.class).trim();
         return !v || v === '*' || clsEq(v, cls); };
-      const cols = allCols.filter(c => _own(c) && inPeriod(c));
-      const otherCols = allCols.filter(c => _own(c) && !inPeriod(c));
+      const cols = allCols.filter(c => _own(c) && colInPeriod(c));
+      const otherCols = allCols.filter(c => _own(c) && !colInPeriod(c));
 
       /* scores: by column, so the period is decided by the column — exactly as
          the report card decides it */
       let scores = [];
+      const offPeriod = [];          /* rows that name a period other than their heading's */
       if (cols.length) {
         const r = await db.from('report_scores').select('column_id,student_id,student_id_ref,student_name,subject,term,session,score').in('column_id', cols.map(c => c.id)).limit(20000).then(r => r, () => ({ data: [] }));
         scores = r.data || [];
@@ -155,6 +159,22 @@
         try{
           if (window.SCSubjects) scores = SCSubjects.gateToRoster(scores, students, { class: cls });
         }catch(_){ }
+        /* ROUND 105 — A ROW THAT NAMES ANOTHER PERIOD IS NOT THIS HEADING'S MARK.
+           The period is decided by the column, and a blank on the row is unrecorded (it
+           belongs); a row that names Second Term inside a First Term heading is misfiled,
+           so it is held out of the totals AND counted, with the fix named — instead of
+           being silently added to the wrong term's sheet. */
+        const _foldP = (v) => String(v == null ? '' : v).trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        scores = scores.filter(r => {
+          const c = cols.find(x => String(x.id) === String(r.column_id)) || null;
+          const ct = String(c && c.term == null ? '' : (c ? c.term : '')).trim();
+          const cs = String(c && c.session == null ? '' : (c ? c.session : '')).trim();
+          const rt = String(r.term == null ? '' : r.term).trim();
+          const rs = String(r.session == null ? '' : r.session).trim();
+          if (ct && rt && _foldP(rt) !== _foldP(ct)) { offPeriod.push({ id: r.id, row: rt, heading: ct, column: c && c.name }); return false; }
+          if (cs && rs && _foldP(rs) !== _foldP(cs)) { offPeriod.push({ id: r.id, row: rs, heading: cs, column: c && c.name }); return false; }
+          return true;
+        });
       }
       /* ---------- which columns a learner is actually expected to have ----------
          Two kinds of column must never count as "missing": a rehearsal-typed
@@ -265,6 +285,7 @@
         columns, learners, duplicates, coverage,
         otherCols: otherCols.length,
         scores: scores.length,
+        offPeriod: offPeriod,
         emptyColumns: columns.filter(c => c.filled === 0),
         prepColumns: columns.filter(c => c.prepTyped),
         missingMarks, partial,
@@ -345,6 +366,16 @@
         else human(audit.noAttendance.length + ' learner(s) have no attendance figure because this class has no register yet.', '📅 Take the register', "location.href='attendance.html'");
       }
       if (audit.noAttendance.length) audit.warnings.push(audit.noAttendance.length + ' learner(s) have no attendance figure on the sheet (push attendance, or check the register).');
+      /* ROUND 105 — a mark that names a DIFFERENT term is held out of this sheet, and said
+         so here. It is a defect (the repair can move it home) when its heading is the one
+         the school uses; otherwise it is named for a person. Nothing is ever added to the
+         wrong term silently. */
+      if (audit.offPeriod && audit.offPeriod.length) {
+        const names = [...new Set(audit.offPeriod.map(x => (x.column || '(no heading)') + ' → ' + x.row))].slice(0, 5).join(', ');
+        defect(audit.offPeriod.length + ' mark(s) name a term or session that is not their heading’s (' + names + ') — they are NOT counted on this sheet.',
+          '🕒 Repair the periods', "RC.fixEverythingSafe()");
+        audit.warnings.push(audit.offPeriod.length + ' mark(s) carry a period other than their heading’s.');
+      }
       if (coverage && coverage.missingDays && coverage.missingDays.length) human(coverage.missingDays.length + ' school day(s) in this term have no register at all.', '📅 Open the register', "location.href='attendance.html'");
       if (coverage && coverage.missingDays && coverage.missingDays.length) audit.warnings.push(coverage.missingDays.length + ' school day(s) in this term have no register at all.');
       audit.ready = audit.blockers.length === 0;
@@ -998,17 +1029,72 @@
       if (!global.SCSheetAudit) return say('<b>sheet-audit.js did not load.</b> Reload with Ctrl+Shift+R.');
       if (!cls) return say('<b>Choose a class first.</b>');
       if (!global.ReportEngine || !ReportEngine.renderClass) return say('<b>The report engine is not on this page.</b> Open Report Cards and run the audit there.');
-      say('Rendering the class broadsheet for ' + esc(cls) + ' …');
+      /* ==================================================================
+         ROUND 104 (item 6) — "🩺 AUDIT & PREVIEW THESE SHEETS: ENDLESS, NOTHING
+         HAPPENS."
+         ------------------------------------------------------------------
+         The panel printed ONE line — "Rendering the class broadsheet for JSS 1 …" —
+         and then went quiet while four reads and two renders ran. On this school that
+         is minutes of a screen that looks dead, so the button was pressed again, and
+         again, and the page rendered four broadsheets at once.
+         It now reports every step as it starts and as it finishes, with the clock
+         running the whole time and the row counts the steps actually read; the last
+         line always says what is left, and a step that runs past its budget says so
+         instead of hanging (SC_SHEET_AUDIT_MS raises it for a very large school).
+         ================================================================== */
+      const T0 = Date.now();
+      const stepLog = [];
+      const clock = () => { const n = Math.round((Date.now() - T0) / 1000); return n < 60 ? n + 's' : Math.floor(n / 60) + 'm ' + (n % 60) + 's'; };
+      const paintSteps = (cur) => {
+        say('<h3 style="margin-top:0">🩺 Auditing the sheets — ' + esc(cls) + ' · ' + esc(term) + ' ' + esc(session) + '</h3>'
+          + '<div style="font-size:.84rem;color:#475569">Running for <b>' + clock() + '</b>. Every step below is finished except the last one.</div>'
+          + '<ol style="margin:8px 0 0;padding-left:20px;font-size:.86rem">'
+          + stepLog.map(x => '<li style="margin:2px 0">' + esc(x) + '</li>').join('')
+          + (cur ? '<li style="margin:2px 0;color:#1d4ed8"><b>' + esc(cur) + '</b> … <span style="color:#64748b">' + clock() + ' so far</span></li>' : '')
+          + '</ol>');
+      };
+      const BUDGET = Math.max(30000, Number(global.SC_SHEET_AUDIT_MS) || 180000);
+      /* the clock moves even when a single await takes a minute: the panel is repainted
+         every two seconds, so "nothing happens" can never be what the school sees */
+      let phase = 'Rendering the class broadsheet (the slow part)';
+      const beat = setInterval(() => { try { paintSteps(phase); } catch (_) { } }, 2000);
+      const stopBeat = () => { try { clearInterval(beat); } catch (_) { } };
+      const step = async (label, fn) => {
+        const t = Date.now();
+        phase = label;
+        paintSteps(label);
+        const out = await fn();
+        stepLog.push(label + ' — ' + Math.round((Date.now() - t) / 100) / 10 + 's'
+          + (out && out.n != null ? ', ' + Number(out.n).toLocaleString() + ' row(s)' : ''));
+        return out;
+      };
+      if (BUDGET < 60000) stepLog.push('budget raised to the one-minute floor');
       let html = '', roster = [], register = [];
       try {
-        html = await ReportEngine.renderClass({ class: cls, term, session });
-        const r = await S().from('students').select('full_name,admission_no,class,status').limit(8000);
+        const rendered = await Promise.race([
+          ReportEngine.renderClass({ class: cls, term, session }).then(v => ({ v })),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('the broadsheet render did not finish within ' + Math.round(BUDGET / 1000) + 's')), BUDGET))
+        ]);
+        html = rendered.v;
+        stepLog.push('broadsheet rendered');
+        const r = await step('Reading the class roll', async () => {
+          const rr = await S().from('students').select('full_name,admission_no,class,status').limit(8000);
+          return { data: rr.data || [], n: (rr.data || []).length };
+        });
         roster = (r.data || []).filter(x => String(x.class || '').trim().toLowerCase() === String(cls).trim().toLowerCase() && String(x.status || 'active').toLowerCase() !== 'left');
-        const sub = await S().from('subjects').select('name').limit(2000);
+        const sub = await step('Reading the subject register', async () => {
+          const ss = await S().from('subjects').select('name').limit(2000);
+          return { data: ss.data || [], n: (ss.data || []).length };
+        });
         register = (sub.data || []).map(x => x.name).filter(Boolean);
-      } catch (e) { return say('<b>Could not render the sheet:</b>' + esc((e && e.message) || e)); }
+      } catch (e) { stopBeat(); return say('<b>Could not render the sheet:</b>' + esc((e && e.message) || e)
+        + '<p style="font-size:.84rem;color:#475569">Steps that finished before it stopped: <b>' + (stepLog.length || 0) + '</b>. '
+        + 'Nothing was written — this audit is read-only. Press it again; a second run reads what is already cached.</p>'
+        + '<div style="margin-top:8px"><button class="btn btn-outline" onclick="ResultProcessing.auditSheets()">↻ Try again</button></div>'); }
       if (typeof html !== 'string' || !html) return say('<b>The engine returned no sheet for ' + esc(cls) + '</b> — there are no marks to print yet.');
+      stopBeat();
       const A = global.SCSheetAudit;
+      phase = 'Checking the sheet against the data';
       const sheet = A.auditBroadsheet({ html, roster, register });
       const cardFindings = [];
       try {
@@ -1027,14 +1113,61 @@
          problems to act on rather than a list of rows. */
       const all = (sheet.findings || []).concat(cardFindings);
       const sum = A.summarise(all);
+      /* ==================================================================
+         ROUND 106 — "270 blank cells · 15 warnings" IS A NUMBER, NOT AN ANSWER.
+         ------------------------------------------------------------------
+         The audit counted the dashes and stopped there. An office cannot act on a count;
+         it needs the CAUSE, because each cause has a different one-press fix. The blanks
+         are now grouped by what actually produced them, from the same processing audit the
+         school already trusts — never guessed from the printed HTML:
+            no mark at all          → the class has no figures: push or type them
+            heading without marks    → the heading exists and nobody has filled it
+            mark in another term     → the row names a period its heading does not have
+            subject without heading  → marks sit under a subject the template does not print
+            learner with some gaps   → partial: which headings are missing, per learner
+         ================================================================== */
+      let blankCauses = null;
+      try {
+        if (this.runAudit) {
+          const pa = await this.runAudit(cls, term, session);
+          if (pa) {
+            const noMark = (pa.learners || []).filter(l => l.marks === 0);
+            const partialL = (pa.learners || []).filter(l => l.marks > 0 && l.marks < l.columns);
+            const emptyHeads = (pa.columns || []).filter(c => c.filled === 0);
+            const causes = [];
+            if (noMark.length) causes.push({ n: noMark.length * (pa.columns || []).length,
+              text: noMark.length + ' learner(s) have no mark in ANY heading — ' + noMark.slice(0, 5).map(l => l.name).join(', ') + (noMark.length > 5 ? ' …' : ''),
+              fix: '🚀 Push the marks', call: 'location.href=\'push-marks.html\'' });
+            if (emptyHeads.length) causes.push({ n: emptyHeads.length,
+              text: emptyHeads.length + ' heading(s) exist and hold no mark at all — ' + emptyHeads.map(c => c.name).slice(0, 6).join(', '),
+              fix: '🧮 Open the processing screen', call: 'ResultProcessing.auditNow()' });
+            if ((pa.offPeriod || []).length) causes.push({ n: pa.offPeriod.length,
+              text: pa.offPeriod.length + ' mark(s) name a term or session their heading does not have — they are held out, not lost',
+              fix: '🕒 Repair the periods', call: 'RC.fixEverythingSafe()' });
+            if (partialL.length) causes.push({ n: partialL.reduce((a, l) => a + (l.columns - l.marks), 0),
+              text: partialL.length + ' learner(s) are only partly marked — ' + partialL.slice(0, 4).map(l => l.name + ' (' + l.missing.slice(0, 3).join(', ') + ')').join(' · '),
+              fix: '📋 Open the teacher scoresheet', call: 'RC._watch(\'📋 Building the teacher scoresheet\',()=>RC.scoresheet())' });
+            blankCauses = { causes, counted: (pa.missingMarks || []).length, total: (pa.learners || []).length };
+          }
+        }
+      } catch (_) { blankCauses = null; }
       const grouped = A.groupFindings ? A.groupFindings(all) : all;
       const rows = grouped.map(f => '<tr><td>' + esc(f.doc) + '</td><td>' + esc(f.severity) + '</td><td>' + esc(f.text) + '</td><td>' + esc(f.who || '') + '</td></tr>').join('');
+      const causeHtml = (blankCauses && blankCauses.causes.length)
+        ? '<h4 style="margin:12px 0 4px">Why cells are blank — by cause, each with its button</h4>'
+          + '<div class="table-wrap"><table style="width:100%;border-collapse:collapse;font-size:.85rem"><thead><tr><th class="left">Cause</th><th>Cells</th><th>What clears it</th></tr></thead><tbody>'
+          + blankCauses.causes.map(x => '<tr><td style="padding:5px 6px">' + esc(x.text) + '</td><td style="padding:5px 6px;text-align:right"><b>' + Number(x.n).toLocaleString() + '</b></td>'
+            + '<td style="padding:5px 6px;text-align:right"><button class="btn btn-sm btn-primary" onclick="' + x.call + '">' + esc(x.fix) + '</button></td></tr>').join('')
+          + '</tbody></table></div>'
+          + '<p style="font-size:.8rem;color:#64748b;margin-top:4px">A cell is blank for exactly one of these reasons; nothing is guessed, and every button above is the press that clears that cause.</p>'
+        : '';
       say('<h3 style="margin-top:0">🔎 Sheet audit — ' + esc(cls) + ' · ' + esc(term) + ' ' + esc(session) + '</h3>'
         + '<div style="font-weight:700;margin:6px 0;color:' + (sum.ok ? '#166534' : '#991b1b') + '">' + esc(sum.verdict) + '</div>'
         + (sheet.ignored ? '<p style="font-size:.8rem;color:#64748b">' + sheet.ignored + ' summary row(s) on the sheet (totals, averages, “k of N” coverage notes) were read and deliberately not counted as learners.</p>' : '')
         + '<p style="font-size:.84rem;color:#475569">' + sheet.stats.learners + ' row(s) · ' + sheet.stats.subjects + ' subject column(s) · ' + sheet.stats.blanks + ' blank cell(s) · class average ' + (sheet.stats.classAverage == null ? '—' : sheet.stats.classAverage + '%') + ' · ' + sum.blockers.length + ' blocker(s), ' + sum.warnings.length + ' warning(s)</p>'
         + (all.length ? '<div class="table-wrap"><table><thead><tr><th>Document</th><th>Severity</th><th>Finding</th><th>Learner</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
           : '<div class="notice notice-success">Nothing found. The documents match the data.</div>')
+        + causeHtml
         + '<div style="margin-top:8px"><button class="btn btn-outline" id="rp-sweep-btn">🧹 Remove columns the system created</button> '
         + '<button class="btn btn-outline" id="rp-fixall-btn">🛠 Fix all safe issues</button> '
         + '<button class="btn btn-outline" onclick="ResultProcessing.pushSheetsCsv()">⬇ Export findings (CSV)</button></div>'

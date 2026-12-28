@@ -183,15 +183,81 @@
       if (s.full_name) rosterNames.add(key(s.full_name));
     });
     const mine = (r) => rosterIds.has(String(r.student_id || '')) || rosterRefs.has(key(r.student_id_ref)) || rosterNames.has(key(r.student_name));
-    const inPeriod = (r) => samePeriod(r, { term, session });
+    /* ROUND 105 — A MARK WITH NO PERIOD OF ITS OWN IS ITS HEADING'S MARK.
+       The pushes wrote rows whose `term`/`session` are blank. `samePeriod` compared the
+       blank with the term on screen and dropped the row, so those marks were in the table
+       and out of every total — the "2,096 CBT + 104 attendance marks with no cell" and the
+       "0 / 18" screens were the same fault seen from two ends. The heading decides the
+       period (colPeriodEq above); a row that records none inherits it. A row that names a
+       DIFFERENT period is still excluded, and the mis-stamped rows are re-stamped by
+       🕒 "Marks with no term of their own" in the repair dialog, so the record heals too. */
+    const inPeriod = (r) => {
+      const rt = String(r && r.term == null ? '' : r.term).trim();
+      const rs = String(r && r.session == null ? '' : r.session).trim();
+      if (!rt && !rs) return true;
+      return samePeriod(r, { term, session });
+    };
+    /* ROUND 104 — a heading that records no period belongs to the period on screen.
+       Without this a heading made by an older push (blank `term`) took its marks out of
+       every class's totals while the marks sat in the table. */
+    const colInPeriod = (c) => {
+      const T = (typeof SCTerm !== 'undefined' && SCTerm) || (typeof window !== 'undefined' && window.SCTerm) || null;
+      if (T && T.colPeriodEq) return T.colPeriodEq(c, { term, session });
+      const ct = String(c.term == null ? '' : c.term).trim(), cs = String(c.session == null ? '' : c.session).trim();
+      const okT = !term || !ct || key(ct) === key(term);
+      const okS = !session || !cs || key(cs) === key(session);
+      return okT && okS;
+    };
     const cols = D.columns.filter(c => {
       const v = String(c.class == null ? '' : c.class).trim();
-      return (!v || v === '*' || key(v) === key(cls)) && samePeriod(c, { term, session });
+      return (!v || v === '*' || key(v) === key(cls)) && colInPeriod(c);
     });
     const colIds = new Set(cols.map(c => String(c.id)));
     const scores = D.scores.filter(r => colIds.has(String(r.column_id)) && inPeriod(r));
     const mineRows = scores.filter(mine);
-    const strayRows = scores.filter(r => !mine(r));
+    /* ROUND 103 (audit 3) — A SCHOOL-WIDE HEADING IS SHARED, SO ITS OTHER CLASSES ARE NOT
+       STRAYS.
+       ------------------------------------------------------------------
+       "18 mark(s) belong to a learner who is not in this class" appeared on EVERY class,
+       and the 18 was always the size of JSS 1. Every class reads the same school-wide
+       columns (`class = '*'`), so each class was blaming the other classes' marks in
+       those columns as its own errors — six blockers, most of them unable to be cleared
+       by anybody, which is exactly why "fix all safe issues" never came back clean.
+       A row is a stray for THIS class only when it claims this class: its own `class`
+       names the class (or names nobody), or its heading is scoped to this class.
+       Another class's mark in a shared heading is that class's business, not an error. */
+    /* ROUND 104 — A PUSHED MARK CARRIES `class = '*'` AND IS STILL ONE CLASS'S MARK.
+       ------------------------------------------------------------------
+       The second half of the same fault, and the one that kept it alive on the live
+       school after the first fix: every mark the bulk push and the CBT push write is
+       stored under the SCHOOL-WIDE heading with `class = '*'` on the row. Treating
+       "claims no class" as "claims this class" made every one of those marks a stray on
+       every class that did not own it — 18 blockers per class, six classes, none of them
+       clearable. A row that names no class belongs to the learner's own class and nobody
+       else's; it is a stray only when the learner is on no roll in the school at all. */
+    const rowClaimsClass = (r) => {
+      const c = String(r.class == null ? '' : r.class).trim();
+      if (!c || c === '*') return false;                    /* names no class: the learner decides */
+      return key(c) === key(cls);
+    };
+    /* …and a mark that names ANOTHER class is only a fault when that class cannot own it:
+       the learner must be on that class's roll. A JSS 1 learner's mark in the school-wide
+       “CBT EXAM” is JSS 1's mark, filed correctly — not JSS 2's error, and not an orphan.
+       A mark whose learner is on nobody's roll in the whole school is a real orphan and is
+       still reported here, because that learner has no card to appear on. */
+    const onAnyRoll = new Set();
+    (D.students || []).forEach(st => {
+      if (st.id) onAnyRoll.add('id:' + String(st.id));
+      if (st.admission_no) onAnyRoll.add('no:' + key(st.admission_no));
+      if (st.full_name) onAnyRoll.add('nm:' + key(st.full_name));
+    });
+    const KnownLearner = (r) => onAnyRoll.has('id:' + String(r.student_id || ''))
+      || onAnyRoll.has('no:' + key(r.student_id_ref)) || onAnyRoll.has('nm:' + key(r.student_name));
+    const strayRows = scores.filter(r => {
+      if (mine(r)) return false;
+      if (!KnownLearner(r)) return true;                    /* on nobody's roll: a real orphan */
+      return rowClaimsClass(r);                             /* names THIS class: wrong class, still a fault */
+    });
     const regKeys = new Set(D.subjects.map(s => canon(s.name)));
     const blockers = [], warnings = [], info = [];
 
@@ -235,7 +301,9 @@
     if (unreg.length) warnings.push({ code: 'unregistered-headings', n: unreg.length, text: unreg.length + ' heading(s) are not on the Subjects page', who: unreg.slice(0, 6) });
 
     /* 5. marks filed under another class */
-    if (strayRows.length) blockers.push({ code: 'stray-marks', n: strayRows.length, text: strayRows.length + ' mark(s) belong to a learner who is not in this class', who: [...new Set(strayRows.map(r => r.student_name))].slice(0, 5) });
+    if (strayRows.length) blockers.push({ code: 'stray-marks', n: strayRows.length,
+      text: strayRows.length + ' mark(s) name this class but their learner is not on its roll, or name no class anybody has',
+      who: [...new Set(strayRows.map(r => r.student_name))].slice(0, 5) });
 
     /* 6. comments and behaviour domains */
     const noComment = roster.filter(s => {

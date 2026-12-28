@@ -458,12 +458,27 @@
         if (!RE || !RE.sweepInventedColumns) return { skipped: 'the sweep is not loaded on this page' };
         return RE.sweepInventedColumns();
       } },
-    { code: 'tidy', label: '🧽 One heading, one name, every maximum', run: function (db, ctx) {
+    /* ROUND 103 (audit 3) — TWO REPAIRS, ONE WALL OF TIME.
+       ------------------------------------------------------------------
+       "🔧 Repair everything that can be repaired ... Nothing was actually fixed."
+       The report said exactly why, and it was not a permission or a missing button:
+
+           🧽 One heading, one name, every maximum      failed: did not answer within 75s
+           🛠 Marks filed under a heading the software invented  failed: did not answer within 75s
+
+       Every pass was handed the same 75 s, including the two that read EVERY heading and
+       EVERY mark in the school (this school: 21,586 marks, 6,103 in six headings for 149
+       learners). They were killed at 75 s, every time, so nothing was ever written — and
+       the damage was invisible because the other three passes were fast and reported
+       "nothing to do". These two now carry their own, larger budget (five minutes each),
+       and a pass that is cut is retried once before it is reported, because every pass
+       here is idempotent: a second attempt continues where the first stopped. */
+    { code: 'tidy', budget: 300000, label: '🧽 One heading, one name, every maximum', run: function (db, ctx) {
         var R = root.SCRepair;
         if (!R || !R.tidy) return { skipped: 'the template tidy is not loaded on this page' };
         return R.tidy(db, { term: ctx.term, session: ctx.session, dryRun: false, assignmentMax: ctx.assignmentMax });
       } },
-    { code: 'design', label: '🛠 Marks filed under a heading the software invented', run: function (db, ctx) {
+    { code: 'design', budget: 300000, label: '🛠 Marks filed under a heading the software invented', run: function (db, ctx) {
         var D = root.SCDesign;
         if (!D || !D.fixAll) return { skipped: 'the design repair is not loaded on this page' };
         return D.fixAll(db, { term: ctx.term, session: ctx.session }, { maxPasses: 4 });
@@ -472,7 +487,9 @@
         var d = await diagnose(db, ctx);
         var drift = [];
         for (var i = 0; i < d.faults.length; i++) if (d.faults[i].code === 'maxima') drift = d.faults[i].items || [];
-        /* re-read the exact rows so the write is by id, never by guess */
+        /* re-read the exact rows so the write is by id, never by guess — and FRESH: a
+           maximum this pass set a moment ago must not be matched against itself */
+        try { if (root.SCData && root.SCData.newEpoch) root.SCData.newEpoch(); } catch (_) { }
         var cols = await columns(db, ctx);
         var Canon = root.SCCanon;
         var writes = 0, held = [];
@@ -490,10 +507,76 @@
           if (target == null) continue;
           try {
             var r = await db.from('assessment_columns').update({ max_mark: target }).eq('id', c.id);
-            if (!(r && r.error)) { writes++; if (ui) ui.log('max ' + c.name + ' → ' + target); }
+            if (!(r && r.error)) { writes++; c.max_mark = target; if (ui) ui.log('max ' + c.name + ' → ' + target); }
+            else if (ui) ui.log('max ' + c.name + ' was refused: ' + ((r && r.error && r.error.message) || 'no reason given'));
           } catch (_) { }
         }
         return { changed: writes, held: held, message: writes + ' maximum/maxima set to the school\'s own figure' + (held.length ? '; held for a person: ' + held.join(', ') : '') };
+      } },
+    /* ROUND 105 — THE RECORD HEALS ITSELF, NOT ONLY THE SCREEN.
+       ------------------------------------------------------------------
+       Adding up marks whose period is blank fixes the SCREEN; it leaves the school's own
+       record wrong, and the next push, export or audit reads the blank again. This pass
+       writes the heading's period onto the rows that have none of their own — one request
+       per heading, never one per mark — and reports exactly how many rows it stamped. It
+       is idempotent by construction: a row that already carries a period is not read into
+       the work list, so a second run finds nothing and says so. A row that names a
+       DIFFERENT period is NOT touched here: that is a decision for a person, and it is
+       listed in the report instead.
+       Nothing is deleted and no mark value is ever changed — only term/session. */
+    { code: 'period', budget: 300000, label: '🕒 Marks with no term of their own get the heading\u2019s', run: async function (db, ctx, ui) {
+        var C = root.SCCols;
+        if (!C || !C.readAll) return { skipped: 'the column reader is not loaded on this page' };
+        var all = await C.readAll(db, { page: 1000 });
+        var byId = Object.create(null);
+        (all || []).forEach(function (c) { byId[String(c.id)] = c; });
+        var rows = [];
+        /* a repair that reports "36 stamped" twice is a repair nobody can trust: the read
+           below must see what the PREVIOUS run wrote, so the run cache is dropped first */
+        try { if (root.SCData && root.SCData.newEpoch) root.SCData.newEpoch(); } catch (_) { }
+        try {
+          rows = (root.SCData && root.SCData.read)
+            ? await root.SCData.read(db, 'report_scores', { select: 'id,column_id,term,session', page: 1000, par: 4 })
+            : (await db.from('report_scores').select('id,column_id,term,session').limit(200000)).data || [];
+        } catch (e) { return { changed: 0, message: 'the marks could not be read: ' + String((e && e.message) || e) }; }
+        var blank = [], conflict = 0;
+        (rows || []).forEach(function (r) {
+          var t = String(r.term == null ? '' : r.term).trim();
+          var ss = String(r.session == null ? '' : r.session).trim();
+          var c = byId[String(r.column_id)];
+          var ct = String(c && c.term == null ? '' : (c ? c.term : '')).trim();
+          var cs = String(c && c.session == null ? '' : (c ? c.session : '')).trim();
+          var useT = ct || ctx.term || '', useS = cs || ctx.session || '';
+          if (!t && !ss) { if (useT || useS) blank.push({ id: r.id, column_id: r.column_id, term: useT, session: useS }); return; }
+          if ((ct && T(t) !== T(ct)) || (cs && T(ss) !== T(cs))) conflict++;
+        });
+        function T(v) { return String(v == null ? '' : v).trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+        if (!blank.length) return { changed: 0, held: conflict, message: 'no mark is missing a term — nothing to stamp' + (conflict ? '; ' + conflict + ' row(s) name a DIFFERENT term from their heading and are listed for a person' : '') };
+        /* one request per (heading, period) — never one per mark */
+        var groups = Object.create(null);
+        blank.forEach(function (b) { var k = b.column_id + '|' + b.term + '|' + b.session; (groups[k] = groups[k] || []).push(b.id); });
+        var stamped = 0, failed = 0, reasons = [];
+        var keys = Object.keys(groups);
+        for (var i = 0; i < keys.length; i++) {
+          var g = groups[keys[i]], parts = keys[i].split('|');
+          var term = parts[1], session = parts[2];
+          for (var j = 0; j < g.length; j += 200) {
+            var ids = g.slice(j, j + 200);
+            try {
+              var res = await db.from('report_scores').update({ term: term, session: session }).in('id', ids);
+              if (res && res.error) { failed += ids.length; if (reasons.indexOf(res.error.message) === -1) reasons.push(res.error.message); }
+              else stamped += ids.length;
+            } catch (e) { failed += ids.length; var m = String((e && e.message) || e); if (reasons.indexOf(m) === -1) reasons.push(m); }
+          }
+          if (ui) ui.log('stamped ' + g.length + ' mark(s) with ' + (term || '(no term)') + ' ' + (session || ''));
+        }
+        return {
+          changed: stamped, failed: failed, held: conflict, reasons: reasons.slice(0, 4),
+          message: stamped + ' mark(s) were given their heading\u2019s term and session (' + keys.length + ' heading(s))'
+            + (failed ? '; ' + failed + ' refused — ' + reasons.slice(0, 2).join(' · ') : '')
+            + (conflict ? '; ' + conflict + ' name a different term and were left for a person' : '')
+            + ' — a second run finds nothing, because they now carry one'
+        };
       } },
     { code: 'scope', label: '🌐 One template for every class', run: function (db, ctx) {
         var C = root.SCCols, canon = root.SCCanon;
@@ -534,7 +617,10 @@
      per row), so a pass that needs more than this is a pass waiting on a dead link,
      not a pass doing work. The ceiling went up because the WORK went down. */
   var PASS_BUDGET_MS = Math.max(2000, num(root.SC_FIX_PASS_BUDGET_MS) || 75000);
-  var RUN_BUDGET_MS = Math.max(5000, num(root.SC_FIX_RUN_BUDGET_MS) || 240000);
+  /* ROUND 103 (audit 3) — the ceiling has to fit the passes that are honest about their
+     size. Two of them may take up to five minutes each; the whole run is bounded at
+     fifteen, and anything the budget does cut is NAMED with the button that continues. */
+  var RUN_BUDGET_MS = Math.max(5000, num(root.SC_FIX_RUN_BUDGET_MS) || 900000);
 
   async function run(db, opts) {
     opts = opts || {};
@@ -613,8 +699,27 @@
         /* the pass gets its own budget, never more than the run has left — the old
            Math.max(5000, …) here would hand a 5 s floor to every pass and quietly
            rebuild the fifteen-minute dialog this round exists to kill */
-        var perPass = Math.min(PASS_BUDGET_MS, Math.max(2000, budgetLeft()));
-        var res = await withTimeout(p.run(db, ctx, step), perPass, p.label);
+        var perPass = Math.min(p.budget || PASS_BUDGET_MS, Math.max(2000, budgetLeft()));
+        /* ROUND 106 — EVERY PASS READS WHAT THE PREVIOUS PASS WROTE.
+           The run shares one read cache, which is right inside a pass and wrong between
+           them: 📏 "the school's own maxima" matched the maximum it had itself just
+           written, so it wrote it again on every run and reported "1 fixed" for ever —
+           the school's own test of a repair ("does the next press write anything?") failed
+           on a fault that was already gone. The cache is dropped per pass; it costs one
+           read and it is the difference between a repair and a ritual. */
+        try { if (root.SCData && root.SCData.newEpoch) root.SCData.newEpoch(); } catch (_) { }
+        var res;
+        try {
+          res = await withTimeout(p.run(db, ctx, step), perPass, p.label);
+        } catch (ePass) {
+          /* a pass that ran out of time is RETRIED ONCE with a fresh budget: these passes
+             are idempotent, so the second attempt picks up what the first one left —
+             the school does not have to press the button for every minute of the work */
+          var eMsg = String((ePass && ePass.message) || ePass);
+          if (!/did not answer within|timed out|timeout/i.test(eMsg) || (ui && ui.cancelled)) throw ePass;
+          if (ui) try { step.note('the pass was cut at ' + Math.round(perPass / 1000) + 's — continuing where it stopped (it is safe to repeat)'); } catch (_) { }
+          res = await withTimeout(p.run(db, ctx, step), Math.min(p.budget || PASS_BUDGET_MS, Math.max(2000, budgetLeft())), p.label);
+        }
         var note = '';
         if (res && res.skipped) note = res.skipped;
         else if (res && res.message) note = String(res.message);
@@ -626,7 +731,11 @@
       } catch (e) {
         var m = String((e && e.message) || e);
         if (ui) step.fail(m);
-        done.push({ code: p.code, label: p.label, note: 'failed: ' + m, failed: true });
+        done.push({ code: p.code, label: p.label,
+          note: /did not answer within|timed out|timeout/i.test(m)
+            ? 'this pass is still running on a slow link — press “🔧 Repair everything that can be repaired” again and it continues from where it stopped; nothing was lost'
+            : 'failed: ' + m,
+          failed: true });
       }
     }
 
@@ -657,8 +766,35 @@
       }
     }
     var deferred = done.filter(function (d) { return String(d.note || '').indexOf('not attempted') === 0; });
+    /* ==================================================================
+       ROUND 107 — A REPAIR THE SCHOOL CAN LOOK BACK AT.
+       ------------------------------------------------------------------
+       Every report was about THIS run, and the question the school actually asks is
+       "is it getting better, or is the same thing coming back?" — which needs the last
+       few runs side by side. The last ten are kept (in this browser, on this device:
+       nothing leaves the machine) and printed above the current report: time, how many
+       faults before and after, and the passes that changed something. A run that changes
+       nothing is recorded as such, which is the evidence of idempotence the school asked
+       for in the first place.
+       ================================================================== */
+    var ledger = [];
+    try {
+      var LK = 'sc.repair.ledger.v1';
+      ledger = JSON.parse(root.localStorage.getItem(LK) || '[]');
+      if (!Array.isArray(ledger)) ledger = [];
+      ledger.unshift({
+        at: new Date().toISOString(),
+        before: num(before.fixable), after: num(after.fixable),
+        totalBefore: num(before.total), totalAfter: num(after.total),
+        changed: done.filter(function (d) { return d.raw && (d.raw.changed || d.raw.saved || d.raw.moved || d.raw.repaired); })
+          .map(function (d) { return d.label + ' → ' + (d.note || ''); }),
+        ms: nowMs() - t0
+      });
+      ledger = ledger.slice(0, 10);
+      root.localStorage.setItem(LK, JSON.stringify(ledger));
+    } catch (_) { ledger = []; }
     return {
-      before: before, after: after, passes: done,
+      before: before, after: after, passes: done, ledger: ledger,
       deferred: deferred.length,
       changed: before.fixable - after.fixable,
       fixedAll: after.fixable === 0,
@@ -714,6 +850,17 @@
           : '');
     return '<div class="notice" style="background:' + (a.total ? '#fffbeb;border-color:#fcd34d;color:#78350f' : '#f0fdf4;border-color:#86efac;color:#166534') + '">'
       + '<b>' + esc(rep.message) + '</b> <span style="opacity:.75">(' + Math.round(num(rep.ms) / 100) / 10 + 's)</span></div>'
+      + (function () {
+        var L = rep.ledger || [];
+        if (L.length < 2) return '';
+        return '<h4 style="margin:10px 0 4px">0. The last ' + L.length + ' run(s) on this device — is it getting better?</h4>'
+          + '<div class="table-wrap"><table style="width:100%;border-collapse:collapse;font-size:.82rem"><thead><tr><th class="left">When</th><th>Repairable before → after</th><th>Everything before → after</th><th>Took</th><th class="left">What changed</th></tr></thead><tbody>'
+          + L.map(function (x) {
+            var when = String(x.at || '').replace('T', ' ').slice(0, 16);
+            return '<tr><td>' + esc(when) + '</td><td><b>' + num(x.before) + ' → ' + num(x.after) + '</b></td><td>' + num(x.totalBefore) + ' → ' + num(x.totalAfter) + '</td><td>' + Math.round(num(x.ms) / 100) / 10 + 's</td><td>' + esc((x.changed || []).length ? (x.changed || []).join(' · ') : 'nothing — a second press wrote nothing') + '</td></tr>';
+          }).join('')
+          + '</tbody></table></div><p style="font-size:.8rem;color:#64748b;margin-top:4px">Kept on this device only (the last ten runs). A line that says “nothing” is the proof the school asked for: pressing the repair again changed nothing.</p>';
+      })()
       + '<h4 style="margin:10px 0 4px">1. What each repair did</h4>'
       + (passRows ? '<table style="width:100%;border-collapse:collapse;font-size:.84rem"><tbody>' + passRows + '</tbody></table>' : '<p style="font-size:.84rem">No repair pass was needed.</p>')
       + '<h4 style="margin:10px 0 4px">2. What changed, kind by kind</h4>'
@@ -729,6 +876,16 @@
   root.SCRun = Run;
   root.SCRun.withTimeout = withTimeout;
   root.SCFix = root.SCFix || { diagnose: diagnose, run: run, html: html, passes: PASSES.map(function (p) { return { code: p.code, label: p.label }; }) };
+  /* ROUND 105 — every pass can be run on its own, so a suite can prove exactly what it
+     writes and that a second run writes nothing. (The dialog runs them all through run().) */
+  root.SCFix.pass = async function (code, db, ctx, ui) {
+    /* a pass run on its own reads the record as it is now, exactly like the dialog's */
+    try { if (root.SCData && root.SCData.newEpoch) root.SCData.newEpoch(); } catch (_) { }
+    var p = null;
+    for (var i = 0; i < PASSES.length; i++) if (PASSES[i].code === code) { p = PASSES[i]; break; }
+    if (!p) throw new Error('no such repair pass: ' + code);
+    return await p.run(db, ctx || { term: '', session: '' }, ui || { log: function () { }, note: function () { }, end: function () { } });
+  };
   root.SCFix.budgets = function (passMs, runMs) {
     if (passMs) PASS_BUDGET_MS = Math.max(2000, num(passMs));
     if (runMs) RUN_BUDGET_MS = Math.max(5000, num(runMs));

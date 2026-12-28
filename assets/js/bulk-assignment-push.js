@@ -160,6 +160,13 @@
         '\n\nA mark already in that column for this term will be REPLACED.');
       if (!go) return { ok: false, error: 'cancelled' };
 
+      /* ROUND 104 (item 3) — THE REPORT IS THE PRODUCT.
+         "Bulk push: robust, self-contained, with a comprehensive, unambiguous, detailed
+         progress report." A push with no clock and no reasons is none of those: the
+         school cannot tell a slow push from a stuck one, or a refused mark from one that
+         was never written. The report now carries the elapsed time, the per-group
+         outcome, the read-back proof, and the refusals grouped by reason. */
+      var t0 = Date.now();
       var report = { ok: true, term: ctx.term, session: ctx.session, groups: [], saved: 0, failed: 0, missing: p.missing };
       for (var i = 0; i < p.ready.length; i++) {
         var g = p.ready[i], gs = 0, gf = 0, err = null;
@@ -202,6 +209,15 @@
           }
         } catch (_) { }
       }
+      report.ms = Date.now() - t0;
+      report.byReason = {};
+      report.groups.forEach(function (g) {
+        if (!g.error) return;
+        var m = String(g.error).trim().slice(0, 160);
+        report.byReason[m] = (report.byReason[m] || 0) + 1;
+      });
+      report.verified = report.groups.reduce(function (a, g) { return a + (Number(g.verified) || 0); }, 0);
+      report.learners = report.groups.reduce(function (a, g) { return a + (Number(g.learners) || 0); }, 0);
       this.showReport(report);
       return report;
     },
@@ -217,7 +233,16 @@
         }).join('') + '</tbody></table></div>' +
         (rep.missing.length ? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#92400e"><b>Not pushed — no Assignment column exists for:</b> ' +
           rep.missing.map(function (m) { return esc(m.cls + ' · ' + m.sub); }).join(' · ') + '<br>Nothing was created for them. The admin designs the column in Report Cards; push again afterwards.</div>' : '') +
-        '<p style="font-size:.85rem;color:#475569">Open the subject broadsheet to see these figures in place.</p>';
+        (Object.keys(rep.byReason || {}).length ? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>Why groups were refused — grouped, so one cause is one line:</b><table style="width:100%;border-collapse:collapse;font-size:.85rem;margin-top:6px"><tbody>'
+          + Object.keys(rep.byReason).map(function (k) { return '<tr><td style="padding:4px 6px"><b>' + rep.byReason[k] + '</b> group(s)</td><td style="padding:4px 6px">' + esc(k) + '</td></tr>'; }).join('')
+          + '</tbody></table><div style="margin-top:6px;font-size:.84rem">The cause named above is the thing to clear; pressing 🚀 again then writes them — a mark that is already correct is never rewritten, so a second run costs nothing.</div></div>' : '')
+        + '<div class="notice" style="background:#f8fafc;border-color:#e2e8f0;color:#334155;font-size:.85rem">'
+        + '<b>The numbers, in one line:</b> ' + (rep.learners || 0) + ' learner row(s) offered · ' + rep.saved + ' written · '
+        + (rep.verified != null ? rep.verified + ' read back from the database' : 'not read back') + ' · ' + rep.failed + ' refused · '
+        + (rep.ms ? (Math.round(rep.ms / 100) / 10) + ' s' : 'no clock') + '.'
+        + (rep.verified != null && rep.verified < rep.learners ? ' <b>' + (rep.learners - rep.verified) + ' row(s) were written but not found on the re-read</b> — that is a read problem, not a lost mark: open the subject broadsheet for those groups.' : '')
+        + '</div>'
+        + '<p style="font-size:.85rem;color:#475569">Open the subject broadsheet to see these figures in place.</p>';
       if (root.openModal) root.openModal('📊 Bulk assignment push — report', html,
         '<a class="btn btn-outline" href="report-cards.html">Open Report Cards</a><button class="btn btn-primary" onclick="closeModal()">Done</button>');
       else alert('Bulk assignment push: ' + rep.saved + ' written, ' + rep.failed + ' failed.');

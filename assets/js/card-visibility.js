@@ -61,7 +61,19 @@
         if (s.admission_no) refs[norm(s.admission_no)] = 1;
         if (s.full_name) names[norm(s.full_name)] = 1;
       });
+      /* ROUND 107 — THE HEADING DECIDES THE PERIOD, HERE TOO.
+         A row that names another term was filtered out before the reasons were worked out,
+         so it was neither printed nor reported: invisible in both directions. Rows are now
+         gathered by their HEADING first (the rule the card uses) and only fall back to
+         their own period when the heading has none — so a misfiled mark is listed with the
+         reason and the repair, instead of quietly disappearing from the count. */
       var inPeriod = scores.filter(function (r) {
+        var c = colById[String(r.column_id)] || null;
+        if (c && c.id) {
+          var ct = norm(c.term), cs = norm(c.session);
+          var headingHere = (!term || !ct || ct === norm(term)) && (!session || !cs || cs === norm(session));
+          if (headingHere) return true;
+        }
         var t = norm(r.term), ss = norm(r.session);
         return (!t || !term || t === norm(term)) && (!ss || !session || ss === norm(session));
       });
@@ -91,8 +103,24 @@
           why = 'the heading this row points at no longer exists';
         } else if (c.class && norm(c.class) !== '*' && norm(c.class) !== norm(cls)) {
           why = 'the heading belongs to class ' + c.class + ', not ' + cls;
-        } else if ((!norm(r.term) && term) || (!norm(r.session) && session)) {
-          why = 'the row carries no ' + (!norm(r.term) ? 'term' : 'session') + ', so a period build skips it';
+        }
+        /* ==================================================================
+           ROUND 107 — "5,324 mark(s) are recorded but cannot reach the card" WAS
+           PARTLY A LIE, AND A LIE THAT CAME BACK ON EVERY RERUN.
+           ------------------------------------------------------------------
+           This audit still carried the rule the card no longer uses: a row with a blank
+           term/session was reported as "skipped by every period build". The card has
+           taken the HEADING's period for those rows since round 105 — 🕒 repairs them in
+           one press — so the audit was counting marks that print perfectly as broken, and
+           it did it again on every run. A blank on the row is unrecorded, not wrong.
+           What IS a fault is a row that names a period its heading does not have: that
+           one is held out deliberately, and it is named here with the same wording the
+           other screens use.
+           ================================================================== */
+        else if (c.term && norm(r.term) && norm(r.term) !== norm(c.term)) {
+          why = 'the row names ' + r.term + ' but its heading is ' + c.term + ' — held out of every build until the period is repaired';
+        } else if (c.session && norm(r.session) && norm(r.session) !== norm(c.session)) {
+          why = 'the row names session ' + r.session + ' but its heading is ' + c.session + ' — held out of every build until the period is repaired';
         }
         if (why) { h.unreachable++; unreach.push({ column: h.column, student: r.student_name || '', admission_no: r.student_id_ref || '', subject: r.subject || '', class_on_row: r.class == null ? '' : r.class, score: r.score, reason: why }); }
         else h.reachable++;
