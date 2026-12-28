@@ -806,6 +806,22 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           }
           if (stu) classes = uniq([...classes, ...stu.map(r => r.class)]);
           if (sch && sch.terms) terms = uniq([...terms, ...(Array.isArray(sch.terms)?sch.terms:[])]);
+          /* ROUND 103 (audit 2) — THE TERM BOX IS NOT A HEADING BOX.
+             "the field (Term) should only contain terms but not something like Assignment
+             and Attendance." `terms` above is a union with `results.term` and
+             `assessment_columns.term`, and the assignment / CBT screens write their
+             PURPOSE into that column — so the list offered Assignment and Attendance as
+             periods. Choosing one silently asked for a term no register has, and the card
+             came back empty. Only real periods survive now, using the one rule the whole
+             product shares (SCTerm.isTerm / isSession). A school whose terms are named
+             differently keeps them as long as the word "term" is in the name. */
+          { const T = window.SCTerm;
+            const keepTerm = v => (T && T.isTerm) ? T.isTerm(v) : /\bterm\b/i.test(String(v || ''));
+            const keepSess = v => (T && T.isSession) ? T.isSession(v) : /^\d{4}\s*[/-]\s*\d{4}$/.test(String(v || '').trim());
+            const _lookupTerms = (termLkp || []).map(r => r.value);
+            terms    = uniq([..._lookupTerms, ...terms.filter(keepTerm)].concat(Array.isArray(sch && sch.terms) ? sch.terms.filter(keepTerm) : []));
+            sessions = uniq(sessions.filter(keepSess));
+          }
           if (sch && sch.sessions) sessions = uniq([...sessions, ...(Array.isArray(sch.sessions)?sch.sessions:[])]);
         }
       } catch(e) { console.warn('RC dropdown load failed', e); }
