@@ -50,7 +50,7 @@
 
   <div class="ph-toc">
     <a href="#sec-keepalive">🫀 Keep-alive 14 Layers</a><a href="#sec-doctor">🩺 Schema Doctor</a><a href="#sec-space">💾 Space</a><a href="#sec-backup">☁️ Backup & Archives</a><a href="#sec-load">🩺 Load &amp; Disk IO</a><a href="#sec-license">🔑 Licence</a><a href="#sec-security">🛡️ Security</a><a href="#sec-fleet">🛰️ Fleet Console</a><a href="#sec-audit">🕵️ Login Audit</a><a href="#sec-cbt-advanced">🧪 CBT Advanced</a><a href="#sec-tutoring">📚 Tutoring Features</a>
-  </div>
+  <a href="#sec-egress">📶 Data budget</a> </div>
 
   <div id="health-error" class="card" style="display:none;background:#fef2f2;border-color:#fca5a5;color:#991b1b"></div>
 
@@ -106,6 +106,17 @@
       </div>
       <div><p class="dc-field">Largest tables</p><div id="table-top" class="dc-muted">Loading…</div><a href="storage.html" style="font-size:.75rem;font-weight:800;color:#4f46e5">Open Storage Manager →</a></div>
     </div>
+  </section>
+
+  <!-- 3b. Data budget (egress) — ROUND 111 -->
+  <section id="sec-egress" class="dc-section">
+    <h2>📶 Data budget — the monthly egress allowance (why a 402 is not a login bug)</h2>
+    <p class="lead">Supabase Free gives each <b>organization</b> 5&nbsp;GB of uncached egress per billing cycle (plus 5&nbsp;GB cached, tracked separately). It is shared by every project in the organization, it only refills when the cycle rolls over, and there is <b>no reset button</b> — an upgrade or turning the Spend Cap off restores service immediately; otherwise the service un-restricts on the cycle date below. This panel measures what <i>this browser</i> has downloaded, holds back a reserve, and refuses the expensive reads when the month is nearly spent. Calibrate it once a week against Supabase's own Usage page.</p>
+    <div id="egress-budget-host" class="dc-muted">Measuring…</div>
+    <p class="dc-muted" style="margin-top:10px">Housekeeping keeps the database small and the payloads small at the same time:
+      <button class="dc-btn ghost" onclick="if(confirm('Delete activity-log and notification noise older than 90 days? Backups run first — use Admin → Data for a snapshot.')){sb.rpc('sc_prune_noise',{p_days:90}).then(r=>alert(r.error?('Failed: '+r.error.message):'Pruned. Reopen this panel to see the new size.'))}">🧹 Prune logs older than 90 days</button>
+      <a href="admin-data.html" style="font-size:.75rem;font-weight:800;color:#4f46e5;margin-left:8px">Archives &amp; Drive →</a></p>
+    <p class="dc-muted">Rule of thumb the panel enforces: <b>70&nbsp;%</b> warns, <b>85&nbsp;%</b> turns on lite mode (cached answers instead of new downloads and no big scans), <b>95&nbsp;%</b> survival (only sign-in and core reads), <b>100&nbsp;%</b> stops everything that is not essential. Every state is reversible the moment the cycle rolls over.</p>
   </section>
 
   <!-- 4. Backup & archives -->
@@ -262,6 +273,8 @@
 <script src="assets/js/brand.js"></script>
 <script src="assets/js/safe-write.js"></script>
   <script src="assets/js/data-plane.js"></script>
+  <script src="assets/js/data-budget.js"></script>
+  <script src="assets/js/net-guard.js"></script>
 <script src="assets/js/license.js"></script>
 <script src="assets/js/demo.js"></script>
 <script src="assets/js/data-portability.js"></script>
@@ -1058,6 +1071,14 @@ PH.postureJson = async function postureJson(){
 };
 
 document.addEventListener('DOMContentLoaded', ()=>{ setTimeout(()=>PH.refresh(), 900); });
+/* ROUND 111: the egress panel is client-side (no query, no traffic) so it can paint
+   immediately — even on a restricted project, where every other number is unavailable
+   and this one is exactly what the admin needs. */
+document.addEventListener('DOMContentLoaded', ()=>{
+  try { if (window.SCBudget) SCBudget.mount('#egress-budget-host'); } catch(e){}
+});
+/* Keep it live: bytes are counted as pages are used, so re-paint when visible again. */
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden){ try{ if(window.SCBudget) SCBudget.mount('#egress-budget-host'); }catch(e){} } });
 /* V12.82 — the load report is read when the section is opened, not on page load:
    a health page that costs the database a scan of pg_stat to be looked at is
    part of the problem it is meant to diagnose. */

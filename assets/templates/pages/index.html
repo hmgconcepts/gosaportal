@@ -1,262 +1,673 @@
 <!DOCTYPE html>
-<!-- =====================================================================
-     THE SCHOOL'S FRONT DOOR — the page the generator has always produced
-     (restored in round 102, second pass)
-
-     What went wrong, in order:
-       1. round 100 replaced this page with a slim teal landing, because the GoSA
-          deployment was opening on the vendor's marketing page;
-       2. round 102 first restored the wrong thing — that marketing page, with the
-          school's name on it — and the school said, correctly, that it is not the
-          design the portal ever had.
-
-     This file is not a reconstruction and it is not a new design. It is the output of
-     `T.head(config,'Home') + Generator.indexContent(config) + standardScripts()`,
-     i.e. the landing page `assets/js/generator.js` has produced for every generated
-     school since the first build: the nav with About / Contact / Admissions / Sign in,
-     the hero ("Welcome to <school>" with the motto beneath it and three actions), the
-     nine-card feature grid, and the four-column footer with the school's address,
-     phone and email. Layout, wording and classes are the generator's own — so a
-     regenerated site and a shipped site are the same page.
-
-     The only additions are the ones later rounds made mandatory:
-       · `data-brand="name|motto|address|phone|email"` — assets/js/brand.js repaints
-         these from assets/js/config.js at runtime, so no deployment can show another
-         school's name (round 97, t149);
-       · `brand.js` loaded straight after `config.js`, as on every other page.
-
-     The build replaces "God of Seed Academy" with each deployment's own name
-     (tools/sync-v5-repos.py, `rebrand`).
-     ===================================================================== -->
 <html lang="en">
 <head>
 <script>/* School Connect V12.23 pre-paint theme — robust like Fleet Console + Adewale — runs synchronously before CSS to avoid FOUC */(function(){try{var m=null;try{m=localStorage.getItem('sc-theme');}catch(e){}if(!m){try{m=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}catch(e){m='light';}}m=(m==='dark'?'dark':'light');document.documentElement.setAttribute('data-theme',m);document.documentElement.dataset.theme=m;try{var c=JSON.parse(localStorage.getItem('sc-theme-colors')||'null');if(c&&c.primary){var r=document.documentElement.style;r.setProperty('--primary',c.primary);r.setProperty('--sc-primary',c.primary);if(c.accent){r.setProperty('--accent',c.accent);r.setProperty('--sc-accent',c.accent);r.setProperty('--gradient','linear-gradient(135deg,'+c.primary+' 0%,'+c.accent+' 100%)');}}}catch(e){}}catch(e){}})();</script>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Home • God of Seed Academy</title>
-<meta name="description" content="God of Seed Academy — Home. Free school management platform by HMG Concepts.">
-<meta name="keywords" content="God of Seed Academy, school management, GoSA, HMG Concepts">
-<meta name="theme-color" content="#0506ae">
-<link rel="icon" type="image/svg+xml" href="assets/img/logo.png">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>School Connect — HMG Concepts School Platform</title>
+<meta name="description" content="School Connect builds a free, complete school management platform in minutes: students, staff, results, fees, attendance, timetable, CBT, voting &amp; polls, push notifications, PWA install, SEO lead generation. No public portal login is exposed from the generator; client portals receive their own login after deployment.">
+<meta name="keywords" content="school management system, free school software, school management platform, student information system, school ERP, education management, school voting system, school push notifications, PWA school app, school SEO">
+<meta name="author" content="HMG Concepts (His Marvellous Grace)">
+<meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
+<meta name="theme-color" content="#4f46e5">
+
+<!-- FIX SC-1: Canonical URL now points to the CORRECT live domain -->
+
+<!-- FIX SC-1: Open Graph URLs corrected -->
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://schoolconnectportal.vercel.app/">
+<meta property="og:title" content="School Connect — Free School Management Platform">
+<meta property="og:description" content="Build a free school management platform in minutes. Students, results, fees, attendance, voting, push notifications. No coding. No monthly fees.">
+<meta property="og:image" content="https://schoolconnectportal.vercel.app/assets/img/og-cover.svg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:site_name" content="HMG Concepts">
+<meta property="og:locale" content="en_US">
+
+<!-- FIX SC-1: Twitter Card URLs corrected -->
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:url" content="https://schoolconnectportal.vercel.app/">
+<meta name="twitter:title" content="School Connect — Free School Management Platform">
+<meta name="twitter:description" content="Build a free school management platform in minutes. Students, results, fees, attendance, voting, push notifications.">
+<meta name="twitter:image" content="https://schoolconnectportal.vercel.app/assets/img/og-cover.svg">
+
+<!-- PWA -->
 <link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="assets/img/logo.png">
+<!-- FIX SC-9: apple-touch-icon should be PNG; fallback to SVG only if PNG not yet created -->
+<link rel="apple-touch-icon" href="assets/img/logo.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="School Connect">
+
+<!-- Fonts -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 
-<meta property="og:title" content="Home • God of Seed Academy">
-<meta property="og:description" content="God of Seed Academy — Free school management by HMG Concepts">
-<meta property="og:image" content="assets/img/logo.png">
-<meta property="og:type" content="website">
-<meta name="twitter:card" content="summary_large_image">
+<!-- FIX SC-10: Structured Data with consistent module count (54) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "name": "HMG Concepts",
+  "alternateName": "His Marvellous Grace Concepts",
+  "url": "https://hmgconcepts.pages.dev/",
+  "logo": "https://schoolconnectportal.vercel.app/assets/img/logo.png",
+  "description": "EdTech · DataTech · FaithTech. Free, no-code software generators for schools, churches and businesses.",
+  "sameAs": ["https://hmgconcepts.pages.dev/"],
+  "contactPoint": {
+    "@type": "ContactPoint",
+    "telephone": "+234-810-086-6322",
+    "contactType": "customer support",
+    "availableLanguage": ["English"]
+  }
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "School Connect",
+  "applicationCategory": "EducationalApplication",
+  "applicationSubCategory": "School Management System",
+  "operatingSystem": "Any (web-based)",
+  "description": "Free, no-code generator that builds complete school management platforms. 97 modules including voting, push notifications, PWA, attendance, results, fees, CBT, library and more.",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD",
+    "availability": "https://schema.org/InStock"
+  },
+  "featureList": [
+    "Voting & Polls with live results",
+    "Push notifications (browser + email + WhatsApp)",
+    "Progressive Web App install",
+    "Row-Level Security (Supabase)",
+    "Attendance with QR ID-card scanning",
+    "Results & report cards (CA + exam + CBT)",
+    "Timetable with conflict detection",
+    "Scheme of Work tracking",
+    "Fees & Payments with receipts",
+    "CBT / Online Exams (17 question types)",
+    "54 school modules",
+    "Multi-campus support",
+    "SEO-optimized with sitemap + JSON-LD",
+    "HMG Ecosystem Licensed — no AI API"
+  ],
+  "creator": {
+    "@type": "Organization",
+    "name": "HMG Concepts",
+    "url": "https://hmgconcepts.pages.dev/"
+  }
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Who operates School Connect?",
+      "acceptedAnswer": { "@type": "Answer", "text": "School Connect is an HMG Concepts Ecosystem platform operated by HMG Technologies for authorised school deployments. No AI API is required." }
+    },
+    {
+      "@type": "Question",
+      "name": "Does it work on mobile?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes — School Connect is a Progressive Web App. Install it on any phone (Android, iOS) or desktop for push notifications, offline access and a full-screen experience." }
+    },
+    {
+      "@type": "Question",
+      "name": "Can students vote for class prefects?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes — the Voting & Polls module supports head boy/girl elections, class prefects, staff polls, anonymous ballots and live result updates with multi-channel notifications." }
+    }
+  ]
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "HMG Concepts", "item": "https://hmgconcepts.pages.dev/" },
+    { "@type": "ListItem", "position": 2, "name": "School Connect", "item": "https://schoolconnectportal.vercel.app/" }
+  ]
+}
+</script>
+
 <link rel="stylesheet" href="assets/css/style.css">
 <style>
-/* FIX S-06: Theme color overrides + font (previously ~50 duplicate lines per page)
-   Now a single source of truth: assets/css/style.css handles all layout styles.
-   ROUND 102 (colour pass) — THE PALETTE IS NOT WRITTEN HERE ANY MORE.
-   It used to be: this block carried the wizard's default theme (#0f2a43 navy, #d4af37
-   gold) while the school's own pages — login, dashboard — carried theirs
-   (#0506ae, #964eec), so the front door was a different colour from the page behind
-   it. The values below are only the fallback for a deployment with no config.js;
-   `assets/js/config.js` owns the real palette and the script under this block applies
-   it before the first paint. Nothing in this file has to be edited to recolour it. */
-:root{--primary:#0506ae;--primary-dark:#000b8c;--accent:#964eec;--gradient:linear-gradient(135deg,#0506ae,#964eec);--font:'Inter',system-ui,sans-serif;--sc-primary:#0506ae;--sc-accent:#964eec}
-body{font-family:var(--font)!important}
-/* ROUND 102 — the bell sat on top of the nav's "Sign in" button. `.notif-bell` is
-   fixed at top:14px for the app pages, where the topbar is tall enough to clear it;
-   the landing page has a 70px nav in the same corner, so here it drops below it. */
-#notif-bell { top: 84px !important; }
-#notif-dropdown { top: 132px !important; }
-@media (max-width: 640px) { #notif-bell { top: 76px !important; } }
+/* ===== PAGE-SPECIFIC STYLES ===== */
+
+.hero {
+  padding: 140px 24px 80px;
+  background: linear-gradient(180deg, #f8faff 0%, var(--white) 100%);
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 0%, rgba(79,70,229,0.08) 0%, transparent 70%);
+  pointer-events: none;
+}
+.hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(135deg, rgba(79,70,229,0.08) 0%, rgba(6,182,212,0.08) 100%);
+  border: 1px solid rgba(79,70,229,0.15);
+  padding: 8px 20px;
+  border-radius: 50px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--primary);
+  margin-bottom: 24px;
+}
+.hero h1 {
+  font-size: clamp(2.5rem, 6vw, 4.5rem);
+  font-weight: 900;
+  color: var(--dark);
+  line-height: 1.1;
+  margin-bottom: 20px;
+  max-width: 950px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.hero h1 .highlight {
+  background: var(--gradient);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.hero-sub {
+  font-size: 1.2rem;
+  color: var(--gray-600);
+  max-width: 740px;
+  margin: 0 auto 40px;
+  line-height: 1.7;
+}
+.hero-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 60px;
+}
+.btn-hero {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 36px;
+  border-radius: 14px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: var(--transition);
+}
+.btn-hero-primary {
+  background: var(--gradient);
+  color: white;
+  box-shadow: 0 8px 24px rgba(79,70,229,0.35);
+}
+.btn-hero-primary:hover { transform: translateY(-2px); box-shadow: 0 12px 32px rgba(79,70,229,0.45); color: white; }
+.btn-hero-secondary { background: white; color: var(--gray-800); border: 2px solid var(--gray-200); }
+.btn-hero-secondary:hover { border-color: var(--primary); color: var(--primary); transform: translateY(-2px); }
+
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 24px;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 32px;
+  background: white;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xl);
+  border: 1px solid var(--gray-200);
+}
+.stat-item .stat-num { font-size: 2.4rem; font-weight: 900; background: var(--gradient); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+.stat-item .stat-lbl { font-size: 0.85rem; color: var(--gray-600); text-transform: uppercase; letter-spacing: 1px; font-weight: 600; }
+
+.section { padding: 80px 24px; }
+.section-head { text-align: center; margin-bottom: 60px; max-width: 800px; margin-left: auto; margin-right: auto; }
+.section-eyebrow { display: inline-block; padding: 6px 16px; background: rgba(79,70,229,0.08); color: var(--primary); border-radius: 50px; font-size: 0.85rem; font-weight: 700; margin-bottom: 16px; letter-spacing: 0.5px; }
+.section-title { font-size: clamp(1.8rem, 4vw, 2.8rem); font-weight: 900; color: var(--dark); line-height: 1.2; margin-bottom: 16px; }
+.section-sub { font-size: 1.1rem; color: var(--gray-600); }
+
+.feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; max-width: 1280px; margin: 0 auto; }
+.feature-card { background: white; border-radius: var(--radius-lg); padding: 28px; box-shadow: var(--shadow); border: 1px solid var(--gray-200); transition: var(--transition); position: relative; overflow: hidden; }
+.feature-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-lg); border-color: var(--primary); }
+.feature-icon { font-size: 2.4rem; margin-bottom: 16px; display: block; }
+.feature-card h3 { font-size: 1.15rem; font-weight: 800; color: var(--dark); margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+.feature-card p { color: var(--gray-700); font-size: 0.92rem; line-height: 1.6; }
+
+.feature-tag { position: absolute; top: 16px; right: 16px; display: inline-block; padding: 3px 10px; border-radius: 50px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+.tag-new      { background: rgba(16,185,129,0.12); color: var(--success); }
+.tag-pop      { background: rgba(245,158,11,0.12); color: var(--warning); }
+.tag-core     { background: rgba(79,70,229,0.12); color: var(--primary); }
+.tag-blueprint{ background: rgba(217,70,239,0.12); color: #c026d3; }
+/* FIX SC-4: Enterprise tag now has its own distinct class */
+.tag-enterprise { background: rgba(124,58,237,0.12); color: #7c3aed; }
+
+.blueprint-section { background: linear-gradient(135deg, #f8faff 0%, #fff 100%); }
+
+/* FIX SC-6 + SC-2: position:relative on blueprint-card; fixed ::before to use grid */
+.blueprint-card {
+  background: white;
+  border: 2px solid var(--primary);
+  padding: 32px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  position: relative; /* FIX SC-6: was missing */
+}
+/* FIX SC-2: display:flex on ::before doesn't work cross-browser; use display:grid */
+.blueprint-card::before {
+  content: '⭐';
+  position: absolute;
+  top: -16px;
+  left: 32px;
+  background: var(--gradient);
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;            /* FIX: was display:flex which is unreliable on pseudo-elements */
+  place-items: center;
+  font-size: 1.0rem;
+  line-height: 1;
+}
+
+.pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; max-width: 1100px; margin: 0 auto; }
+.pricing-card { background: white; border-radius: var(--radius-xl); padding: 36px; border: 2px solid var(--gray-200); transition: var(--transition); position: relative; }
+.pricing-card.featured { border-color: var(--primary); transform: scale(1.02); }
+
+/* FIX SC-5: pricing featured badge also needs display:grid */
+.pricing-card.featured::before {
+  content: 'POPULAR';
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--gradient);
+  color: white;
+  padding: 5px 18px;
+  border-radius: 50px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+.pricing-name { font-size: 0.85rem; font-weight: 700; color: var(--gray-600); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+.pricing-price { font-size: 2.6rem; font-weight: 900; color: var(--dark); margin-bottom: 4px; }
+.pricing-price small { font-size: 1rem; font-weight: 600; color: var(--gray-600); }
+.pricing-desc { font-size: 0.95rem; color: var(--gray-600); margin-bottom: 24px; }
+.pricing-features { list-style: none; margin-bottom: 24px; }
+.pricing-features li { padding: 6px 0; color: var(--gray-700); font-size: 0.92rem; display: flex; align-items: center; gap: 8px; }
+.pricing-features li::before { content: '✓'; color: var(--success); font-weight: 800; }
+
+.process-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; max-width: 1100px; margin: 0 auto; }
+.process-step { background: white; padding: 28px; border-radius: var(--radius-lg); box-shadow: var(--shadow); border: 1px solid var(--gray-200); position: relative; }
+.process-step .num { width: 40px; height: 40px; background: var(--gradient); color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.1rem; margin-bottom: 16px; }
+.process-step h3 { font-size: 1.15rem; font-weight: 800; color: var(--dark); margin-bottom: 8px; }
+.process-step p { font-size: 0.9rem; color: var(--gray-600); }
+
+.ecosystem-card { background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%); color: white; padding: 32px; border-radius: var(--radius-xl); text-align: center; max-width: 1100px; margin: 0 auto; }
+.ecosystem-card h2 { color: white; font-size: 2rem; margin-bottom: 12px; font-weight: 900; }
+.ecosystem-card p { opacity: 0.85; margin-bottom: 24px; font-size: 1rem; max-width: 600px; margin-left: auto; margin-right: auto; }
+.ecosystem-card a { display: inline-block; padding: 14px 28px; background: white; color: var(--primary); border-radius: 12px; font-weight: 700; text-decoration: none; margin: 6px; }
+
+.footer { background: var(--dark); color: var(--gray-300); padding: 60px 24px 30px; margin-top: 80px; }
+.footer-grid { max-width: 1280px; margin: 0 auto; display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 40px; margin-bottom: 40px; }
+.footer h5 { color: white; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 16px; font-weight: 700; }
+.footer a { color: var(--gray-400); font-size: 0.9rem; transition: var(--transition); display: block; padding: 4px 0; }
+.footer a:hover { color: white; }
+.footer-bottom { border-top: 1px solid rgba(255,255,255,0.1); padding-top: 24px; max-width: 1280px; margin: 0 auto; text-align: center; font-size: 0.85rem; opacity: 0.7; }
+
+@media (max-width: 768px) {
+  .nav-links { display: none; }
+  .nav-links.show { display: flex; position: absolute; top: 70px; left: 0; right: 0; background: white; flex-direction: column; padding: 20px; border-bottom: 1px solid var(--gray-200); box-shadow: var(--shadow-lg); z-index: 2000; }
+  .nav-links a { padding: 12px 16px; width: 100%; }
+  .mobile-toggle { display: flex; }
+  .hero { padding: 110px 24px 60px; }
+  .section { padding: 60px 24px; }
+  .footer-grid { grid-template-columns: 1fr; gap: 30px; }
+  .pricing-card.featured { transform: none; }
+  .stats-row { grid-template-columns: repeat(2, 1fr); }
+}
 </style>
-<script src="assets/js/config.js"></script>
-<script>
-/* PRE-PAINT PALETTE — the front door wears the same colours as the portal behind it.
-   config.js is loaded immediately above (and only here — a second copy of a file that
-   declares `const SUPABASE_URL` at top level would be a redeclaration error), so
-   window.SCHOOL is already on the page when this runs. If the deployment has no
-   palette, the fallback in the <style> above stands untouched. */
-(function () {
-  try {
-    var s = window.SCHOOL || {};
-    var hex = function (v) { return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(v || '').trim()) ? String(v).trim() : ''; };
-    var shift = function (h, k) {               /* k < 1 darker, k > 1 lighter */
-      h = hex(h); if (!h) return '';
-      if (h.length === 4) h = '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
-      var n = parseInt(h.slice(1), 16);
-      var r = Math.min(255, Math.max(0, Math.round(((n >> 16) & 255) * k)));
-      var g = Math.min(255, Math.max(0, Math.round(((n >> 8) & 255) * k)));
-      var b = Math.min(255, Math.max(0, Math.round((n & 255) * k)));
-      return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
-    };
-    var primary = hex(s.primary), accent = hex(s.accent) || primary;
-    if (!primary) return;
-    var st = document.documentElement.style;
-    st.setProperty('--primary', primary);
-    st.setProperty('--sc-primary', primary);
-    st.setProperty('--primary-dark', shift(primary, .72));
-    st.setProperty('--primary-light', shift(primary, 1.35));
-    st.setProperty('--accent', accent);
-    st.setProperty('--sc-accent', accent);
-    var grad = 'linear-gradient(135deg,' + primary + ' 0%,' + accent + ' 100%)';
-    st.setProperty('--gradient', grad);
-    st.setProperty('--gradient-dark', grad);
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', primary);
-  } catch (e) { }
-})();
-</script>
 </head>
-<body data-theme="light" data-school="God of Seed Academy" data-font="inter">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"EducationalOrganization","name":"God of Seed Academy","alternateName":"GoSA","slogan":"Excellence in Learning and Character","url":"https://gosaportal.vercel.app","telephone":"2348088667076","email":"godofseedacademy@gmail.com","address":{"@type":"PostalAddress","streetAddress":"63B, Ishaga Abosule Street, Agbado Crossing, Ogun State"},"sameAs":["https://hmgconcepts.pages.dev/"],"application":{"@type":"SoftwareApplication","name":"School Connect","applicationCategory":"EducationApplication","operatingSystem":"Web, Android, iOS (PWA)","offers":{"@type":"Offer","price":"0","priceCurrency":"NGN"},"publisher":{"@type":"Organization","name":"HMG Concepts","url":"https://hmgconcepts.pages.dev/"}}}</script>
-<div id="notif-bell" class="notif-bell" title="Notifications" data-chatbot>
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-  <span id="notif-badge" class="notif-badge" style="display:none">0</span>
-  <div id="notif-dropdown" class="notif-dropdown"><div style="padding:16px 20px;border-bottom:1px solid var(--gray-200)"><strong>Notifications</strong></div><div id="notif-list"><div class="toast-msg" style="padding:24px;text-align:center">Loading…</div></div></div>
-</div>
+<body>
+
+<!-- ============== NAV ============== -->
+<nav class="nav">
+  <div class="nav-inner">
+    <a href="index.html" class="nav-logo">
+      <img src="assets/img/logo.png" alt="School Connect">
+      <span>School Connect</span>
+    </a>
+    <!-- FIX X-1: onclick moved to JS addEventListener below (CSP-safe) -->
+    <button class="mobile-toggle" id="nav-toggle" aria-label="Toggle navigation menu" aria-expanded="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+    </button>
+    <ul class="nav-links" id="nav-links" role="navigation">
+      <li><a href="#features">Features</a></li>
+      <li><a href="#blueprint">Blueprint</a></li>
+      <li><a href="voting.html">Voting Demo</a></li>
+      <li><a href="hmg-ecosystem.html">HMG Services</a></li>
+      <li><a href="ecosystem.html">HMG Ecosystem</a></li>
+      <li></li>
+    </ul>
+  </div>
+</nav>
+
+<!-- ============== PWA INSTALL BANNER ============== -->
 <div id="pwa-install-banner" class="pwa-install">
   <div class="pwa-install-header">
     <img src="assets/img/logo.png" alt="" class="pwa-install-icon">
     <div style="flex:1">
-      <div class="pwa-install-title">📲 Install <span data-pwa-school>School Connect</span></div>
-      <div class="pwa-install-msg">Get push notifications for messages and announcements.</div>
+      <div class="pwa-install-title">📲 Install GoSA</div>
+      <div class="pwa-install-msg">Get push notifications for messages, broadcasts, polls &amp; results — even when the app is closed.</div>
     </div>
-    <button class="modal-close" data-pwa-action="dismiss">×</button>
+    <button class="modal-close" data-pwa-action="dismiss" title="Dismiss">×</button>
   </div>
   <div class="pwa-install-actions">
     <button class="btn btn-outline btn-sm" data-pwa-action="never">Not now</button>
     <button class="btn btn-primary btn-sm" data-pwa-action="install">Install App</button>
   </div>
 </div>
+
+<!-- ============== NOTIFICATION BELL ============== -->
+<!-- FIX SC-3: Bell z-index raised and positioned to not conflict with mobile nav -->
+<div id="notif-bell" class="notif-bell" title="Notifications" style="position:fixed;top:90px;right:20px;z-index:1200">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+  <span id="notif-badge" class="notif-badge" style="display:none">0</span>
+</div>
 <div id="toast-container" class="toast-container"></div>
-<div style="min-height:100vh;display:flex;flex-direction:column">
-  <nav class="nav">
-    <div class="nav-inner">
-      <div class="nav-logo">
-        <img src="assets/img/logo.png" alt="God of Seed Academy" onerror="this.style.display='none'">
-        <span data-brand="name">God of Seed Academy</span>
-      </div>
-      <ul class="nav-links">
-        <li><a href="about.html">About</a></li>
-        <li><a href="contact.html">Contact</a></li>
-        <li><a href="apply.html">Admissions</a></li>
-        <li><a href="login.html" class="btn-primary">Sign in</a></li>
+
+<!-- ============== HERO ============== -->
+<section class="hero">
+  <div class="hero-badge">
+    <span>🎓</span> HMG Concepts EdTech Product · HMG Technologies
+  </div>
+  <h1>Give Your School a <span class="highlight">Complete Digital Platform</span></h1>
+  <p class="hero-sub">This internal HMG Concepts representative tool generates a complete school management system for approved client schools: students &amp; staff, classes &amp; subjects, results/report cards, fees, attendance, timetable, events, gallery, ID cards, CBT exams, <strong>voting &amp; polls</strong>, <strong>push notifications</strong>, <strong>PWA install</strong>, <strong>SEO lead-generation</strong> and 40+ more modules. No public portal login is exposed from the generator; client portals receive their own login after deployment.</p>
+  <div class="hero-actions">
+    <a href="DEPLOYMENT-GUIDE.md" class="btn-hero btn-hero-secondary">📘 Deployment Guide</a>
+    <a href="https://hmg-fleet-console.vercel.app" class="btn-hero btn-hero-secondary" rel="noopener" target="_blank" title="Standalone HMG ops platform — monitors every client project (School Connect and beyond)">🛰️ Fleet Console (HMG ops — standalone platform)</a>
+  </div>
+  <!-- FIX SC-10: Consistent module count — using 54 everywhere -->
+  <div class="stats-row">
+    <div class="stat-item"><div class="stat-num">₦0</div><div class="stat-lbl">Monthly Cost</div></div>
+    <div class="stat-item"><div class="stat-num">97</div><div class="stat-lbl">Modules</div></div>
+    <div class="stat-item"><div class="stat-num">95+</div><div class="stat-lbl">RLS Policies</div></div>
+    <div class="stat-item"><div class="stat-num">100%</div><div class="stat-lbl">You Own Data</div></div>
+    <div class="stat-item"><div class="stat-num">5min</div><div class="stat-lbl">To Launch</div></div>
+  </div>
+</section>
+
+<!-- ============== FEATURES ============== -->
+<section id="features" class="section">
+  <div class="section-head">
+    <div class="section-eyebrow">✦ FEATURES</div>
+    <h2 class="section-title">Everything a School Needs to Run Online</h2>
+    <p class="section-sub">Pick only the modules you want. Each is built for real school operations — administration, supervision, oversight and coordination made easy.</p>
+  </div>
+  <div class="feature-grid">
+    <div class="feature-card"><span class="feature-tag tag-blueprint">⭐ Blueprint</span><span class="feature-icon">🗳️</span><h3>Voting &amp; Polls</h3><p>Class prefects, head boy/girl, staff polls. Anonymous ballots, live results, multi-channel notifications.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-blueprint">⭐ Blueprint</span><span class="feature-icon">🔔</span><h3>Push Notifications</h3><p>In-app bell + browser push + email + WhatsApp + SMS. Triggered on every message, broadcast, poll and result.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-blueprint">⭐ Blueprint</span><span class="feature-icon">📲</span><h3>PWA Install</h3><p>Users install the app on phone/desktop. Offline access, full-screen, native-like experience.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-blueprint">⭐ Blueprint</span><span class="feature-icon">🔍</span><h3>SEO &amp; Lead Gen</h3><p>robots.txt, sitemap.xml, JSON-LD, Open Graph. Generated about.html points to HMG Ecosystem for leads.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-core">Core</span><span class="feature-icon">👨‍🎓</span><h3>Students &amp; Profiles</h3><p>Student records, photos, classes &amp; guardian info with Google Drive photo integration.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-core">Core</span><span class="feature-icon">👨‍🏫</span><h3>Staff / Teachers</h3><p>Teacher directory, roles, subjects &amp; leave management with approval workflows.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-new">New</span><span class="feature-icon">📋</span><h3>Attendance</h3><p>Daily/class attendance with QR ID card scanning for check-in and real-time tracking.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-core">Core</span><span class="feature-icon">📊</span><h3>Results / Report Cards</h3><p>Record CA &amp; exam scores; printable branded report cards with CBT integration.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-new">New</span><span class="feature-icon">🗓️</span><h3>Timetable</h3><p>Class &amp; exam timetables with conflict detection for full-time and part-time teachers.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-new">New</span><span class="feature-icon">💵</span><h3>School Finance</h3><p>Income &amp; expense ledger with analytics dashboard, KPIs and trend reporting.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-pop">Popular</span><span class="feature-icon">🎭</span><h3>Events &amp; Calendar</h3><p>Term calendar with RSVP, venue booking and calendar sync.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-core">Core</span><span class="feature-icon">📱</span><h3>Messaging (WA/Email)</h3><p>Reach parents/staff — free, in bulk. Send via WhatsApp, email BCC or SMS.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-core">Core</span><span class="feature-icon">💬</span><h3>In-App Inbox</h3><p>Private staff↔admin↔parent messaging with read receipts and threading.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-pop">Popular</span><span class="feature-icon">📝</span><h3>Assignments</h3><p>Post &amp; track assignments with submission tracking and grading.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-new">New</span><span class="feature-icon">📖</span><h3>Library</h3><p>Catalogue &amp; lending records with barcode scanning and due date alerts.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-new">New</span><span class="feature-icon">💻</span><h3>CBT / Online Exams</h3><p>17 question types, anti-cheat, instant scoring, certificate code, export to results.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-new">New</span><span class="feature-icon">📋</span><h3>Scheme of Work</h3><p>Teachers plan topics. Proprietors monitor covered/uncovered in real time.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-new">New</span><span class="feature-icon">📨</span><h3>Complaints &amp; Grievance</h3><p>Parents/students submit with attachments. Routed, tracked, resolved.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-new">New</span><span class="feature-icon">🏖️</span><h3>Leave Management</h3><p>Staff request leave. Approval workflows, balance tracking, calendar view.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-new">New</span><span class="feature-icon">🚪</span><h3>Visitor Management</h3><p>Gate pass, check-in/out, host notifications, printable badges.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-new">New</span><span class="feature-icon">🪪</span><h3>Digital ID Cards</h3><p>Branded cards with QR codes for scanning and attendance.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-new">New</span><span class="feature-icon">👨‍👩‍👧</span><h3>Parent–Child Mapping</h3><p>Link parents to children. No data leakage between families.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-new">New</span><span class="feature-icon">🏫</span><h3>Multi-Campus</h3><p>List branches. A campus selector appears in every page header.</p></div>
+    <!-- FIX SC-4: Enterprise cards now use tag-enterprise class -->
+    <div class="feature-card"><span class="feature-tag tag-enterprise">Enterprise</span><span class="feature-icon">📝</span><h3>Admissions &amp; Enrollment</h3><p>Public application form. Funnel: submitted → reviewing → accepted → enrolled.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-enterprise">Enterprise</span><span class="feature-icon">💼</span><h3>HR &amp; Payroll</h3><p>Salary, allowances, deductions, auto net-pay. Status workflow.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-enterprise">Enterprise</span><span class="feature-icon">🛏️</span><h3>Hostel / Boarding</h3><p>Block, room, bed tracking. Active/vacated status.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-enterprise">Enterprise</span><span class="feature-icon">🤝</span><h3>Alumni Network</h3><p>Graduation year, last class, occupation. Networking &amp; mentorship.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-enterprise">Enterprise</span><span class="feature-icon">📦</span><h3>Inventory &amp; Assets</h3><p>Equipment/supplies register. Location, condition, audit-ready.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-enterprise">Enterprise</span><span class="feature-icon">📜</span><h3>Certificates &amp; Documents</h3><p>Testimonial, Graduation, Transfer — branded, printable.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-enterprise">Enterprise</span><span class="feature-icon">📊</span><h3>Analytics Dashboard</h3><p>KPI charts, enrollment trends, fee collection, performance.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-core">Core</span><span class="feature-icon">📢</span><h3>Announcements</h3><p>School-wide notices with priority levels and pinning.</p></div>
+    <div class="feature-card"><span class="feature-tag tag-pop">Popular</span><span class="feature-icon">📨</span><h3>Results Broadcast</h3><p>Send results to parents via WhatsApp/email/SMS — free, no API.</p></div>
+  </div>
+</section>
+
+<!-- ============== BLUEPRINT SECTION ============== -->
+<section id="blueprint" class="section blueprint-section">
+  <div class="section-head">
+    <div class="section-eyebrow">⭐ YOUR BLUEPRINT, EXPANDED</div>
+    <h2 class="section-title">The Four Non-Negotiables — Done Right</h2>
+    <p class="section-sub">These were the requirements you asked for. Each is implemented as a complete, production-ready module.</p>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px;max-width:1280px;margin:0 auto">
+    <div class="blueprint-card">
+      <h3 style="font-size:1.3rem;font-weight:800;color:var(--dark);margin-bottom:12px">🗳️ 1. Voting System</h3>
+      <p style="color:var(--gray-700);line-height:1.7;margin-bottom:12px">Students vote for prefects. Head boy/girl elections. Anonymous ballots. Staff polls. Live results with auto-refresh. <strong>Multi-channel notifications</strong> fire when polls open/close.</p>
+      <ul style="list-style:none;color:var(--gray-700);font-size:0.9rem">
+        <li>✓ Single &amp; multi-choice + ranked</li>
+        <li>✓ Anonymous mode for sensitive votes</li>
+        <li>✓ Class-based audience targeting</li>
+        <li>✓ Real-time tally (Supabase realtime)</li>
       </ul>
-      <button class="mobile-toggle" onclick="document.querySelector('.nav-links').classList.toggle('show')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-      </button>
+      <a href="voting.html" class="btn btn-primary btn-sm" style="margin-top:16px">Try live demo →</a>
     </div>
-  </nav>
-
-  <div class="hero">
-    <div class="hero-badge">🏫 HMG Concepts Ecosystem Tool</div>
-    <h1>Welcome to <span class="highlight" data-brand="name">God of Seed Academy</span></h1>
-    <p class="hero-sub">Excellence in Learning and Character</p>
-    <div class="hero-actions">
-      <a href="login.html" class="btn-hero btn-hero-primary">🔐 Sign in to Portal</a>
-      <a href="apply.html" class="btn-hero btn-hero-secondary">📝 Apply for Admission</a>
-      <a href="about.html" class="btn-hero btn-hero-secondary">ℹ️ Learn More</a>
+    <div class="blueprint-card">
+      <h3 style="font-size:1.3rem;font-weight:800;color:var(--dark);margin-bottom:12px">🔔 2. Multi-Channel Notifications</h3>
+      <p style="color:var(--gray-700);line-height:1.7;margin-bottom:12px">Every message, broadcast, poll, result and complaint triggers all enabled channels automatically.</p>
+      <ul style="list-style:none;color:var(--gray-700);font-size:0.9rem">
+        <li>✓ <strong>In-app bell</strong> with unread count</li>
+        <li>✓ <strong>Browser push</strong> (after PWA install)</li>
+        <li>✓ <strong>Email</strong> via mailto: BCC (free)</li>
+        <li>✓ <strong>WhatsApp</strong> via wa.me (free)</li>
+        <li>✓ <strong>SMS</strong> via sms: (free)</li>
+      </ul>
+      <a href="notifications.html" class="btn btn-primary btn-sm" style="margin-top:16px">See notification center →</a>
+    </div>
+    <div class="blueprint-card">
+      <h3 style="font-size:1.3rem;font-weight:800;color:var(--dark);margin-bottom:12px">📲 3. PWA Install Enforcement</h3>
+      <p style="color:var(--gray-700);line-height:1.7;margin-bottom:12px">Every page shows a beautiful install banner. The banner reappears until the app is installed — parents &amp; teachers actually install it.</p>
+      <ul style="list-style:none;color:var(--gray-700);font-size:0.9rem">
+        <li>✓ Chrome / Edge / Android native prompt</li>
+        <li>✓ iOS step-by-step helper</li>
+        <li>✓ Re-shows until installed</li>
+        <li>✓ Offline-first after install</li>
+      </ul>
+      <a href="install.html" class="btn btn-primary btn-sm" style="margin-top:16px">Install guide →</a>
+    </div>
+    <div class="blueprint-card">
+      <h3 style="font-size:1.3rem;font-weight:800;color:var(--dark);margin-bottom:12px">🔍 4. SEO &amp; Lead Generation</h3>
+      <p style="color:var(--gray-700);line-height:1.7;margin-bottom:12px">Every generated platform is SEO-optimized. Google indexes the public about.html and points searchers to the school AND to the HMG Ecosystem.</p>
+      <ul style="list-style:none;color:var(--gray-700);font-size:0.9rem">
+        <li>✓ <code>robots.txt</code> + <code>sitemap.xml</code></li>
+        <li>✓ JSON-LD (Organization, Software, FAQ)</li>
+        <li>✓ Open Graph + Twitter Card tags</li>
+        <li>✓ Canonical URLs + breadcrumbs</li>
+        <li>✓ Auto <code>about.html</code> with HMG link</li>
+      </ul>
+      <a href="ecosystem.html" class="btn btn-primary btn-sm" style="margin-top:16px">HMG Ecosystem →</a>
     </div>
   </div>
+</section>
 
-  <div class="section">
-    <div class="section-head">
-      <span class="section-eyebrow">FEATURES</span>
-      <h2 class="section-title">Everything your school needs</h2>
-      <p class="section-sub">From admissions to report cards, CBT exams to payroll — in one HMG Concepts platform.</p>
+<!-- ============== PROCESS ============== -->
+<section class="section">
+  <div class="section-head">
+    <div class="section-eyebrow">✦ PROCESS</div>
+    <h2 class="section-title">From Form to Live Platform in 4 Steps</h2>
+  </div>
+  <div class="process-grid">
+    <div class="process-step"><div class="num">1</div><h3>Fill the Wizard</h3><p>School details, logo, colours, fonts, layout, departments &amp; features. Takes about 5 minutes.</p></div>
+    <div class="process-step"><div class="num">2</div><h3>Preview Live</h3><p>Click through every page with realistic sample data before you download.</p></div>
+    <div class="process-step"><div class="num">3</div><h3>Download ZIP</h3><p>A complete website + one-click database script + clear guide. Yours forever.</p></div>
+    <div class="process-step"><div class="num">4</div><h3>Go Live Free</h3><p>Run the SQL, paste your keys, upload to free hosting. Done — zero monthly fees.</p></div>
+  </div>
+</section>
+
+<!-- ============== GLIMPSE / SCREENSHOTS ============== -->
+<section id="glimpse" class="section">
+  <div class="section-head">
+    <div class="section-eyebrow">✦ A GLIMPSE</div>
+    <h2 class="section-title">A Glimpse of What You Get</h2>
+    <p class="section-sub">Real, working pages — fully branded with the school's logo, colours and font. Click <strong>Full Interactive Preview</strong> in the builder to explore every page with sample data.</p>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px;max-width:1100px;margin:0 auto">
+    <figure style="margin:0;background:white;border-radius:16px;overflow:hidden;box-shadow:var(--shadow);border:1px solid var(--gray-200)">
+      <img src="assets/img/shot-dashboard.jpg" alt="Admin dashboard" loading="lazy" style="width:100%;display:block">
+      <figcaption style="padding:14px 18px;font-weight:700;color:var(--dark)">Admin Dashboard</figcaption>
+    </figure>
+    <figure style="margin:0;background:white;border-radius:16px;overflow:hidden;box-shadow:var(--shadow);border:1px solid var(--gray-200)">
+      <img src="assets/img/shot-members.jpg" alt="Student directory" loading="lazy" style="width:100%;display:block">
+      <figcaption style="padding:14px 18px;font-weight:700;color:var(--dark)">Student Directory</figcaption>
+    </figure>
+    <figure style="margin:0;background:white;border-radius:16px;overflow:hidden;box-shadow:var(--shadow);border:1px solid var(--gray-200)">
+      <img src="assets/img/shot-idcard.jpg" alt="Digital ID card" loading="lazy" style="width:100%;display:block">
+      <figcaption style="padding:14px 18px;font-weight:700;color:var(--dark)">Digital ID Cards</figcaption>
+    </figure>
+  </div>
+  <div style="text-align:center;margin-top:28px">
+  </div>
+</section>
+
+<!-- ============== HMG ACCESS ============== -->
+<section class="section" style="background:var(--gray-100)"><div class="section-head"><div class="section-eyebrow">✦ HMG CONCEPTS ECOSYSTEM</div><h2 class="section-title">Managed School Platform Delivery</h2><p class="section-sub">School Connect is operated by HMG Technologies within the HMG Concepts Ecosystem. Contact the HMG team for a branded school deployment, onboarding and support.</p><a href="https://hmgconcepts.pages.dev/" class="btn btn-primary">Contact HMG Concepts</a></div></section>
+
+<!-- ============== FOOTER ============== -->
+<footer class="footer">
+  <div class="footer-grid">
+    <div>
+      <img src="assets/img/hmg-technologies.svg" alt="HMG Technologies" style="width:180px;max-width:100%;height:auto;margin-bottom:10px"><h5>School Connect</h5>
+      <p style="color:var(--gray-400);font-size:0.9rem;line-height:1.7">An HMG Technologies platform within the HMG Concepts Ecosystem, providing managed school-management deployments.</p>
     </div>
-    <div class="grid grid-3" style="max-width:1000px;margin:0 auto">
-      <div class="card"><div class="card-icon">👨‍🎓</div><h3>Student Management</h3><p>Complete register, CSV import, profile photos, and class grouping.</p></div>
-      <div class="card"><div class="card-icon">📊</div><h3>Results &amp; Report Cards</h3><p>CA + exam scores, broadsheets, printable report cards.</p></div>
-      <div class="card"><div class="card-icon">💻</div><h3>CBT / Online Exams</h3><p>17 question types, anti-cheat, auto-grade, certificates.</p></div>
-      <div class="card"><div class="card-icon">📋</div><h3>Attendance</h3><p>Daily tracking, QR check-in, CSV export.</p></div>
-      <div class="card"><div class="card-icon">💰</div><h3>Fees &amp; Finance</h3><p>Payment recording, balance tracking, printable receipts.</p></div>
-      <div class="card"><div class="card-icon">💼</div><h3>HR &amp; Payroll</h3><p>Staff directory, payslips, loans, bonuses, appraisals.</p></div>
-      <div class="card"><div class="card-icon">📢</div><h3>Announcements</h3><p>Priority notices, pinned alerts, audience targeting.</p></div>
-      <div class="card"><div class="card-icon">🗳️</div><h3>Voting &amp; Polls</h3><p>Class elections, head boy/girl contests, live results.</p></div>
-      <div class="card"><div class="card-icon">🔔</div><h3>Push Notifications</h3><p>Browser + email + WhatsApp + SMS — through configured channels.</p></div>
+    <div>
+      <h5>Product</h5>
+      <a href="voting.html">Voting Demo</a>
+      <a href="notifications.html">Notifications</a>
+      <a href="install.html">PWA Install</a>
+    </div>
+    <div>
+      <h5>Ecosystem</h5>
+      <a href="ecosystem.html">HMG Ecosystem</a>
+      <a href="suite.html">All Generators</a>
+      <a href="about.html">About</a>
+    </div>
+    <div>
+      <h5>Connect</h5>
+      <a href="https://wa.me/2348100866322" target="_blank" rel="noopener">WhatsApp</a>
+      <a href="https://whatsapp.com/channel/0029Vb7kGoN2ER6feTzs8q2f" target="_blank" rel="noopener">📢 HMG WhatsApp Channel</a>
+      <a href="https://hmgconcepts.pages.dev/" target="_blank" rel="noopener">HMG Concepts</a>
+      <a href="flyer.html">Flyer</a>
     </div>
   </div>
+  <div class="footer-bottom">
+    © 2026 HMG Concepts (His Marvellous Grace) · <a href="https://hmgconcepts.pages.dev/" target="_blank" rel="noopener" style="color:var(--gray-400)">hmgconcepts.pages.dev</a> · EdTech · DataTech · FaithTech
+  </div>
+</footer>
 
-  <div class="footer">
-    <div class="footer-grid">
-      <div class="footer-brand">
-        <h4 data-brand="name">God of Seed Academy</h4>
-        <p data-brand="motto">Excellence in Learning and Character</p>
-        <ul style="list-style:none;padding:0;margin-top:10px"><li>📍 <span data-brand="address">63B, Ishaga Abosule Street, Agbado Crossing, Ogun State</span></li><li>📞 <a href="tel:2348088667076"><span data-brand="phone">2348088667076</span></a></li><li>✉️ <a href="mailto:godofseedacademy@gmail.com"><span data-brand="email">godofseedacademy@gmail.com</span></a></li></ul>
-      </div>
-      <div>
-        <h5>Quick Links</h5>
-        <ul>
-          <li><a href="login.html">Sign in</a></li>
-          <li><a href="apply.html">Admissions</a></li>
-          <li><a href="contact.html">Contact</a></li>
-        </ul>
-      </div>
-      <div>
-        <h5>Resources</h5>
-        <ul>
-          <li><a href="feature-guide.html">Feature Guide</a></li>
-          <li><a href="verify-certificate.html">Verify Certificate</a></li>
-          <li><a href="ecosystem.html">HMG Ecosystem</a></li>
-          <li><a href="hmg-ecosystem.html">HMG Services</a></li>
-        </ul>
-      </div>
-      <div>
-        <h5>Powered By</h5>
-        <ul>
-          <li><a href="https://hmgconcepts.pages.dev/" target="_blank" rel="noopener">HMG Concepts</a></li>
-          <li><a href="https://supabase.com" target="_blank" rel="noopener">Supabase</a></li>
-          
-        </ul>
-      </div>
-    </div>
-    <div class="footer-bottom">
-      
-      © 2026 <span data-brand="name">God of Seed Academy</span> · Developed by <a href="https://hmgtechnologies.pages.dev" target="_blank" rel="noopener" style="color:#94a3b8">HMG Technologies</a>
-    </div>
+<!-- ============== CHATBOT WIDGET ============== -->
+<div id="chatbot-window" style="display:none;position:fixed;bottom:90px;right:20px;width:340px;max-height:480px;background:white;border-radius:16px;box-shadow:0 20px 50px rgba(0,0,0,0.2);z-index:2500;flex-direction:column;border:1px solid var(--gray-200)">
+  <div style="padding:14px 18px;background:var(--gradient);color:white;border-radius:16px 16px 0 0;display:flex;justify-content:space-between;align-items:center">
+    <strong>🤖 School Connect Assistant</strong>
+    <button data-chatbot="close" style="background:rgba(255,255,255,0.2);color:white;width:28px;height:28px;border-radius:50%;border:none;cursor:pointer;font-size:1.2rem;line-height:1">×</button>
+  </div>
+  <div id="chatbot-messages" style="flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px"></div>
+  <div style="padding:12px;border-top:1px solid var(--gray-200);display:flex;gap:8px">
+    <input id="chatbot-input" type="text" placeholder="Ask anything…" style="flex:1;padding:8px 12px;border:1px solid var(--gray-300);border-radius:8px;font-size:0.9rem">
+    <button data-chatbot="send" class="btn btn-primary btn-sm">Send</button>
   </div>
 </div>
-<script>
-/* A DEPLOYMENT WHOSE config.js DOES NOT CREATE A CLIENT (round 102, colour pass).
-   Every client config.js ends with `window.sb = null; var sb = null;` — the front
-   door's default. The generator's own config is a BUILDER config and has neither, so
-   on that build the landing page threw `ReferenceError: sb is not defined` before it
-   finished loading, and a page error is a broken page even when it looks right. This
-   creates the same global the client config creates, and nothing else:
-   `window.sb = null` is exactly what a client site has before Supabase answers. */
-window.sb = (typeof window.sb !== 'undefined') ? window.sb : null;
-</script>
+<button data-chatbot="open" style="position:fixed;bottom:20px;right:20px;width:56px;height:56px;border-radius:50%;background:var(--gradient);color:white;box-shadow:0 8px 24px rgba(79,70,229,0.4);z-index:2400;font-size:1.6rem;border:none;cursor:pointer" title="Chat with us">💬</button>
+
+<!-- ============== SCRIPTS ============== -->
+<!-- FIX SC-7: Removed catalog.js and voting.js from marketing page (only needed on builder.html/voting.html) -->
 <script src="assets/vendor/supabase-js-2.58.0.js"></script>
-<script src="assets/vendor/chart.umd.js"></script>
+<script src="assets/js/fetch-all.js"></script>
+<script src="assets/js/net-resilience.js"></script>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/db-setup.js"></script>
 <script src="assets/js/brand.js"></script>
+<script src="assets/js/safe-write.js"></script>
+  <script src="assets/js/data-plane.js"></script>
+  <script src="assets/js/net-guard.js"></script>
 <script src="assets/js/license.js"></script>
-  <!-- ROUND 103 AUDIT — THE PORTAL LANDING MUST LOAD THE DAY/OFFLINE HELPER.
-       app.js, crud.js, data-portability.js and enterprise.js below compute today and
-       this term through the helper in net-resilience.js. This page — the one every
-       branded deployment opens on, and the login page already did it — shipped those
-       modules without the helper, so the first date the front door asked for had
-       nothing to call. It is loaded here, BEFORE every module that needs it. -->
-  <script src="assets/js/net-resilience.js"></script>
 <script src="assets/js/demo.js"></script>
-<script src="assets/js/data-portability.js"></script>
 <script src="assets/js/notifications.js"></script>
-<script src="assets/js/voting.js"></script>
 <script src="assets/js/pwa-install.js"></script>
-<script src="assets/js/site-help.js"></script>
 <script src="assets/js/super.js"></script>
-<script src="assets/js/enterprise.js"></script>
-<script src="assets/js/crud.js"></script>
-<script src="assets/js/app.js"></script><script>
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').then(reg => {
-    if (window.Notifications) Notifications.init(sb, reg);
-    if (window.Voting) Voting.init(sb);
-  }).catch(e => console.warn('SW registration failed:', e.message));
-} else {
-  if (window.Notifications) Notifications.init(sb);
-  if (window.Voting) Voting.init(sb);
-}
-if (window.PWAInstall) PWAInstall.init();
-if (window.Super) Super.init(sb, window.SCHOOL);
-if (window.Enterprise) Enterprise.init(sb);
-if (window.CRUD) CRUD.init(sb);
-</script></body></html>
+
+<script>
+  // FIX X-1: Mobile nav toggle moved to addEventListener (CSP-safe — no inline onclick)
+  (function() {
+    var toggle = document.getElementById('nav-toggle');
+    var links  = document.getElementById('nav-links');
+    if (toggle && links) {
+      toggle.addEventListener('click', function() {
+        var isOpen = links.classList.toggle('show');
+        toggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      });
+      // Close nav when a link is clicked (mobile UX)
+      links.querySelectorAll('a').forEach(function(a) {
+        a.addEventListener('click', function() {
+          links.classList.remove('show');
+          toggle.setAttribute('aria-expanded', 'false');
+        });
+      });
+    }
+  })();
+
+  // Register service worker
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(function(e) {
+      console.warn('[SW] registration failed', e);
+    });
+  }
+
+  // Init widgets (null-safe)
+  if (window.Notifications && Notifications.init) if (window.Notifications && Notifications.init) Notifications.init(null);
+  if (typeof Chatbot !== 'undefined') Chatbot.init();
+  if (window.PWAInstall && PWAInstall.init) if (window.PWAInstall && PWAInstall.init) PWAInstall.init();
+
+  // Toast helper
+  function toast(msg, type, ms) {
+    type = type || 'info';
+    ms = ms || 3500;
+    var c = document.getElementById('toast-container');
+    if (!c) return;
+    var t = document.createElement('div');
+    t.className = 'toast toast-' + type;
+    t.innerHTML = '<div class="toast-msg">' + msg + '</div>';
+    c.appendChild(t);
+    setTimeout(function() {
+      t.style.animation = 'slideOut 0.3s ease forwards';
+      setTimeout(function() { t.remove(); }, 300);
+    }, ms);
+  }
+</script>
+<script src="assets/js/theme-manager.js"></script>
+<script src="assets/js/legibility.js"></script>
+</body>
+</html>

@@ -515,6 +515,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         <div id="gd-status" style="margin:8px 0"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
           <button class="btn btn-primary" onclick="GD.backup()">☁️⬇ Back up now to Google Drive</button>
+          <button class="btn btn-outline" onclick="GD.finishCutOff()" title="Reads ONLY the tables a previous backup could not finish, and uploads them as their own dated archive — it never downloads the whole school again">➕ Finish the tables a backup cut off</button>
           <button class="btn btn-outline" onclick="GD.list()">📂 List Drive backups (restore)</button>
           <!-- ROUND 101 (item 19) — the copy that never needs Google. If the sign-in window
                is blocked, the school can still take its data away today. -->
@@ -610,6 +611,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/brand.js"></script>
 <script src="assets/js/safe-write.js"></script>
   <script src="assets/js/data-plane.js"></script>
+  <script src="assets/js/data-budget.js"></script>
+  <script src="assets/js/net-guard.js"></script>
 <script src="assets/js/license.js"></script>
 <script src="assets/js/demo.js"></script>
 <script src="assets/js/data-portability.js"></script>
@@ -790,6 +793,23 @@ const GD={
                    :'<button class="btn btn-primary" onclick="closeModal();GD.backup()">☁ Try the backup again</button>'));
       } else { toast((e&&e.message||e)+' — press backup again, or save the archive to this computer.','danger',14000); }
     }},
+  /* ROUND 108 (item 13) — THE PRESS THAT ACTUALLY FINISHES A CUT-OFF BACKUP.
+     It reads ONLY the tables the last run could not finish, and uploads them as their own
+     dated archive. The alternative the old message offered — "press Back up now again" —
+     downloaded the whole school a second time and stopped in the same place. */
+  async finishCutOff(){
+    try{
+      await DriveSync.loadCfg();
+      this.prog('Reading only the tables that were cut off…',{pct:5,stage:'collect'});
+      const r=await DriveSync.finishCutOff({interactive:true,onProgress:(m,info)=>this.prog(m,info)});
+      this.prog('');
+      if(r) toast('✅ Finished: '+Number(r.rows||0).toLocaleString()+' row(s) from the cut-off tables are in Drive.','success',9000);
+      this.list(); this.refreshStatus();
+    }catch(e){
+      this.prog('');
+      toast('The cut-off tables could not be finished: '+((e&&e.message)||e),'danger',14000);
+    }
+  },
   async list(){const b=document.getElementById('gd-list');b.textContent='Loading Drive backups…';try{await DriveSync.loadCfg();const files=await DriveSync.listBackups();if(!files.length){b.innerHTML='<p style="color:var(--gray-500)">No backups in Drive yet. Click “Back up now” to create the first one.</p>';return;}b.innerHTML='<div class="table-wrap"><table><thead><tr><th>Backup file</th><th>Size</th><th>Created</th><th>Actions</th></tr></thead><tbody>'+files.map(f=>'<tr><td style="word-break:break-all">'+esc(f.name)+'</td><td>'+this.fmt(f.size)+'</td><td>'+esc(String(f.createdTime).slice(0,16).replace('T',' '))+'</td><td style="white-space:nowrap"><button class="btn btn-sm btn-outline" onclick="GD.restore(\''+f.id+'\',\''+esc(f.name)+'\')">↩ Restore</button> <button class="btn btn-sm btn-outline" style="color:#0369a1;border-color:#0369a1" onclick="GD.recover(\''+f.id+'\',\''+esc(f.name)+'\')" title="Restore into a brand-new Supabase project (old project lost)">🚑 Recover to new project</button> <button class="btn btn-sm btn-outline" style="color:#dc2626;border-color:#dc2626" onclick="GD.del(\''+f.id+'\',\''+esc(f.name)+'\')">🗑</button></td></tr>').join('')+'</tbody></table></div>';}catch(e){b.innerHTML='<p style="color:#b91c1c">'+esc(e.message||e)+'</p>';}},
   async recover(id,name){if(!confirm('🚑 DISASTER RECOVERY MODE\n\nUse this ONLY when restoring “'+name+'” into a BRAND-NEW Supabase project because the old project was paused too long or deleted.\n\nWhat it does:\n• Imports every school record (students, results, fees, CBT, settings…)\n• Skips old user accounts (they belong to the dead project — users simply sign up again and you re-approve them)\n• Clears stale ownership references so nothing is rejected\n• Retries row-by-row so one bad row never blocks the rest\n\nBEFORE clicking OK, make sure you have already run database/complete-schema.sql in the new project.\n\nProceed?'))return;try{this.prog('Disaster recovery: downloading from Drive and importing…',{pct:5,stage:'download'});const rep=await DriveSync.restoreFrom(id,'recovery',(m,info)=>this.prog(m,info));this.prog('');const saved=rep.reduce((a,x)=>a+x.saved,0),failed=rep.reduce((a,x)=>a+x.failed,0);document.getElementById('gd-list').insertAdjacentHTML('afterbegin',DataPortability.reportHTML(rep));toast('🚑 Recovery finished: '+saved+' row(s) salvaged'+(failed?', '+failed+' skipped (see report — usually old account references)':'')+'. Next: ask staff/parents/students to sign up again, then re-approve them on Approvals.',failed?'warning':'success',12000);}catch(e){this.prog('');toast(e.message||e,'danger',10000);}},
   async restore(id,name){if(!confirm('Restore “'+name+'” from Google Drive into the database?\n\nExisting rows with the same id are updated; missing rows are re-created. Nothing is deleted.'))return;try{this.prog('Downloading from Drive and importing…',{pct:5,stage:'download'});const rep=await DriveSync.restoreFrom(id,'upsert',(m,info)=>this.prog(m,info));this.prog('');const saved=rep.reduce((a,x)=>a+x.saved,0),failed=rep.reduce((a,x)=>a+x.failed,0);document.getElementById('gd-list').insertAdjacentHTML('afterbegin',DataPortability.reportHTML(rep));toast('Restore finished: '+saved+' row(s) imported'+(failed?', '+failed+' failed (see report)':'')+' ✓',failed?'warning':'success',9000);}catch(e){this.prog('');toast(e.message||e,'danger',10000);}},
