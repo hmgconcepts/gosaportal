@@ -628,6 +628,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/brand.js"></script>
 <script src="assets/js/safe-write.js"></script>
   <script src="assets/js/data-plane.js"></script>
+  <script src="assets/js/data-budget.js"></script>
+  <script src="assets/js/net-guard.js"></script>
 <script src="assets/js/license.js"></script>
 <script src="assets/js/demo.js"></script>
 <script src="assets/js/notifications.js"></script>
@@ -3046,6 +3048,109 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       return /^multi[\s_-]*subject/i.test(t)||/^section\s+[a-z]\b/i.test(t)||/^subject\s*\d+$/i.test(t)
         ||/[.\u00b7]\s*[A-Z0-9]{5,}\s*(?:\(\s*\d+\s*\))?\s*$/i.test(t.trim());
     },
+    /* ======================================================================
+       ROUND 110 (item 16/4) — EMPTYING THE RECYCLE BIN, WITHOUT DOWNLOADING IT.
+
+       The bin reached 426,664 rows — ten times the whole school, 38 % of a metered
+       egress bill on a free plan. Every screen that touched it had to read it first,
+       so the cure (emptying it) cost the same as the disease.
+
+       This deletes with TWO numbers and no rows: a count, and a DELETE that carries its
+       own filter. Nothing is downloaded to be deleted. What is kept is decided by two
+       floors, both visible on the screen before anything happens:
+
+         · the newest `keepNewest` rows (default 500) — a bin you can empty must still
+           be a bin for the mark deleted five minutes ago;
+         · everything quarantined in the last `keepDays` days (default 30).
+
+       The delete is repeated in slices until the count stops falling, so a school with
+       half a million rows cannot time out in the middle of the statement, and every
+       slice is reported. `restored_at is not null` rows are never touched, and
+       `report_scores` is never touched at all.
+       ====================================================================== */
+    _binFloors(keepDays, keepNewest){
+      const now = Date.now();
+      const days = Math.max(0, Number(keepDays == null ? 30 : keepDays));
+      return { days, newest: Math.max(0, Number(keepNewest == null ? 500 : keepNewest)),
+               after: new Date(now - days * 86400000).toISOString() };
+    },
+    async _binCount(db, floorIso){
+      /* head:true — the COUNT comes back, the rows do not. That is the whole point. */
+      const q = db.from('score_quarantine').select('id', { count: 'exact', head: true }).is('restored_at', null)
+        .lt('quarantined_at', floorIso);
+      const r = await q;
+      if (r && r.error) return { error: (r.error.message || String(r.error)) };
+      return { n: Number(r && r.count || 0) };
+    },
+    async binPreview(keepDays, keepNewest){
+      const db = this._db(); if(!db) return { error: 'No database connection.' };
+      const f = this._binFloors(keepDays, keepNewest);
+      let total = null, cand = null;
+      try{
+        const t = await db.from('score_quarantine').select('id', { count: 'exact', head: true });
+        if (t && t.error) return { error: t.error.message || String(t.error) };
+        total = Number(t && t.count || 0);
+      }catch(e){ return { error: String(e && e.message || e) }; }
+      const c = await this._binCount(db, f.after);
+      if (c.error) return { error: c.error };
+      cand = c.n;
+      return { total, candidate: cand, keep: Math.max(0, total - cand), floors: f };
+    },
+    async emptyQuarantine(keepDays, keepNewest){
+      if(!this._isAdminNow()){ this._refuse('🧹 Empty the recycle bin — who may run this',
+        'This deletes held copies for good, so it is limited to an administrator.',
+        '↻ Re-check my role and continue','RC._lastRoleRendered=null;RC.renderCols();RC.openQuarantine()'); return { ok:false, why:'role' }; }
+      const db = this._db(); if(!db) { toast('No database connection.','warning'); return { ok:false }; }
+      const f = this._binFloors(keepDays, keepNewest);
+      const before = await this.binPreview(f.days, f.newest);
+      if(before.error){ openModal('🧹 Empty the recycle bin', '<div class="notice notice-error"><b>The bin could not be counted:</b> '+esc(before.error)+'<p>Nothing was deleted.</p></div>', '<button class="btn btn-outline" onclick="closeModal()">Close</button>'); return before; }
+      if(!before.candidate){
+        openModal('🧹 Nothing to empty',
+          '<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534"><b>The bin is already inside its floors.</b> '
+          + esc(before.total)+' held mark(s) in total, and every one of them is either from the last '+esc(f.days)+' day(s) or among the newest '+esc(f.newest)+'.</div>'
+          + '<p style="font-size:.85rem;color:#475569">A second press reads the same number. Nothing was deleted.</p>',
+          '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+        return { ok:true, deleted:0, kept: before.total };
+      }
+      const run = (window.SCRun ? new SCRun('🧹 Emptying the recycle bin','Deleting held copies that are past both floors — the counts come back, the rows do not.') : null);
+      if(run) run.expect(2);
+      let deleted = 0, slices = 0, lastErr = '', left = before.candidate;
+      const t0 = Date.now();
+      const BUDGET = 120000;
+      const step = run ? run.begin('🗑 Deleting '+before.candidate.toLocaleString()+' held copy(ies) past the floors') : null;
+      while(slices < 20 && Date.now() - t0 < BUDGET){
+        slices++;
+        let r = null;
+        try{
+          r = await db.from('score_quarantine').delete().is('restored_at', null).lt('quarantined_at', f.after);
+        }catch(e){ lastErr = String(e && e.message || e); break; }
+        if(r && r.error){ lastErr = r.error.message || String(r.error); break; }
+        const c = await this._binCount(db, f.after);
+        if(c.error){ lastErr = c.error; break; }
+        if(c.n >= left) { left = c.n; break; }        /* the count stopped falling */
+        deleted += (left - c.n); left = c.n;
+        if(!left) break;
+        if(step) step.end('slice '+slices+' — '+deleted.toLocaleString()+' deleted, '+left.toLocaleString()+' left');
+      }
+      if(step) step.end(deleted.toLocaleString()+' deleted in '+slices+' slice(s)');
+      const after = await this.binPreview(f.days, f.newest);
+      if(run && run.pctTo) run.pctTo(100);
+      const okNow = !lastErr && !(after.candidate);
+      if(run) run.end(
+        '<div class="notice" style="background:'+(okNow?'#f0fdf4;border-color:#86efac;color:#166534':'#fffbeb;border-color:#fcd34d;color:#78350f')+'">'
+        + '<b>'+deleted.toLocaleString()+' held copy(ies) deleted.</b> '
+        + 'The bin now holds <b>'+(after.error? '—' : after.total.toLocaleString())+'</b> row(s), of which '
+        + '<b>'+(after.error? '—' : after.candidate.toLocaleString())+'</b> are past the floors.'+(lastErr? ' <b>Stopped:</b> '+esc(lastErr):'')+'</div>'
+        + '<div class="notice" style="background:#f8fafc;border-color:#e2e8f0;color:#334155;font-size:.85rem">'
+        + '<b>What was kept, and why:</b> the newest '+esc(f.newest)+' held copy(ies) and everything quarantined since '+esc(f.after.slice(0,10))
+        + '. Every row that was restored into a column is untouched, and <b>not one row of any report card was touched</b> — this only empties the bin.</div>'
+        + (lastErr? '<p style="font-size:.85rem;color:#7c2d12">Press the button again: the count is re-read, so it continues where this stopped.</p>':''),
+        '<button class="btn btn-outline" onclick="closeModal();RC.openQuarantine()">🗄 Look in the bin</button>'
+        + (after.candidate? '<button class="btn btn-primary" onclick="closeModal();RC.emptyQuarantine()">🧹 Continue emptying</button>':'<button class="btn btn-outline" onclick="closeModal()">Close</button>'),
+        okNow? '🧹 Recycle bin emptied' : '🧹 Partly emptied');
+      try{ this.load(); }catch(_){ }
+      return { ok: !lastErr, deleted, left: after.candidate, slices, ms: Date.now() - t0 };
+    },
     async openQuarantine(){
       const cols=((await (window.SCCols&&SCCols.all? SCCols.all(sb,{select:'id,name,class,term,session,source,max_mark'}) : sb.from('assessment_columns').select('id,name,class,term,session,source,max_mark').order('id',{ascending:true}).limit(200000))).data)||[];
       const mine=cols.filter(c=>!this._isMachineName(c.name)&&!['auto','system','generated','cbt auto'].includes(String(c.source||'').toLowerCase()));
@@ -3083,6 +3188,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         body + '<p style="font-size:.8rem;color:#64748b;margin-top:8px">Restoring writes the figure into the column you choose and marks the bin row as used. Forgetting deletes the held copy for good. Neither action ever creates a heading.</p>',
         (rows.length?'<button class="btn btn-primary" onclick="RC._restoreAllQuarantined()">♻ Restore all '+rows.length+' held mark(s)</button>':'')
         +(rows.length?'<button class="btn btn-outline" style="color:#991b1b" onclick="RC._forgetAllQuarantined()">🗑 Forget everything in the bin ('+rows.length+')</button>':'')
+        /* ROUND 110 (item 16/4) — the button that ends the bill, next to the one that reads the bin */
+        +'<button class="btn btn-outline" style="color:#0369a1;border-color:#7dd3fc" onclick="RC.emptyQuarantine()" title="Deletes held copies that are past both floors — the newest 500 and the last 30 days are always kept. It deletes by filter, so nothing is downloaded to be deleted.">🧹 Empty the old part of the bin</button>'
         +'<button class="btn btn-outline" onclick="closeModal()">Close</button>');
     },
     async _restoreQuarantined(id){
@@ -6466,7 +6573,10 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       const cols={}; (rep.invented||[]).forEach(h=>{ cols[String(h.id)]=h.name; });
       let orphanRows=0;
       try{
-        const sc=await db.from('report_scores').select('*').eq('class',c.class).eq('term',c.term).eq('session',c.session).limit(20000);
+        /* ROUND 109 (item 16) — only the columns this count reads. `select('*')` pulled
+           every column of up to 20,000 rows over a metered link to answer one question:
+           how many of them sit under a heading the software made. */
+        const sc=await db.from('report_scores').select('id,column_id,student_id,score').eq('class',c.class).eq('term',c.term).eq('session',c.session).limit(20000);
         (sc&&sc.data||[]).forEach(r=>{ if(cols[String(r.column_id)]) orphanRows++; });
       }catch(_){ }
       const extra=(rep.extraneous||[]).filter(e=>String(e.class||'').trim().toLowerCase()===String(c.class||'').trim().toLowerCase());
@@ -6493,9 +6603,12 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           '<button class="btn btn-outline" onclick="closeModal()">Close</button>','✅ Nothing unwanted');
         return;
       }
-      const del=run.begin? run.begin('🗑 Deleting '+snap.total+' unwanted mark(s) — every one goes to the recycle bin first') : null;
+      const del=run.begin? run.begin('🗑 Recycling and deleting '+snap.total+' unwanted mark(s) — in batches of a hundred, under a three-minute ceiling') : null;
       let out=null, err='';
-      try{ out=await SCDesign.fixAll(this._db(), {term:job.c.term, session:job.c.session}, {maxPasses:3}); }
+      /* ROUND 109 (item 15) — "endless". The delete used to be one request per mark; it is
+         now batched (a hundred rows per request) and the whole press has a ceiling, so this
+         always comes back with a report — and the report says what is left and why. */
+      try{ out=await SCDesign.fixAll(this._db(), {term:job.c.term, session:job.c.session}, {maxPasses:3, budgetMs:180000}); }
       catch(e){ err=String((e&&e.message)||e); }
       if(err){
         if(del&&del.fail) del.fail(err);
@@ -6514,7 +6627,12 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       run.end(
         '<div class="notice" style="background:'+(afterTotal?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
         + '<b>'+(snap.total-afterTotal)+' mark(s) removed</b> · before: '+snap.total+' · after: <b>'+afterTotal+'</b> '
-        + '<span style="opacity:.75">(read back from the table just now)</span></div>'
+        + '<span style="opacity:.75">(read back from the table just now)</span>'
+        + (out&&out.seconds?' <span style="opacity:.75">· took '+out.seconds+'s</span>':'')+'</div>'
+        + (out&&out.stoppedEarly?'<div class="notice" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a8a;font-size:.85rem">'
+            + '<b>The press reached its ceiling and stopped cleanly.</b> Everything it removed is stored and in the recycle bin. '
+            + 'Press <b>🗑 Clear unwanted scores (whole class)</b> once more: it reads the table again, so it continues where this stopped — '
+            + 'nothing already done is repeated.</div>':'')
         + (afterTotal? '<div class="notice" style="background:#fffbeb;border-color:#fcd34d;color:#78350f;font-size:.85rem">'
             + '<b>What is left, and why:</b> a heading that belongs to the whole school is never deleted for one class — '
             + 'it is lifted into the school template by <b>🌐 One template for every class</b> and then cleared. '
