@@ -6903,47 +6903,7 @@ created_at timestamptz default now()
 );
 drop policy if exists cbt_result_owner_delete on public.cbt_results;
 drop function if exists public.cbt_list_all_results(uuid) cascade;
-create or replace function public.cbt_list_all_results(p_exam_id uuid)
-returns jsonb language plpgsql security definer set search_path=public as $$
-declare me uuid:=auth.uid(); is_allowed boolean:=false; cnt int:=0; rows jsonb;
-begin
-if me is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
-if p_exam_id is null then return jsonb_build_object('ok',false,'error','Exam id required'); end if;
-if public.is_admin(me) or public.is_staff(me) then is_allowed:=true;
-else
-select exists(select 1 from public.cbt_exams e where e.id=p_exam_id and (e.teacher_id=me or public.teacher_can_manage_subject_class(me,e.subject,e.class))) into is_allowed;
-if not is_allowed then
-select exists(select 1 from public.cbt_results r join public.students s on s.id=r.student_id where r.exam_id=p_exam_id and (s.user_id=me or public.is_parent_of(me,s.id))) into is_allowed;
-end if;
-end if;
-if not is_allowed then return jsonb_build_object('ok',false,'error','Permission denied','message','Only staff or exam owner can list all results.'); end if;
-select coalesce(jsonb_agg(jsonb_build_object('id',r.id,'exam_id',r.exam_id,'student_id',r.student_id,'student_name',r.student_name,'student_id_ref',r.student_id_ref,'student_class',r.student_class,'score',r.score,'total',r.total,'percent',r.percent,'correct_count',r.correct_count,'wrong_count',r.wrong_count,'skipped_count',r.skipped_count,'ungraded_count',r.ungraded_count,'grading_status',r.grading_status,'engine_version',r.engine_version,'cert_code',r.cert_code,'submitted_at',r.submitted_at,'created_at',r.created_at,'client_ref',r.client_ref) order by r.score desc, r.submitted_at), '[]'::jsonb), count(*) into rows, cnt from public.cbt_results r where r.exam_id=p_exam_id;
-return jsonb_build_object('ok',true,'count',cnt,'results',rows);
-end$$;
-
-revoke execute on function public.cbt_list_all_results(uuid) from public, anon;
 drop function if exists public.cbt_recover_pending(jsonb) cascade;
-create or replace function public.cbt_recover_pending(p_payloads jsonb)
-returns jsonb language plpgsql security definer set search_path=public as $$
-declare me uuid:=auth.uid(); arr jsonb:=coalesce(p_payloads,'[]'::jsonb); payload jsonb; res jsonb; saved int:=0; failed int:=0; errors text[]:='{}';
-begin
-if me is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
-if not (public.is_admin(me) or public.is_staff(me)) then return jsonb_build_object('ok',false,'error','Only staff can recover'); end if;
-if jsonb_typeof(arr)<>'array' then return jsonb_build_object('ok',false,'error','Payloads must be array'); end if;
-for payload in select * from jsonb_array_elements(arr) loop
-begin
-res:=public.cbt_submit_v5(payload);
-if coalesce((res->>'saved')::boolean,false) then saved:=saved+1;
-else failed:=failed+1; errors:=array_append(errors, coalesce(res->>'error','unknown')||': '||coalesce(res->>'message',''));
-end if;
-exception when others then failed:=failed+1; errors:=array_append(errors, SQLERRM);
-end;
-insert into public.cbt_results_recovery_log (exam_id, student_id_ref, student_name, payload, error) values ((payload->>'exam_id')::uuid, payload->>'student_id_ref', payload->>'student_name', payload, res->>'error');
-end loop;
-return jsonb_build_object('ok',true,'saved',saved,'failed',failed,'errors',errors);
-end$$;
-
-revoke execute on function public.cbt_recover_pending(jsonb) from public, anon;
 create or replace view public.cbt_results_with_exam as
 select r.*, e.code as exam_code, e.title as exam_title, e.subject as exam_subject, e.class as exam_class, e.term as exam_term, e.session as exam_session
 from public.cbt_results r join public.cbt_exams e on e.id=r.exam_id;
@@ -7058,40 +7018,6 @@ end$$;
 revoke execute on function public.cbt_list_all_results(uuid) from public, anon;
 grant execute on function public.cbt_list_all_results(uuid) to authenticated;
 drop function if exists public.cbt_audit_all_missing() cascade;
-create or replace function public.cbt_audit_all_missing()
-returns jsonb language plpgsql security definer set search_path=public as $$
-declare me uuid:=auth.uid(); exams jsonb; cnt int;
-begin
-if me is null then return jsonb_build_object('ok',false,'error','Not authenticated'); end if;
-if not (public.is_admin(me) or public.is_staff(me) or auth.role()='authenticated') then return jsonb_build_object('ok',false,'error','Only staff can audit'); end if;
-select coalesce(jsonb_agg(
-jsonb_build_object(
-'id', e.id,
-'code', e.code,
-'title', e.title,
-'subject', e.subject,
-'class', e.class,
-'term', e.term,
-'session', e.session,
-'is_open', e.is_open,
-'is_archived', e.is_archived,
-'assessment_type', e.assessment_type,
-'updated_at', e.updated_at,
-'total_results', coalesce((select count(*) from public.cbt_results r where r.exam_id=e.id),0),
-'graded', coalesce((select count(*) from public.cbt_results r where r.exam_id=e.id and coalesce(r.grading_status,'graded')='graded'),0),
-'pending_review', coalesce((select count(*) from public.cbt_results r where r.exam_id=e.id and (r.grading_status='manual_review' or r.ungraded_count>0)),0),
-'roster_count', coalesce((select count(*) from public.cbt_roster ro where ro.exam_id=e.id),0),
-'missing_count', coalesce((select count(*) from public.cbt_roster ro
-where ro.exam_id=e.id and coalesce(ro.student_id_ref,'')<>''
-and not exists (select 1 from public.cbt_results r
-where r.exam_id=e.id and r.student_id_ref=ro.student_id_ref)),0)
-) ORDER BY e.updated_at DESC
-), '[]'::jsonb) into exams from public.cbt_exams e;
-select count(*) into cnt from public.cbt_exams;
-return jsonb_build_object('ok',true,'total_exams',cnt,'exams',exams,'pending_queue_hint','Student pending queues are per-device localStorage cbt-pending-queue — ask students to open cbt-exam.html online or use Recover Missing per exam. Use cbt_recover_pending RPC to replay any pasted payloads for any CBT.','engine','v12.38');
-end$$;
-
-revoke execute on function public.cbt_audit_all_missing() from public, anon;
 drop function if exists public.cbt_recover_pending(jsonb) cascade;
 create or replace function public.cbt_recover_pending(p_payloads jsonb)
 returns jsonb language plpgsql security definer set search_path=public as $$
@@ -7908,16 +7834,6 @@ select regexp_replace(lower(trim(coalesce(p_type,''))),'[^a-z0-9]','','g') in
 ('ca','test','midterm','midtermtest','midtermca','midtermassessment','midtermcolumn','midtermtst');
 $$;
 revoke all on function public.sc_is_midterm_assessment(text) from public, anon, authenticated;
-create or replace function public.sc_is_midterm_column(p_name text,p_assessment_type text default '')
-returns boolean language sql immutable parallel safe set search_path=public as $$
-select
-public.sc_is_midterm_assessment(p_assessment_type)
-or regexp_replace(lower(trim(coalesce(p_name,''))),'[^a-z0-9]','','g') like 'midterm%'
-or regexp_replace(lower(trim(coalesce(p_name,''))),'[^a-z0-9]','','g') like 'ca1%'
-or regexp_replace(lower(trim(coalesce(p_name,''))),'[^a-z0-9]','','g') like 'ca2%';
-$$;
-
-revoke all on function public.sc_is_midterm_column(text,text) from public, anon, authenticated;
 update public.cbt_exams
 set assessment_type='midterm',updated_at=now()
 where regexp_replace(lower(trim(coalesce(assessment_type,''))),'[^a-z0-9]','','g')
@@ -15591,6 +15507,7 @@ end $$;
 revoke all on function public.sc_purge_machine_columns(boolean) from public, anon;
 grant execute on function public.sc_purge_machine_columns(boolean) to authenticated;
 
+
 create or replace function public.sc_attendance_push(p_class text, p_term text, p_session text,
   p_opening_days int default null, p_overwrite boolean default false, p_dry_run boolean default true)
 returns jsonb language plpgsql security definer set search_path=public as $$
@@ -15865,6 +15782,21 @@ end$$;
 revoke all on function public.sc_score_assurance(text,text,text,boolean) from public, anon;
 grant execute on function public.sc_score_assurance(text,text,text,boolean) to authenticated;
 
+create or replace function public.sc_prune_quarantine(p_days integer default 30, p_newest integer default 500, p_dry boolean default true, p_max integer default 5000)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_t bigint; v_f timestamptz; v_k uuid[]; v_c bigint; v_d bigint := 0;
+begin
+  v_f := now() - make_interval(days => coalesce(p_days,30));
+  select array_agg(id) into v_k from (select id from public.score_quarantine where restored_at is null order by quarantined_at desc limit coalesce(p_newest,500)) k;
+  select count(*), count(*) filter (where quarantined_at < v_f and (v_k is null or not (id = any(v_k)))) into v_t, v_c from public.score_quarantine where restored_at is null;
+  if p_dry then return jsonb_build_object('ok',true,'dry_run',true,'total',v_t,'candidate',v_c,'floor',v_f); end if;
+  with victims as (select id from public.score_quarantine where restored_at is null and quarantined_at < v_f and (v_k is null or not (id = any(v_k))) order by quarantined_at limit coalesce(p_max,5000))
+  delete from public.score_quarantine q using victims v where q.id = v.id;
+  get diagnostics v_d = row_count;
+  return jsonb_build_object('ok',true,'dry_run',false,'deleted',v_d,'left',greatest(v_c-v_d,0));
+end; $$;
+revoke all on function public.sc_prune_quarantine from public;
+grant execute on function public.sc_prune_quarantine to service_role;
 
 select 'V12.87 ok' as status;
 select pg_notify('pgrst', 'reload schema');
