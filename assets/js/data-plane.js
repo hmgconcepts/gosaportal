@@ -257,7 +257,14 @@
   }
 
   /* a new Load / Build: nothing may be answered from the previous one */
-  function newEpoch() { epoch++; cache = Object.create(null); partial = Object.create(null); }
+  function newEpoch() {
+    epoch++; cache = Object.create(null); partial = Object.create(null);
+    /* ROUND 108 — one epoch, one cache. The network guard keeps its own copy of every
+       answered read (that is what stops nine passes downloading the same 21,586 rows
+       nine times); a new epoch must clear BOTH, or a repair would read its own stale
+       copy through the other door. */
+    try { if (root.SCNetGuard && root.SCNetGuard.fresh) root.SCNet.fresh(); } catch (_) { }
+  }
 
   function counters() { return Object.assign({}, stats, { epoch: epoch, cachedKeys: Object.keys(cache).length }); }
 

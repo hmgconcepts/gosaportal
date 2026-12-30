@@ -98,35 +98,70 @@
     'total active max', 'total / active max', 'attendance sessions', 'attendance (sessions)',
     'cbt exam auto', 'auto column'
   ];
-  function isMachine(name, source) {
-    var n = norm(name);
-    if (!n) return false;
-    if (MACHINE_NAMES.indexOf(n) !== -1) return true;
-    if (/\.[a-z0-9]{4,}\s*\(\s*[0-9.]+\s*\)$/.test(n)) return true;            /* NAME.CODE(10) */
-    if (name.indexOf('·') > 0 && roleOf(String(name).split('·')[0]) !== '') return true;
-    if (/^(multi[\s_-]*subject|section\s+[a-z]|subject\s*\d+)\b/.test(n)) return true;
-    if (/[.\u00b7]\s*[a-z0-9]{5,}\s*(?:\(\s*\d+\s*\))?$/.test(n)) return true;   /* CODE suffix */
-    var src = norm(source);
-    if (src === 'auto' || src === 'system' || src === 'generated' || src === 'cbt auto') {
+  /* ======================================================================
+     ROUND 109 (item 7) — THE LIST, WRITTEN DOWN ONCE.
+
+     "Remove the columns the system created" was answered by five regular expressions
+     spread through this file, each deciding on its own whether a heading was the
+     software's or the school's. A rule you cannot read is a rule you cannot check, and
+     the school's complaint was exactly that: the list of what would be removed was
+     never shown, and pressing the button did not remove it.
+
+     Every decision now comes from MACHINE_RULES below. Each rule has a CODE (stable,
+     printed in the report), a WHY (the sentence the office reads) and one TEST. The
+     report names the rule that matched each heading, so "what will be removed and why"
+     is a list on the screen before anything is touched — and `t163` asserts that this
+     is the only place the question is answered.
+     ====================================================================== */
       /* ==================================================================
-         ROUND 90 — A HEADING THE SCHOOL DESIGNS IS NEVER MACHINE-MADE,
-         WHATEVER ITS ROW IS STAMPED.
-         ------------------------------------------------------------------
-         This line swept every row whose `source` said `auto` — including the row
-         a push had created for `C/A 1`, which is a REPLICA of the admin's heading,
-         not an invention. When the admin's own row had already been merged into it
-         (because that row held the marks) the survivor was the only C/A 1 left, and
-         this test deleted it and carried 24 marks to the recycle bin. The school saw
-         "my C/A 1 has disappeared and the marks are in the bin".
-         A canonical name (C/A 1, C/A 2, Assignment, CBT EXAM, Paper Exam,
-         Attendance) is the school's own vocabulary: such a row is MERGED by the tidy,
-         never swept. Only a row whose name means nothing to the school can be an
-         invention.
-         ================================================================== */
-      if (!roleOf(String(name == null ? '' : name))) return true;
-      return false;
+     ROUND 90 — A HEADING THE SCHOOL DESIGNS IS NEVER MACHINE-MADE,
+     WHATEVER ITS ROW IS STAMPED.
+     ------------------------------------------------------------------
+     This line swept every row whose `source` said `auto` — including the row
+     a push had created for `C/A 1`, which is a REPLICA of the admin's heading,
+     not an invention. When the admin's own row had already been merged into it
+     (because that row held the marks) the survivor was the only C/A 1 left, and
+     this test deleted it and carried 24 marks to the recycle bin. The school saw
+     "my C/A 1 has disappeared and the marks are in the bin".
+     A canonical name (C/A 1, C/A 2, Assignment, CBT EXAM, Paper Exam,
+     Attendance) is the school's own vocabulary: such a row is MERGED by the tidy,
+     never swept. Only a row whose name means nothing to the school can be an
+     invention.
+     ================================================================== */
+  var MACHINE_RULES = [
+    { code: 'name-only-the-software-uses',
+      why: 'named the way only the software names a heading (CBT / online exam / totals)',
+      test: function (n) { return MACHINE_NAMES.indexOf(n) !== -1; } },
+    { code: 'class-code-in-the-name',
+      why: 'carries a class code the software appends to a heading — NAME.CODE(max)',
+      test: function (n) { return /\.[a-z0-9]{4,}\s*\(\s*[0-9.]+\s*\)$/.test(n); } },
+    { code: 'suffix-after-the-middle-dot',
+      why: 'a school heading with a machine suffix after “·”',
+      test: function (n, src, raw) { return raw.indexOf('·') > 0 && roleOf(String(raw).split('·')[0]) !== ''; } },
+    { code: 'generated-section-name',
+      why: 'named like a generated section (multi-subject / section A / subject 1)',
+      test: function (n) { return /^(multi[\s_-]*subject|section\s+[a-z]|subject\s*\d+)\b/.test(n); } },
+    { code: 'code-suffix',
+      why: 'ends in a code the software appends',
+      test: function (n) { return /[.\u00b7]\s*[a-z0-9]{5,}\s*(?:\(\s*\d+\s*\))?$/.test(n); } },
+    { code: 'stamped-auto-with-an-invented-name',
+      why: 'the row says the software made it, and its name means nothing to the school',
+      test: function (n, src, raw) {
+        if (!(src === 'auto' || src === 'system' || src === 'generated' || src === 'cbt auto')) return false;
+        return !roleOf(String(raw == null ? '' : raw));
+      } }
+  ];
+  function machineRule(name, source) {
+    var n = norm(name);
+    if (!n) return null;
+    var src = norm(source), raw = String(name == null ? '' : name);
+    for (var i = 0; i < MACHINE_RULES.length; i++) {
+      try { if (MACHINE_RULES[i].test(n, src, raw)) return MACHINE_RULES[i]; } catch (e) { }
     }
-    return false;
+    return null;
+  }
+  function isMachine(name, source) {
+    return !!machineRule(name, source);
   }
 
   /* an admin heading for this role, period and class — never a guess */
@@ -218,8 +253,10 @@
       if (!isMachine(c.name, c.source)) return;
       var target = adminHeadingFor(columns, c);
       var marks = rowsOf(c.id).length;
+      var rule = machineRule(c.name, c.source) || { code: 'unnamed', why: 'the software made this heading' };
       invented.push({
         id: c.id, name: String(c.name || ''), marks: marks,
+        rule: rule.code, why: rule.why,
         moveTo: target ? String(target.name || '') : '', moveToId: target ? target.id : null,
         action: target ? 'moved' : 'quarantined', fixable: true
       });
@@ -412,6 +449,67 @@
     } catch (e) { return false; }
   }
 
+  /* ====================================================================
+     ROUND 109 (item 15) — "🗑 CLEAR UNWANTED SCORES (WHOLE CLASS): ENDLESS."
+
+     The delete was one round trip PER MARK: `quarantine()` copied each row into
+     the recycle bin with its own INSERT, then the caller deleted each row with its
+     own DELETE. A class with 1,400 unwanted marks therefore cost 2,800 requests
+     after nine re-reads, and on the school's 3G link that is the endless press.
+     Nothing was wrong with the plan — only with how many times it went to network.
+
+     Now: ids are sent in chunks of CHUNK (one DELETE ... IN (…)), and the recycle
+     bin takes CHUNK rows per INSERT. A thousand marks cost ~20 requests instead of
+     2,000. Every path falls back to the old row-by-row write if the database refuses
+     a batch, so a schema or a driver that dislikes IN() still finishes.
+     ==================================================================== */
+  var CHUNK = 100;
+  function chunkIds(rows) {
+    var ids = [];
+    for (var i = 0; i < (rows || []).length; i++) {
+      var r = rows[i];
+      if (r && r.id) ids.push(r.id);
+    }
+    return ids;
+  }
+  /* Delete by id list. Returns how many rows the database said it removed. */
+  async function removeMany(db, table, ids) {
+    ids = (ids || []).filter(Boolean);
+    if (!ids.length) return 0;
+    var done = 0;
+    for (var at = 0; at < ids.length; at += CHUNK) {
+      var part = ids.slice(at, at + CHUNK);
+      var ok = false;
+      try {
+        var r = await db.from(table).delete().in('id', part);
+        if (r && r.error) ok = false; else ok = true;
+      } catch (e) { ok = false; }
+      if (ok) { done += part.length; dropCache(table); continue; }
+      for (var j = 0; j < part.length; j++) { if (await removeById(db, table, part[j])) done++; }
+    }
+    return done;
+  }
+  /* The same patch on many rows — used to move a whole heading's marks in one go. */
+  async function writeMany(db, table, patch, rows) {
+    var ids = chunkIds(rows);
+    if (!ids.length) return 0;
+    var done = 0;
+    for (var at = 0; at < ids.length; at += CHUNK) {
+      var part = ids.slice(at, at + CHUNK);
+      var ok = false;
+      try {
+        var r = await db.from(table).update(patch).in('id', part);
+        if (r && r.error) ok = false; else ok = true;
+      } catch (e) { ok = false; }
+      if (ok) { done += part.length; dropCache(table); continue; }
+      for (var j = 0; j < part.length; j++) {
+        var h = { id: part[j] };
+        if (await write(db, table, patch, h)) done++;
+      }
+    }
+    return done;
+  }
+
   /* ROUND 91 (items 1 / 3 / 8 / 13) — READ AGAIN BEFORE THE SECOND STEP.
      `pass()` snapshots every mark into `D` at the top, then deletes some of them. The
      invented-heading loop then asked that SAME snapshot what was "left" under the
@@ -433,10 +531,11 @@
      the recycle bin could not be written — and then the caller leaves the mark alone
      instead of destroying it. */
   async function quarantine(db, rows, reason, col) {
-    var done = 0;
-    for (var i = 0; i < rows.length; i++) {
-      var r = rows[i] || {};
-      var payload = {
+    /* ROUND 109 (item 15) — ONE INSERT PER HUNDRED MARKS, NOT PER MARK. */
+    var payloads = [];
+    for (var n0 = 0; n0 < rows.length; n0++) {
+      var r = rows[n0] || {};
+      payloads.push({
         heading: col ? String(col.name || '') : (r.heading || ''),
         heading_max: col && col.max_mark != null ? Number(col.max_mark) : null,
         class: r.class || '', subject: r.subject || '',
@@ -445,12 +544,23 @@
         term: r.term || '', session: r.session || '',
         score: r.score == null ? null : Number(r.score),
         reason: reason
-      };
+      });
+    }
+    var done = 0;
+    for (var at = 0; at < payloads.length; at += CHUNK) {
+      var part = payloads.slice(at, at + CHUNK), ok = false;
       try {
-        var ins = await db.from('score_quarantine').insert(payload);
-        if (ins && ins.error) break;
-        done++;
-      } catch (e) { break; }
+        var ins = await db.from('score_quarantine').insert(part);
+        ok = !(ins && ins.error);
+      } catch (e) { ok = false; }
+      if (ok) { done += part.length; dropCache('score_quarantine'); continue; }
+      /* one refused row must not cost the rest their place in the bin */
+      for (var k = 0; k < part.length; k++) {
+        try {
+          var one = await db.from('score_quarantine').insert(part[k]);
+          if (!(one && one.error)) done++;
+        } catch (e2) { break; }
+      }
     }
     return done;
   }
@@ -461,11 +571,19 @@
      moved mark can collide with one already there). */
   async function pass(db, ctx, opts) {
     opts = opts || {};
-    var log = { refiled: 0, merged: 0, mergedMarks: 0, doubles: 0, capped: 0, extraneous: 0, quarantined: 0, deletedColumns: 0, movedMarks: 0, failed: [] };
+    var log = { refiled: 0, merged: 0, mergedMarks: 0, doubles: 0, capped: 0, extraneous: 0, quarantined: 0, deletedColumns: 0, movedMarks: 0, failed: [], stopped: false };
+    /* ROUND 109 (item 15) — the clock. A pass over a whole class is allowed to run out of
+       time; what it is not allowed to do is look like it is still working for ever. When
+       the budget is spent it stops BETWEEN steps, keeps everything it has done, says so in
+       the report, and the same button continues from where it stopped. */
+    var stopAt = Number(opts.stopAt) || 0;
+    var spent = function () { return stopAt > 0 && Date.now() > stopAt; };
     var D = await gather(db);
     var rep = analyse(D, ctx);
     var colById = {};
     D.columns.forEach(function (c) { colById[String(c.id)] = c; });
+
+    if (spent()) { log.stopped = true; return log; }
 
     /* 0 — headings the software made. The server does it best (it knows how to
            quarantine); the client can do it too, and does, because an operator whose
@@ -485,12 +603,18 @@
       }
       if (!serverDone) {
         for (var i = 0; i < rep.invented.length; i++) {
+          /* ROUND 109 — a heading is a whole step of its own, so the ceiling is checked
+             between headings as well as between steps. */
+          if (spent()) { log.stopped = true; return log; }
           var h = rep.invented[i];
           var rows = D.scores.filter(function (r) { return String(r.column_id) === String(h.id); });
           var col = colById[String(h.id)];
           if (h.moveToId) {
             /* move what the school's own heading has room for; a mark that would land on
-               top of one already there goes to the recycle bin instead of overwriting it */
+               top of one already there goes to the recycle bin instead of overwriting it.
+               ROUND 109 (item 15) — the movers are collected and sent as batches: this used
+               to be one UPDATE per mark, which is where the "endless" came from. */
+            var movable = [], clashed = [];
             for (var j = 0; j < rows.length; j++) {
               var r0 = rows[j];
               var clash = D.scores.some(function (o) {
@@ -498,11 +622,14 @@
                   key(o.student_id || o.student_id_ref || o.student_name) === key(r0.student_id || r0.student_id_ref || r0.student_name) &&
                   key(o.subject) === key(r0.subject);
               });
-              if (clash) {
-                if (await quarantine(db, [r0], 'moved out of a machine-made heading onto a mark already stored', col) === 1) {
-                  if (await removeById(db, 'report_scores', r0.id)) { log.quarantined++; }
-                } else { log.failed.push('recycle bin unavailable: ' + h.name); }
-              } else if (await write(db, 'report_scores', { column_id: h.moveToId }, r0)) log.movedMarks++;
+              (clash ? clashed : movable).push(r0);
+            }
+            if (movable.length) log.movedMarks += await writeMany(db, 'report_scores', { column_id: h.moveToId }, movable);
+            if (clashed.length) {
+              var binnedRows = await quarantine(db, clashed, 'moved out of a machine-made heading onto a mark already stored', col);
+              if (binnedRows === clashed.length) {
+                log.quarantined += await removeMany(db, 'report_scores', chunkIds(clashed));
+              } else { log.failed.push('recycle bin unavailable: ' + h.name); }
             }
           }
           /* whatever is left under the invented heading has no home: recycle it, then delete.
@@ -513,7 +640,7 @@
           if (rest.length) {
             var q = await quarantine(db, rest, 'no admin heading for this machine-made column', col);
             if (q === rest.length) {
-              for (var k2 = 0; k2 < rest.length; k2++) { if (await removeById(db, 'report_scores', rest[k2].id)) log.quarantined++; }
+              log.quarantined += await removeMany(db, 'report_scores', chunkIds(rest));
             } else {
               log.failed.push('recycle bin unavailable — "' + h.name + '" kept with ' + rest.length + ' mark(s)');
               continue;
@@ -524,6 +651,8 @@
       }
       D = await gather(db); rep = analyse(D, ctx);
     }
+
+    if (spent()) { log.stopped = true; return log; }
 
     /* 1 — re-file marks under the learner's own class */
     for (var a = 0; a < rep.refile.length; a++) {
@@ -543,12 +672,15 @@
       if (handled[String(pair.drop.id)] || handled[String(pair.keep.id)]) continue;
       var hi = Number(pair.drop.score) > Number(pair.keep.score) ? pair.drop : pair.keep;
       var lo = hi === pair.drop ? pair.keep : pair.drop;
-      if (await write(db, 'report_scores', { score: Number(hi.score) }, hi)) {
+      var hiOk = await write(db, 'report_scores', { score: Number(hi.score) }, hi);
+      if (hiOk) {
         if (await quarantine(db, [lo], 'a second copy of the same figure under the same heading', colById[String(lo.column_id)]) === 1) {
           if (await removeById(db, 'report_scores', lo.id)) { log.doubles++; handled[String(lo.id)] = 1; handled[String(hi.id)] = 1; }
         }
       }
     }
+
+    if (spent()) { log.stopped = true; return log; }
 
     /* 4 — duplicate headings for one subject: keep the class-scoped, oldest one, move
            the marks in, then delete the empty copies. A collision created by the move is
@@ -575,28 +707,44 @@
       for (var m = 1; m < list.length; m++) {
         var victim = list[m];
         var vs = D.scores.filter(function (r) { return String(r.column_id) === String(victim.id); });
-        for (var v = 0; v < vs.length; v++) {
-          if (await write(db, 'report_scores', { column_id: keeper.id }, vs[v])) log.mergedMarks++;
-        }
+        /* ROUND 109 (item 15) — a merged heading moves its marks in batches, not one UPDATE
+           per mark (fifteen hundred figures used to be fifteen hundred round trips). */
+        if (vs.length) log.mergedMarks += await writeMany(db, 'report_scores', { column_id: keeper.id }, vs);
         if (await removeById(db, 'assessment_columns', victim.id)) log.deletedColumns++;
       }
       log.merged++;
       D = await gather(db); rep = analyse(D, ctx);
     }
 
+    if (spent()) { log.stopped = true; return log; }
+
     /* 5 — marks under a subject the Subjects page does not give that class: recycled,
            never silently destroyed. */
     if (rep.extraneous.length) {
+      /* ROUND 109 (item 15) — gathered, then binned and deleted in batches. One batch per
+         heading's column so the recycle bin keeps the heading each mark sat under. */
+      var byCol = {};
       for (var q2 = 0; q2 < rep.extraneous.length; q2++) {
         var e = rep.extraneous[q2];
         for (var w = 0; w < e.marks.length; w++) {
           var row = e.marks[w];
-          var okq = await quarantine(db, [row], 'a subject this class does not take', colById[String(row.column_id)]);
-          if (okq === 1) {
-            if (await removeById(db, 'report_scores', row.id)) { log.extraneous++; log.quarantined++; }
-          } else if (await removeById(db, 'report_scores', row.id)) {
-            log.extraneous++;   /* the operator asked for these gone; the bin is unavailable */
-          }
+          var cId = String(row.column_id || '');
+          (byCol[cId] = byCol[cId] || []).push(row);
+        }
+      }
+      for (var cId2 in byCol) {
+        if (!Object.prototype.hasOwnProperty.call(byCol, cId2)) continue;
+        var group = byCol[cId2];
+        var okq = await quarantine(db, group, 'a subject this class does not take', colById[cId2]);
+        if (okq === group.length) {
+          var gone = await removeMany(db, 'report_scores', chunkIds(group));
+          log.extraneous += gone; log.quarantined += gone;
+        } else {
+          /* the bin refused part of the group — delete nothing it did not copy */
+          var copied = group.slice(0, okq);
+          var gone2 = await removeMany(db, 'report_scores', chunkIds(copied));
+          log.extraneous += gone2; log.quarantined += gone2;
+          log.failed.push('recycle bin accepted ' + okq + ' of ' + group.length + ' mark(s) under one heading');
         }
       }
     }
@@ -610,28 +758,44 @@
      same press instead of coming back next time. */
   async function fixAll(db, ctx, opts) {
     ctx = ctx || {}; opts = opts || {};
+    /* ROUND 109 (item 15) — A CEILING ON THE PRESS ITSELF. 180 s by default (the same
+       figure the repair console uses for one pass); `SC_FIX_PASS_BUDGET_MS` raises it for a
+       school with hundreds of thousands of rows. The clock is checked between passes AND
+       between steps inside a pass, so the press always comes back with a report. */
+    var t0 = Date.now();
+    var budget = Math.max(5000, Number(opts.budgetMs) || Number(root.SC_FIX_PASS_BUDGET_MS) || 180000);
+    if (!opts.stopAt) opts.stopAt = t0 + budget;
     var before = analyse(await gather(db), ctx);
-    var rounds = [], made = 0, guard = 0;
+    var rounds = [], made = 0, guard = 0, stoppedEarly = false;
     while (guard++ < (opts.maxPasses || 4)) {
+      if (Date.now() > opts.stopAt) { stoppedEarly = true; break; }
       var log = await pass(db, ctx, opts);
       rounds.push(log);
+      if (log.stopped) stoppedEarly = true;
       var touched = log.refiled + log.merged + log.doubles + log.capped + log.extraneous +
                     log.deletedColumns + log.movedMarks + log.quarantined;
       made += touched;
-      if (!touched) break;
+      if (!touched || log.stopped) break;
     }
     var after = analyse(await gather(db), ctx);
+    var secs = Math.round((Date.now() - t0) / 100) / 10;
+    var done = Math.max(0, before.repairTotal - after.repairTotal);
+    var tail = stoppedEarly
+      ? ' The press reached its ' + Math.round(budget / 1000) + 's ceiling after ' + secs + 's — '
+        + 'everything above is done and stored; press the same button again and it continues from here. '
+        + 'Nothing is repeated, because every step re-reads the table before it acts.'
+      : '';
     return {
       ok: true, before: before, after: after, rounds: rounds, passes: rounds.length,
-      touched: made,
-      dropped: Math.max(0, before.repairTotal - after.repairTotal),
+      touched: made, seconds: secs, stoppedEarly: stoppedEarly, budgetMs: budget,
+      dropped: done,
       remaining: after.repairTotal,
       moved: (before.counts.invented - after.counts.invented),
-      message: after.repairTotal === 0
+      message: (after.repairTotal === 0
         ? 'Nothing is left to repair. Counted again just now: zero.'
-        : (before.repairTotal - after.repairTotal > 0
-            ? (before.repairTotal - after.repairTotal) + ' item(s) repaired; ' + after.repairTotal + ' remain and are listed with the reason a button cannot clear them.'
-            : 'Nothing could be repaired automatically — ' + after.repairTotal + ' item(s) need a person or the latest schema.')
+        : (done > 0
+            ? done + ' item(s) repaired; ' + after.repairTotal + ' remain and are listed with the reason a button cannot clear them.'
+            : 'Nothing could be repaired automatically — ' + after.repairTotal + ' item(s) need a person or the latest schema.')) + tail
     };
   }
 
@@ -646,8 +810,11 @@
       return '<tr><td style="text-align:center;font-weight:800;color:' + (n ? (tone || '#b45309') : '#166534') + '">' + n + '</td>'
         + '<td>' + esc(label) + '</td><td style="font-size:.82rem;color:#475569">' + detail + '</td></tr>';
     };
+    /* ROUND 109 (item 7) — every heading that will be removed is printed WITH the rule
+       that called it the software's, so the list can be argued with before it is acted on. */
     var invNames = rep.invented.slice(0, 6).map(function (h) {
-      return esc(h.name) + (h.marks ? ' <span style="color:#b45309">(' + h.marks + ' mark(s) → ' + esc(h.moveTo || 'recycle bin') + ')</span>' : '');
+      return esc(h.name) + (h.why ? ' <span style="color:#64748b;font-size:.86em">— ' + esc(h.why) + '</span>' : '')
+        + (h.marks ? ' <span style="color:#b45309">(' + h.marks + ' mark(s) → ' + esc(h.moveTo || 'recycle bin') + ')</span>' : '');
     }).join(' · ') + (rep.invented.length > 6 ? ' · …' : '');
     var dupNames = rep.duplicates.slice(0, 5).map(function (g) { return esc(g.name) + ' (' + esc(g.subject || 'any subject') + ')'; }).join(' · ') + (rep.duplicates.length > 5 ? ' · …' : '');
     var extNames = rep.extraneous.slice(0, 5).map(function (e) { return esc(e.subject) + ' @ ' + esc(e.class); }).join(' · ') + (rep.extraneous.length > 5 ? ' · …' : '');
@@ -672,6 +839,9 @@
   root.SCDesign = {
     isMachine: isMachine, roleOf: roleOf, adminHeadingFor: adminHeadingFor,
     gather: gather, analyse: analyse, fixAll: fixAll, pass: pass, html: html,
+    /* ROUND 109 (item 7) — the one place that answers "did the software make this
+       heading?" and the list of rules it answers with. Read it, do not re-implement it. */
+    machineRules: MACHINE_RULES, machineRule: machineRule,
     samePeriod: samePeriod, norm: norm, key: key
   };
   if (typeof module === 'object' && module.exports) module.exports = root.SCDesign;

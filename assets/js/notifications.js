@@ -687,6 +687,21 @@ const Notifications = {
        two minutes) is enough, so the live channels are only used when the
        school has <= 60 signed-in devices and the browser is not already idle. */
     try{ if(window.SCNet&&SCNet.state&&(SCNet.state.exam||SCNet.state.online===false)) return; }catch(_){}
+    /* ROUND 111 — realtime is egress too, and it counts against the Free plan's 2M
+       messages / 200 peak connections as well as the monthly allowance. When the
+       month is nearly spent (guard and beyond) the badge poll is enough: the live
+       channels stay closed until the allowance refills. */
+    try{ if(window.SCBudget&&SCBudget.lite&&SCBudget.lite()) return; }catch(_){}
+    /* …and a hidden tab has no badge to light. Subscribe when it becomes visible. */
+    try{
+      if(document.hidden){
+        document.addEventListener('visibilitychange', function once(){
+          document.removeEventListener('visibilitychange', once);
+          if(!document.hidden) Notifications.startRealtimeListener && Notifications.startRealtimeListener();
+        });
+        return;
+      }
+    }catch(_){}
     try{
       this.sb.channel('notifications-live')
         .on('postgres_changes',{event:'INSERT',schema:'public',table:'notifications'},payload=>{

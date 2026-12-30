@@ -381,7 +381,7 @@
         if (db) {
           var rows = [];
           try {
-            var r = await db.from('academic_periods').select('*').limit(200);
+            var r = await db.from('academic_periods').select('id,term,session,is_current').limit(200);
             rows = (r && r.data) || [];
           } catch (_) {
             try { var r2 = await db.from('academic_periods').select('term,session,is_current').limit(200); rows = (r2 && r2.data) || []; } catch (_2) { }

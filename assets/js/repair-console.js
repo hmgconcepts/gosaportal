@@ -616,7 +616,15 @@
   /* ROUND 102 — the passes are batched now (one request per 200 rows instead of one
      per row), so a pass that needs more than this is a pass waiting on a dead link,
      not a pass doing work. The ceiling went up because the WORK went down. */
-  var PASS_BUDGET_MS = Math.max(2000, num(root.SC_FIX_PASS_BUDGET_MS) || 75000);
+  /* ROUND 108 (items 1/5/6/12/14) — THE 75-SECOND GUILLOTINE.
+     The school's screenshot: "failed: 🎩 One heading, one name, every maximum did not
+     answer within 75s." Two passes, cut twice at 75 seconds, reported as FAILED — although
+     both were working correctly, just slowly, on a metered link. Worse, 75 s was chosen
+     when every pass re-downloaded the whole school; with the net guard in place the same
+     work costs a fraction of the bytes, so the ceiling is now three minutes per pass and
+     the run may take twenty. The pass is still cut (it must never hang for ever) but it is
+     reported as CUT AND CONTINUED, never as a failure, and the dialog keeps live numbers. */
+  var PASS_BUDGET_MS = Math.max(2000, num(root.SC_FIX_PASS_BUDGET_MS) || 180000);
   /* ROUND 103 (audit 3) — the ceiling has to fit the passes that are honest about their
      size. Two of them may take up to five minutes each; the whole run is bounded at
      fifteen, and anything the budget does cut is NAMED with the button that continues. */
@@ -708,6 +716,8 @@
            on a fault that was already gone. The cache is dropped per pass; it costs one
            read and it is the difference between a repair and a ritual. */
         try { if (root.SCData && root.SCData.newEpoch) root.SCData.newEpoch(); } catch (_) { }
+        /* the meter starts where the bytes start (round 108) */
+        try { if (root.SCNetGuard && root.SCNetGuard.arm) root.SCNetGuard.arm(8); } catch (_) { }
         var res;
         try {
           res = await withTimeout(p.run(db, ctx, step), perPass, p.label);
@@ -860,6 +870,12 @@
             return '<tr><td>' + esc(when) + '</td><td><b>' + num(x.before) + ' → ' + num(x.after) + '</b></td><td>' + num(x.totalBefore) + ' → ' + num(x.totalAfter) + '</td><td>' + Math.round(num(x.ms) / 100) / 10 + 's</td><td>' + esc((x.changed || []).length ? (x.changed || []).join(' · ') : 'nothing — a second press wrote nothing') + '</td></tr>';
           }).join('')
           + '</tbody></table></div><p style="font-size:.8rem;color:#64748b;margin-top:4px">Kept on this device only (the last ten runs). A line that says “nothing” is the proof the school asked for: pressing the repair again changed nothing.</p>';
+      })()
+      + (function () {
+        try {
+          if (!root.SCNetGuard || !root.SCNetGuard.sentence) return '';
+          return '<p style="font-size:.8rem;color:#64748b;margin:2px 0 8px">Network: ' + esc(root.SCNetGuard.sentence()) + '</p>';
+        } catch (_) { return ''; }
       })()
       + '<h4 style="margin:10px 0 4px">1. What each repair did</h4>'
       + (passRows ? '<table style="width:100%;border-collapse:collapse;font-size:.84rem"><tbody>' + passRows + '</tbody></table>' : '<p style="font-size:.84rem">No repair pass was needed.</p>')

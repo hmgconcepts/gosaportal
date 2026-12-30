@@ -3120,7 +3120,9 @@ if(['class','student_class','candidate_class','last_class'].includes(k))Object.a
     }
     let payments = [];
     try {
-      const r = await db.from('fee_payments').select('*').limit(20000);
+      /* ROUND 110 (item 16) — the four fields the bill arithmetic reads, not every column of
+       20,000 payments. */
+      const r = await db.from('fee_payments').select('id,student_id,student_name,amount_paid,term,session,payment_date,method').limit(20000);
       payments = (r && r.data) || [];
     } catch (_) { }
     const num = (v) => { const n = Number(v); return isNaN(n) ? 0 : n; };
@@ -3230,7 +3232,8 @@ if(['class','student_class','candidate_class','last_class'].includes(k))Object.a
   async pullReadingScoresToResults(opts) {
     if (!this.sb) { toast('Database not configured.', 'warning'); return; }
     opts = opts || {};
-    const { data: scores } = await this.sb.from('reading_scores').select('*').eq('pushed_to_results', false).limit(5000);
+    /* ROUND 110 (item 16) — only what the pull reads */
+    const { data: scores } = await this.sb.from('reading_scores').select('id,student_name,subject,class,score,max_score').eq('pushed_to_results', false).limit(5000);
     if (!scores || !scores.length) { toast('No new reading scores to pull.', 'info'); return; }
     let ok = 0;
     for (const s of scores) {

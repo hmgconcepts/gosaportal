@@ -235,7 +235,18 @@ window.SCNet = (function () {
       if (state.exam && !p.critical) { p.due = now + p.every * 4; continue; }
       p.running = true;
       p.runs++;
-      var gap = (state.exam && p.critical) ? p.every : p.every;
+      /* ROUND 111 — THE EGRESS BUDGET GETS THE LAST WORD ON BACKGROUND TRAFFIC.
+         The pollers (bell, message badge, thread) ask the month's budget how often they
+         may run: the answer stretches as the allowance fills, and reaches zero in
+         survival, where a badge is not worth the rest of the month. */
+      var gap = p.every;
+      try {
+        if (window.SCBudget && window.SCBudget.pollMs) {
+          var eff = window.SCBudget.pollMs(k, p.every);
+          if (!eff) { p.due = now + 3600000; continue; }
+          gap = eff;
+        }
+      } catch (_) { }
       Promise.resolve()
         .then(p.fn)
         .catch(function (e) { if (!transient(e)) note('poll:' + k); })

@@ -231,7 +231,7 @@ const AssignmentCBT = {
       if(insErr) throw insErr;
       assignId=ins.id;
     }
-    const {data:results, error:rErr}=await this.sb.from('cbt_results').select('*').eq('exam_id',cbtExamId).limit(5000);
+    const {data:results, error:rErr}=await this.sb.from('cbt_results').select('id,exam_id,student_id,student_id_ref,student_name,student_class,subject_scores,score,percent,total,submitted_at,grading_status,attempt_number').eq('exam_id',cbtExamId).limit(5000);
     if(rErr) throw rErr;
     const {data:students}=await this.sb.from('students').select('id,full_name,admission_no').eq('class', exam.class||'');
     const norm=s=> String(s||'').trim().toLowerCase();
@@ -373,7 +373,7 @@ const AssignmentCBT = {
       return await this.uiScoreMultiCBT(cbtId);
     }
     const {data:students}=await this.sb.from('students').select('id,full_name,admission_no,class').eq('class', exam.class||'').order('full_name');
-    const {data:results}=await this.sb.from('cbt_results').select('*').eq('exam_id', cbtId).limit(5000);
+    const {data:results}=await this.sb.from('cbt_results').select('id,exam_id,student_id,student_id_ref,student_name,student_class,subject_scores,score,percent,total,submitted_at,grading_status,attempt_number').eq('exam_id', cbtId).limit(5000);
     const norm=s=> String(s||'').trim().toLowerCase();
     const byAdm=new Map();
     const byName=new Map();
@@ -552,7 +552,7 @@ const AssignmentCBT = {
       return await this.uiScoreCBT(cbtId);
     }
     const {data:students}=await this.sb.from('students').select('id,full_name,admission_no,class').eq('class', exam.class||'').order('full_name');
-    const {data:results}=await this.sb.from('cbt_results').select('*').eq('exam_id', cbtId).limit(5000);
+    const {data:results}=await this.sb.from('cbt_results').select('id,exam_id,student_id,student_id_ref,student_name,student_class,subject_scores,score,percent,total,submitted_at,grading_status,attempt_number').eq('exam_id', cbtId).limit(5000);
     const norm=s=> String(s||'').trim().toLowerCase();
     const byAdm=new Map(), byName=new Map(), byNameNoSpace=new Map();
     (students||[]).forEach(s=>{
@@ -706,7 +706,8 @@ AssignmentCBT.patchAP = function(){
     let cp={};try{cp=await (window.CRUD&&CRUD.currentPeriod?CRUD.currentPeriod():{});}catch(_){ }
     // V12.15: robust term score sheet — includes MULTI-SUBJECT containing subject + term/session robust (null term allowed)
     // Fetches all for class, then client filters by subject containment + term/session (null allowed) so multi-subject scores always show
-    let q=sb.from('assignment_scores').select('*').eq('class',cls).limit(8000);
+    /* ROUND 110 (item 16) — the fields the box reads and writes, not every column */
+    let q=sb.from('assignment_scores').select('id,student_id,student_id_ref,student_name,class,subject,score,max_score,term,session,assignment_id,cbt_exam_id').eq('class',cls).limit(8000);
     const r=await q;
     if(r.error){box.innerHTML='<p style="color:#b91c1c">'+AP.esc(r.error.message)+'</p>';return;}
     let scores=(r.data||[]).filter(s=>{
@@ -796,7 +797,7 @@ AssignmentCBT.patchAP = function(){
     const box=document.getElementById('ap-totals');
     if(!cls||!sub){box.innerHTML='<p style="color:var(--gray-500)">Pick a class AND subject first.</p>';return;}
     let cp={};try{cp=await (window.CRUD&&CRUD.currentPeriod?CRUD.currentPeriod():{});}catch(_){ }
-    let q=sb.from('assignment_scores').select('*').eq('class',cls).limit(5000);
+    let q=sb.from('assignment_scores').select('id,student_id,student_id_ref,student_name,class,subject,score,max_score,term,session,assignment_id,cbt_exam_id').eq('class',cls).limit(5000);
     const r=await q;
     if(r.error){box.innerHTML='<p style="color:#b91c1c">'+AP.esc(r.error.message)+'</p>';return;}
     let filtered=(r.data||[]).filter(s=>{

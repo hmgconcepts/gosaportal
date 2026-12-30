@@ -1505,6 +1505,15 @@ const App = {
       try {
         const { data: resolved, error: rerr } = await supabase.rpc('lookup_login_email', { p_identifier: email });
         if (!rerr && resolved) { email = String(resolved).toLowerCase(); }
+        else if (rerr && window.SCBudget && /exceed_|restricted|paused/i.test(String(rerr.message || ''))) {
+          /* ROUND 111 — the ID lookup failed because the project is restricted, not
+             because the ID is wrong. Saying "no account found" here sent a school
+             hunting for a typo while the real answer was on the billing page. */
+          if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label || 'Sign in'; }
+          e.target.dataset.signingIn = '0';
+          App.showAuthError(window.SCBudget.explainAuthError(rerr));
+          return;
+        }
         else {
           if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label || 'Sign in'; }
           e.target.dataset.signingIn = '0';
@@ -1517,12 +1526,45 @@ const App = {
     if (error) {
       if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label || 'Sign in'; }
       e.target.dataset.signingIn = '0';
-      alert('Sign-in failed: ' + (error.message || 'Check your email and password.'));
+      /* ==================================================================
+         ROUND 111 — THE SCREENSHOT, ANSWERED.
+         "Sign-in failed: Service for this project is restricted due to the
+         following violations: exceed_egress_quota" was shown as one line in an
+         alert: true, unactionable, and it made a billing state look like a
+         password problem. Every auth error now goes through one translator
+         (SCBudget.explainAuthError) and lands in a banner that stays on the page,
+         can be copied, and names the three ways out — upgrade, spend cap off, or
+         wait for the cycle date.
+         ================================================================== */
+      const friendly = (window.SCBudget && window.SCBudget.explainAuthError)
+        ? window.SCBudget.explainAuthError(error)
+        : ('Sign-in failed: ' + (error.message || 'Check your email and password.'));
+      App.showAuthError(friendly);
       return;
     }
     try { await App.ensureProfileAfterLogin(data && data.user, email); } catch(e) {}
     App.logActivity('login', 'auth', email);
     location.href = 'dashboard.html';
+  },
+
+  /* One place that puts an auth problem in front of a human: a banner if the page has
+     one (login.html does), otherwise the OS dialog as a last resort. */
+  showAuthError(text) {
+    const box = document.getElementById('auth-error');
+    if (box) {
+      box.style.display = 'block';
+      const inner = document.getElementById('auth-error-text');
+      if (inner) inner.textContent = text; else box.textContent = text;
+      box.setAttribute('role', 'alert');
+      try { box.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) { }
+      const copy = document.getElementById('auth-error-copy');
+      if (copy) copy.onclick = function () {
+        try { navigator.clipboard.writeText(text); copy.textContent = 'Copied'; }
+        catch (_) { copy.textContent = 'Copy failed'; }
+      };
+      return;
+    }
+    alert(text);
   },
 
   async ensureProfileAfterLogin(user, email) {
@@ -2504,7 +2546,8 @@ const App = {
             const box = document.getElementById('dash-my-timetable');
             if (box && supabase) {
               const cpTT = await supabase.from('academic_periods').select('term,session').eq('is_current', true).maybeSingle().then(r => r.data || {}, () => ({}));
-              let tq = supabase.from('timetable').select('*').limit(4000);
+              /* ROUND 110 (item 16) — a teacher's week reads five fields, not every column of 4,000 periods */
+              let tq = supabase.from('timetable').select('id,day,period,subject,class,teacher,room,term,session').limit(4000);
               if (cpTT.term) tq = tq.eq('term', cpTT.term);
               if (cpTT.session) tq = tq.eq('session', cpTT.session);
               const all = (await tq).data || [];
@@ -2676,7 +2719,7 @@ const App = {
         grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px;margin:14px 0';
         host.insertBefore(grid, tableWrap || host.firstChild);
       }
-      const { data } = await supabase.from('gallery').select('*').order('created_at', { ascending: false }).limit(120);
+      const { data } = await supabase.from('gallery').select('id,album,media_url,media_type,caption,uploaded_by,created_at').order('created_at', { ascending: false }).limit(120);
       const rows = data || [];
       if (!rows.length) { grid.innerHTML = '<p style="color:var(--gray-500);grid-column:1/-1">No photos or videos yet. Click "+ Add new" and paste an image/video/YouTube/Drive link.</p>'; return; }
       const md = (window.Super && Super.media) || null;

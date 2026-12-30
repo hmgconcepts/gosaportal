@@ -6,7 +6,7 @@
    PostgREST (Supabase) caps every response at its `max-rows` setting —
    1000 rows by default — and the cap is applied AFTER limiting. So
 
-        db.from('report_scores').select('*').in('column_id', ids).limit(20000)
+        db.from('report_scores').select('id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score').in('column_id', ids).limit(20000)
 
    does not return 20,000 rows. It returns the first 1000 in table order and
    reports no error. Everything downstream believes it has the data:

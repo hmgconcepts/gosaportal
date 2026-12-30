@@ -377,9 +377,51 @@
     return res;
   }
 
+  /* ============================================================ ROUND 108 — THE EMPTY STRING
+     THE SCHOOL'S OWN SCREEN SAID IT: "2200 mark(s) were REFUSED by the database —
+     invalid input syntax for type uuid: """. Two thousand two hundred marks sat in the
+     record with no cell, the pass reported 0 recovered, and pressing it again produced
+     the same 2,200 refusals, for ever.
+     ---------------------------------------------------------------------------------
+     The cause is one character. A row built from a spreadsheet carries "" where it has
+     no learner id — an empty string, not a missing value. Postgres will not accept "" in
+     a uuid column, and it refuses the WHOLE batch of 200, so one blank row took 199 good
+     marks down with it. The same is true of a numeric column and of a date.
+     A blank cell means "not recorded", so it is written as NULL — which is what the
+     column always meant. Nothing is invented and no value is changed: "" → null only,
+     and only for columns the database types (uuid, numbers, dates).
+     ================================================================================= */
+  var UUIDISH = /^(id|student_id|column_id|class_id|subject_id|term_id|session_id|exam_id|staff_id|user_id|created_by|updated_by)$/;
+  var NUMISH = /^(score|max_mark|total|mark|marks|ca1|ca2|exam|weight|amount|height|weight_kg)$/;
+  function scrub(table, row) {
+    if (!row || typeof row !== 'object') return row;
+    var out = row, changed = false;
+    for (var k in row) {
+      if (!Object.prototype.hasOwnProperty.call(row, k)) continue;
+      var v = row[k];
+      if (v !== '') continue;
+      if (UUIDISH.test(k) || NUMISH.test(k)) {
+        if (!changed) { out = {}; for (var kk in row) if (Object.prototype.hasOwnProperty.call(row, kk)) out[kk] = row[kk]; changed = true; }
+        out[k] = null;
+      }
+    }
+    return out;
+  }
+  function scrubAll(table, rows) {
+    var any = false;
+    for (var i = 0; i < rows.length; i++) { var r = rows[i]; if (r && typeof r === 'object') { for (var k in r) if (r[k] === '') { any = true; break; } } if (any) break; }
+    if (!any) return rows;
+    var out = [];
+    for (var j = 0; j < rows.length; j++) out.push(scrub(table, rows[j]));
+    return out;
+  }
+
   async function upsertCore(sb, table, rowsIn, keyCols, opts) {
     opts = opts || {};
     var rows = Array.isArray(rowsIn) ? rowsIn.slice() : (rowsIn ? [rowsIn] : []);
+    /* ROUND 108 — a blank cell is written as NULL, never as "" (see the note above):
+       one blank learner id used to refuse a whole batch of 200 marks. */
+    rows = scrubAll(table, rows);
     keyCols = (keyCols || []).slice();
     if (!rows.length) return { ok: true, written: 0, updated: 0, inserted: 0, unchanged: 0, failed: [], note: 'nothing to write' };
     if (!sb || typeof sb.from !== 'function') return { ok: false, error: 'The database is not connected', failed: [], written: 0 };

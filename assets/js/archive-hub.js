@@ -331,7 +331,7 @@ const ArchiveHub = {
       const archived = await this.listArchivedExams();
       if(!archived.length){ this.log('No archived CBT exams to export.', 'warning'); return; }
       // Fetch full rows
-      const {data, error} = await this.sb.from('cbt_exams').select('*').eq('is_archived', true);
+      const {data, error} = await this.sb.from('cbt_exams').select('id,code,title,subject,class,term,session,assessment_type,report_column,max_score,is_archived,created_at,exam_mode').eq('is_archived', true);
       if(error) throw error;
       const env = await DataPortability.envelope({cbt_exams:data},{kind:'cbt-archived-export', row_count:data.length, exported_at:new Date().toISOString()});
       const sealed = await DataPortability.seal(env);

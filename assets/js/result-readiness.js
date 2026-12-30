@@ -573,7 +573,7 @@
       } catch (e) { out.refileError = String(e.message || e); }
       let cols = [];
       try {
-        cols = (await db.from('assessment_columns').select('*').order('id',{ascending:true}).limit(4000)).data || [];
+        cols = (await db.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,source').order('id',{ascending:true}).limit(4000)).data || [];
         dupGroups(cols).forEach(list => {
           out.duplicateGroups++;
           out.duplicateColumns.push(list.map(c => c.name + (c.class && c.class !== '*' ? ' [' + c.class + ']' : '')).join(' / '));

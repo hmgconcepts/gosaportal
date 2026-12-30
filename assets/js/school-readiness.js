@@ -304,7 +304,7 @@
     var get = function (p, fb) { return p.then(function (r) { return r; }, function () { return { data: fb || [] }; }); };
     var out = await Promise.all([
       get(db.from('students').select('id,full_name,admission_no,class,status,department').limit(20000), []),
-      get(db.from('classes').select('*').limit(500), []),
+      get(db.from('classes').select('id,name,arm,level,class_teacher,capacity').limit(500), []),
       get(db.from('subjects').select('name,level,department,classes').limit(2000), [])
     ]);
     return {

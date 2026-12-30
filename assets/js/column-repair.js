@@ -776,7 +776,9 @@
       position: (opts.position == null ? 100 : Number(opts.position)), source: 'restored'
     };
     try {
-      var ins = await sb.from('assessment_columns').insert(row).select('id,class,subject,term,session,name,max_mark,position,source');
+      /* ROUND 109 (item 16) — ask for the id only. `.select(...)` on an insert is an echo:
+         the database sends the row back over the wire, and this code reads one field. */
+      var ins = await sb.from('assessment_columns').insert(row).select('id');
       if (ins && ins.error) throw new Error(ins.error.message || String(ins.error));
       res.column = ((ins && ins.data) || [])[0] || Object.assign({ id: null }, row);
       res.created = true;

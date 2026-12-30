@@ -36,7 +36,8 @@ const ICSExport = {
 
   async exportTimetable(){
     if(!window.sb){ toast('DB not configured','warning'); return; }
-    const {data}=await sb.from('timetable').select('*').limit(500);
+    /* ROUND 110 (item 16) — an .ics line needs six fields */
+    const {data}=await sb.from('timetable').select('id,day,period,subject,class,teacher,room,term,session').limit(500);
     const events=(data||[]).map(row=>{
       // Assume row has day, period, start_time, subject, class
       const dayMap={Monday:1,Tuesday:2,Wednesday:3,Thursday:4,Friday:5,Saturday:6,Sunday:0};
@@ -94,8 +95,8 @@ const ICSExport = {
   async exportAll(){
     if(!window.sb){ toast('DB not configured','warning'); return; }
     const [tt, assigns, cbts] = await Promise.all([
-      sb.from('timetable').select('*').limit(200).then(r=>r.data||[]).catch(()=>[]),
-      sb.from('assignments').select('*').limit(200).then(r=>r.data||[]).catch(()=>[]),
+      sb.from('timetable').select('id,day,period,subject,class,teacher,room,term,session').limit(200).then(r=>r.data||[]).catch(()=>[]),
+      sb.from('assignments').select('id,title,subject,class,due_date,created_at,description,drive_link').limit(200).then(r=>r.data||[]).catch(()=>[]),
       sb.from('cbt_exams').select('code,title,subject,class,start_at,close_at').eq('is_archived', false).limit(200).then(r=>r.data||[]).catch(()=>[])
     ]);
     const events=[];

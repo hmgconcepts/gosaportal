@@ -297,7 +297,7 @@ const Voting = {
         return convertedStored.concat(defaults);
       } catch(e) { return defaults; }
     }
-    let q = supabase.from('polls').select('*').order('created_at', { ascending: false });
+    let q = supabase.from('polls').select('id,title,type,candidates,description,max_votes,class_scope,opens_at,closes_at,status,allow_multiple,anonymous').order('created_at', { ascending: false });
     if (onlyOpen) q = q.eq('status', 'open');
     const { data, error } = await q;
     if (error) return [];

@@ -40,12 +40,47 @@
     return '';
   }
 
-  /* --- the browser's own answer, used when the RPC is not on the database yet --------- */
+  /* ==================================================================
+     ROUND 108 — THE TABLE THAT SAID "cbt:14dbe…" AND "not on the rol…"
+     ------------------------------------------------------------------
+     The school's screenshot of this audit was unusable for the reason it exists: the
+     "From" column was a column of truncated uuids (cbt:14dbee68-0ad2-…), and the "Why"
+     column was clamped to 26 characters, so the one sentence that explains the fault
+     broke into a vertical ribbon — "not / on / the / roll / of / JSS / 1". The answer was
+     on the screen and unreadable.
+     A source is now the thing that wrote the mark, in words. A reason is printed in full
+     in a wide column, beside the one button that clears it.
+     ================================================================== */
+  function sourceWord(v) {
+    var t = String(v == null ? '' : v).trim().toLowerCase();
+    if (!t) return 'typed by hand';
+    if (t.indexOf('cbt') === 0) return 'CBT engine';
+    if (t.indexOf('attend') === 0) return 'class register';
+    if (t.indexOf('excel') === 0 || t.indexOf('import') === 0 || t.indexOf('csv') === 0) return 'spreadsheet import';
+    if (t === 'manual' || t === 'hand') return 'typed by hand';
+    if (t.indexOf('recover') === 0) return 'recovered';
+    if (t.length > 24) return 'another screen';
+    return t;
+  }
+  function fixFor(why) {
+    why = String(why || '');
+    if (/held out of every build/.test(why)) return 'period';
+    if (/not on the roll/.test(why)) return 'roll';
+    if (/no longer exists/.test(why)) return 'heading';
+    if (/belongs to class/.test(why)) return 'class';
+    return '';
+  }
+
+    /* --- the browser's own answer, used when the RPC is not on the database yet ---------
+       ROUND 109 (item 16) — only the columns this answer reads. `select('*')` here pulled
+       every column of up to 50,000 marks and 200,000 headings over a metered link, on a
+       free plan that allows 5 GB per cycle; the four reads below are the ones the
+       school's own "why is my mark not on the card" press pays for. */
   function localAnswer(sb, cls, term, session) {
     var map = function (r) { return (r && r.data) || []; };
     var P = Promise.all([
-      sb.from('report_scores').select('*').limit(50000).then(map, function () { return []; }),
-      (window.SCCols&&SCCols.readAll?SCCols.readAll(sb,{select:'*',page:1000}).then(function(a){return {data:a};}):sb.from('assessment_columns').select('*').order('id').limit(200000)).then(map, function () { return []; }),
+      sb.from('report_scores').select('id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score').limit(50000).then(map, function () { return []; }),
+      (window.SCCols&&SCCols.readAll?SCCols.readAll(sb,{select:'id,class,subject,term,session,name,max_mark,position,source',page:1000}).then(function(a){return {data:a};}):sb.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,source').order('id').limit(200000)).then(map, function () { return []; }),
       sb.from('students').select('id,full_name,admission_no,class,status').limit(20000).then(map, function () { return []; })
     ]);
     return P.then(function (res) {
@@ -88,7 +123,7 @@
         var h = heads[key];
         h.rows++;
         h.subjects[r.subject || ''] = 1;
-        h.sources[r.source || 'manual'] = 1;
+        h.sources[sourceWord(r.source)] = 1;
         h.classes[(r.class == null ? '' : r.class) || '(blank)'] = 1;
         var id = norm(r.student_id_ref || r.student_name || r.student_id || '');
         h.learners[id] = 1;
@@ -122,7 +157,7 @@
         } else if (c.session && norm(r.session) && norm(r.session) !== norm(c.session)) {
           why = 'the row names session ' + r.session + ' but its heading is ' + c.session + ' — held out of every build until the period is repaired';
         }
-        if (why) { h.unreachable++; unreach.push({ column: h.column, student: r.student_name || '', admission_no: r.student_id_ref || '', subject: r.subject || '', class_on_row: r.class == null ? '' : r.class, score: r.score, reason: why }); }
+        if (why) { h.unreachable++; unreach.push({ fix: fixFor(why), column: h.column, student: r.student_name || '', admission_no: r.student_id_ref || '', subject: r.subject || '', class_on_row: r.class == null ? '' : r.class, score: r.score, reason: why }); }
         else h.reachable++;
       });
       var columns = Object.keys(heads).map(function (k) {
@@ -168,6 +203,8 @@
       + rows.map(function (r) {
         return '<tr>' + cols.map(function (c) {
           var v = typeof c[2] === 'function' ? c[2](r) : r[c[0]];
+          if (c[3] === 'raw') return '<td style="white-space:nowrap">' + v + '</td>';
+          if (c[3] === 'wide') return '<td style="min-width:34ch;max-width:52ch;white-space:normal;line-height:1.35">' + esc(v) + '</td>';
           if (c[3]) return '<td>' + v + '</td>';
           var cell = shortCell(v);
           return '<td style="word-break:break-word;overflow-wrap:anywhere;max-width:26ch;vertical-align:top"'
@@ -196,7 +233,13 @@
         ['reachable', 'Reachable'], ['unreachable', 'Not reachable', function (r) { return num(r.unreachable) ? '<b style="color:#b91c1c">' + num(r.unreachable) + '</b>' : '0'; }, true]
       ])
       + (bad.length ? '<h4 style="margin:14px 0 6px">Marks that are stored but cannot reach the card</h4>'
-        + table(bad, [['column', 'Heading'], ['student', 'Learner'], ['admission_no', 'Adm. no'], ['subject', 'Subject'], ['class_on_row', 'Class on the row'], ['score', 'Mark'], ['reason', 'Why']]) : '')
+        + table(bad, [['column', 'Heading'], ['student', 'Learner'], ['admission_no', 'Adm. no'], ['subject', 'Subject'], ['class_on_row', 'Class on the row'], ['score', 'Mark'], ['reason', 'Why', null, 'wide'], ['fix', 'Fix it', function (r) {
+          if (r.fix === 'period') return '<button class="btn btn-sm btn-outline" onclick="closeModal();SCCardVisibility.repairPeriods()">🕒 Repair the periods</button>';
+          if (r.fix === 'roll') return '<button class="btn btn-sm btn-outline" onclick="closeModal();location.href=\'students.html\'">👥 Open the roll</button>';
+          if (r.fix === 'heading') return '<button class="btn btn-sm btn-outline" onclick="closeModal();location.href=\'report-cards.html\'">🩺 Recover the marks</button>';
+          if (r.fix === 'class') return '<button class="btn btn-sm btn-outline" onclick="closeModal();location.href=\'report-cards.html\'">🔧 Repair the heading</button>';
+          return '';
+        }, 'raw']]) : '')
       + '<p style="font-size:.82rem;color:#475569;margin-top:12px">A subject ticked off on <b>Subjects</b> is <b>not</b> an error here: its marks are counted and named, never printed, never deleted. A missing row (not an unreachable one) means the push never wrote — that is a push problem, and the push panel now prints the reason it was refused.</p>'
       + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'
       + (root.RC && typeof root.RC.load === 'function' ? '<button class="btn btn-primary" onclick="' + (root.closeModal ? 'closeModal();' : '') + 'SCCardVisibility.rebuild()">🔁 Build these cards now</button>' : '')
@@ -397,8 +440,8 @@
     var map = function (r) { return (r && r.data) || []; };
     show('<p style="color:#475569">Reading the columns, the marks and the roll for <b>' + esc(cls) + '</b> …</p>');
     return Promise.all([
-      (window.SCCols&&SCCols.readAll?SCCols.readAll(sb,{select:'*',page:1000}).then(function(a){return {data:a};}):sb.from('assessment_columns').select('*').order('id').limit(200000)).then(map, function () { return []; }),
-      sb.from('report_scores').select('*').limit(50000).then(map, function () { return []; }),
+      (window.SCCols&&SCCols.readAll?SCCols.readAll(sb,{select:'id,class,subject,term,session,name,max_mark,position,source',page:1000}).then(function(a){return {data:a};}):sb.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,source').order('id').limit(200000)).then(map, function () { return []; }),
+      sb.from('report_scores').select('id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score').limit(50000).then(map, function () { return []; }),
       sb.from('students').select('id,full_name,admission_no,class,status').limit(20000).then(map, function () { return []; })
     ]).then(function (res) {
       var plan = planRefile(res[0], res[1], res[2], { 'class': cls, term: term, session: session });
@@ -502,7 +545,21 @@
     a.click();
   }
 
+  /* ROUND 108 — THE BUTTON BESIDE THE REASON.
+     A mark held out because it names another term is repaired by the pass that already
+     exists for exactly that; the school should not have to find it. */
+  function repairPeriods() {
+    try {
+      if (!root.SCFix || typeof root.SCFix.pass !== 'function') { root.toast && root.toast('Open Report Cards → 🔧 Repair everything first.'); return; }
+      var sb = root.sb || (root.SCData && root.SCData.client && root.SCData.client());
+      root.SCFix.pass('period', sb, {}, { log: function () { } }).then(function (r) {
+        root.toast && root.toast((r && r.note) || 'The periods were repaired.');
+      }, function (e) { root.toast && root.toast('The repair could not run: ' + ((e && e.message) || e)); });
+    } catch (e) { root.toast && root.toast('The repair could not run: ' + ((e && e.message) || e)); }
+  }
+
   root.SCCardVisibility = { run: run, rebuild: rebuild, csv: csv, close: close, local: localAnswer,
-    assure: assure, refile: refile, planRefile: planRefile };
+    assure: assure, refile: refile, planRefile: planRefile, repairPeriods: repairPeriods,
+    sourceWord: sourceWord, fixFor: fixFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.SCCardVisibility;
 })(typeof window !== 'undefined' ? window : globalThis);

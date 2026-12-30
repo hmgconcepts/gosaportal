@@ -183,6 +183,7 @@ const DriveSync = {
     if (!this.sb()) throw new Error('Database not configured.');
     if (!window.DataPortability) throw new Error('The export helper is still loading — try again in a few seconds.');
     DataPortability.init(this.sb());
+    try { if (window.SCNetGuard && SCNetGuard.arm) SCNetGuard.arm(8); } catch (_) { }
     const onProgress = (label, info) => { try { this._progress(opts, 'Saving a copy to this device — ' + label, Object.assign({ stage: 'device', pct: (info && info.pct) || 40 }, info || {})); } catch (_) { } };
     onProgress('reading the school', { pct: 10 });
     const data = DataPortability.collectFull ? await DataPortability.collectFull(onProgress) : await DataPortability.exportAll();
@@ -210,6 +211,27 @@ const DriveSync = {
         e => { if (done) return; done = true; clearTimeout(t); reject(e); });
     });
   },
+  /* ==================================================================
+     ROUND 108 (item 13) — "press Back up now again for a fresh archive" WAS ADVICE
+     THAT COULD NOT WORK: the same two tables, the same 90-second ceiling, the same
+     place to stop — plus the whole school downloaded a second time. This archives
+     ONLY the tables the last run could not finish, into their own dated archive, so
+     the school ends up with everything and pays for the missing part once.
+     ================================================================== */
+  async finishCutOff(opts) {
+    opts = opts || {};
+    const meta = (this._lastMeta || {});
+    const cut = (meta.incomplete || []).slice();
+    if (!cut.length) { if (window.toast) window.toast('Nothing was cut off — the last backup finished every table.', 'info'); return null; }
+    const DP = window.DataPortability;
+    if (!DP) throw new Error('Data portability engine not loaded yet — try again in a few seconds.');
+    DP.init(this.sb());
+    if (window.toast) window.toast('Finishing ' + cut.join(' and ') + ' — only these tables are read this time, not the whole school.', 'info', 6000);
+    /* the proven path, limited to the tables that were cut off: same reader, same caps,
+       same upload, same verification — so nothing new can go wrong in a rescue. */
+    return this.backupNow({ interactive: opts.interactive !== false, only: cut });
+  },
+
   async backupNow(opts) {
     opts = opts || {};
     const t0 = Date.now();
@@ -317,7 +339,7 @@ const DriveSync = {
          · EVERY TABLE IS TIMED, and the summary names the slowest one, so the next
            round has a number instead of an anecdote.
        ================================================================== */
-    const collectSelf = (client, onStep) => this.readSchool(onStep);
+    const collectSelf = (client, onStep) => this.readSchool(onStep, opts && opts.only);
 
     let env;
     try {
@@ -431,22 +453,30 @@ const DriveSync = {
     /* ROUND 103 — the backup now says what it contains, in one sentence, so nobody has
        to open the archive to find out what was left out and why. */
     const meta = env.meta || {};
+    this._lastMeta = meta;                       /* what “finish the cut-off tables” works from */
     const cappedN = (meta.capped || []).length, skippedN = (meta.skipped || []).length;
     const secs = Math.round((Date.now() - t0) / 1000);
     try {
       const incomplete = meta.incomplete || [];
+      /* ==================================================================
+         ROUND 108 (item 13) — TWO DIALOGS, ONE OF THEM WRONG.
+         The school saw an error popup FIRST ("⚠ The backup is INCOMPLETE … press Back up
+         now again for a fresh archive") and the success popup straight after it, so the
+         honest question — did my backup work? — had two answers at once. Worse, the advice
+         was the most expensive thing the school could do on a metered plan: a fresh
+         archive re-downloads the whole school (that is how 16.71 GB of egress happened),
+         and it would hit the same 90-second ceiling on the same two tables and stop in the
+         same place. It was advice that provably could not work.
+         ONE message now, in the order the school reads: what is safely in Drive, then the
+         one cut-off fact, then the press that actually finishes it — which uploads ONLY
+         the tables that were cut off, never the school again.
+         ================================================================== */
       if (typeof window.toast === 'function') {
-        if (incomplete.length) {
-          window.toast('⚠ The backup is INCOMPLETE: ' + incomplete.join(', ')
-            + ' stopped before the end. ' + Number(meta.row_count || 0).toLocaleString()
-            + ' row(s) were saved and nothing was lost — press “Back up now” again for a fresh archive, '
-            + 'or archive those tables in date ranges.', 'warning', 15000);
-        } else {
-          window.toast('✅ Backed up ' + Number(meta.row_count || 0).toLocaleString() + ' row(s) in '
-            + (secs < 90 ? secs + 's' : Math.round(secs / 60) + ' min')
-            + (cappedN ? ' · ' + cappedN + ' log table(s) capped at their newest rows, by design' : '')
-            + (skippedN ? ' · ' + skippedN + ' table(s) named as skipped' : '') + '.', 'success', 9000);
-        }
+        /* ROUND 109 (item 13) — ONE message, produced in one place (summaryWords), and it
+           always begins with what IS in Drive. There is no second popup to contradict it. */
+        const words = this.summaryWords(meta, secs);
+        this._lastWords = words;
+        window.toast(words.text, words.tone, words.tone === 'warning' ? 16000 : 9000);
       }
     } catch (_) { }
     return { file: up, rows: meta.row_count, bytes: blob.size, ms: Date.now() - t0,
@@ -756,9 +786,53 @@ Object.assign(DriveSync, {
   /* a single table may not hold the whole backup hostage */
   TABLE_BUDGET_MS: 90 * 1000,
 
-  async readSchool(onStep) {
+  /* ====================================================================
+     ROUND 109 (item 13) — THE TWO POPUPS, AND WHICH ONE THE SCHOOL READS FIRST.
+
+     The school saw an error popup first ("⚠ The backup is INCOMPLETE … press Back up
+     now again") and the success popup straight after it. Two dialogs, two answers to
+     "did my backup work?", and the first one was the wrong one — the archive HAD been
+     saved and uploaded; only two log-like tables had been cut at their ceiling.
+
+     The words are now produced by one function, so a screen can never say two things:
+     ONE sentence that leads with what is safely in Drive, then the cut-off fact, then
+     the press that finishes it. `t157` proves the ordering by reading this function
+     instead of trusting the dialog.
+
+     Returns { tone, text } — tone is 'success' or 'warning', never 'error', because a
+     backup that was saved is a success even when part of it was cut.
+     ==================================================================== */
+  summaryWords(meta, secs) {
+    meta = meta || {};
+    const s = Math.max(0, Number(secs) || 0);
+    const when = s < 90 ? Math.round(s) + 's' : Math.round(s / 60) + ' min';
+    const rows = Number(meta.row_count || 0).toLocaleString();
+    const incomplete = (meta.incomplete || []).slice();
+    const cappedN = (meta.capped || []).length, skippedN = (meta.skipped || []).length;
+    if (incomplete.length) {
+      return {
+        tone: 'warning',
+        text: '✅ Backed up ' + rows + ' row(s) in ' + when + '. '
+          + incomplete.join(' and ') + (incomplete.length === 1 ? ' was' : ' were') + ' saved up to where its '
+          + '90-second ceiling reached — nothing was invented and nothing was deleted. '
+          + 'Press “➕ Finish the two tables that were cut off” — that uploads only those tables, not the school again.'
+      };
+    }
+    return {
+      tone: 'success',
+      text: '✅ Backed up ' + rows + ' row(s) in ' + when
+        + (cappedN ? ' · ' + cappedN + ' log table(s) capped at their newest rows, by design' : '')
+        + (skippedN ? ' · ' + skippedN + ' table(s) named as skipped' : '') + '.'
+    };
+  },
+
+  async readSchool(onStep, only) {
       const db = window.sb || (this.sb && this.sb());
-      const SELF_TABLES = this.SELF_TABLES, LOG_TABLES = this.LOG_TABLES, CAP = this.CAP, BUDGET_MS = this.BUDGET_MS;
+      /* ROUND 108 — `only: [...]` reads just the named tables. That is how "finish the
+         tables that were cut off" avoids downloading the whole school a second time. */
+      const ALL = this.SELF_TABLES;
+      const SELF_TABLES = (Array.isArray(only) && only.length) ? ALL.filter(t => only.indexOf(t) >= 0) : ALL;
+      const LOG_TABLES = this.LOG_TABLES, CAP = this.CAP, BUDGET_MS = this.BUDGET_MS;
       if (!db) throw new Error('The database is not connected');
       const started = Date.now();
       const out = { tables: [], meta: { collected_at: new Date().toISOString(), source: 'drive-sync reader (round 103)', capped: [], skipped: [], timings: {} } };

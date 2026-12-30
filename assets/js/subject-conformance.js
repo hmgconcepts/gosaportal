@@ -60,7 +60,7 @@
     const [stR, subR, colR, scR] = await Promise.all([
       get(db.from('students').select('id,full_name,admission_no,class,department,status').limit(20000), []),
       get(db.from('subjects').select('name,level,department,classes').limit(2000), []),
-      get(db.from('assessment_columns').select('*').order('id',{ascending:true}).limit(4000), []),
+      get(db.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,source').order('id',{ascending:true}).limit(4000), []),
       get(db.from('report_scores').select('id,student_id,student_id_ref,student_name,class,subject,column_id,score,term,session').limit(50000), [])
     ]);
     return { students: stR.data || [], subjects: subR.data || [], columns: colR.data || [], scores: scR.data || [], term, session };
@@ -213,12 +213,71 @@
       const set = extraByClass.get(key(cls));
       if (set && set.has(canon(r.subject))) doomed.push(r);
     });
-    let deleted = 0; const failed = [];
+    /* ==================================================================
+       ROUND 108 (items 10 & 14) — THIS IS THE SCREEN THAT EMPTIED THE CARDS.
+       "most report cards will become empty after running some functions under End-of-term
+       result processing. So I will have to go and click on 'recover every recorded mark'
+       before those columns are filled again."
+       Here it is: a mark whose subject is not in the class's subject list was DELETED —
+       score and all — and the only way back was the recovery pass, which recreated the
+       row with a new id. Run it again and it deleted them again: the fault that came back
+       on every rerun, and the marks that vanished between presses.
+       A mark with a score in it is evidence, not litter. It is never deleted now: the
+       subject is ADDED to the class (one click, below) and the mark stays where it is.
+       Only a row with nothing in it — no score at all — is cleared.
+       ================================================================== */
+    const scored = doomed.filter(r => r.score !== null && r.score !== undefined && String(r.score).trim() !== '');
+    const empty  = doomed.filter(r => !(r.score !== null && r.score !== undefined && String(r.score).trim() !== ''));
+    doomed.length = 0;
+    empty.forEach(r => doomed.push(r));
+    /* the scored marks: register the subject for the class instead of deleting evidence */
+    const failed = [];
+    let registered = 0; const registeredNames = [];
+    if (scored.length) {
+      try {
+        const reg = (await db.from('subjects').select('id,name,classes').limit(2000)).data || [];
+        const subjByName = new Map(reg.map(x => [canon(x.name), x]));
+        /* one PAIR per mark: this subject, for the class of the learner who holds it.
+           (A cross product here registered every subject for every class — a repair that
+           would have changed what two classes print to fix one mark.) */
+        const pairs = new Map();
+        scored.forEach(r => {
+          const st = byId.get(String(r.student_id || '')) || byRef.get(key(r.student_id_ref)) || byName.get(key(r.student_name));
+          const clsName = String((st && st.class) || r.class || '').trim();
+          const nm = String(r.subject || '').trim();
+          if (!clsName || !nm) return;
+          pairs.set(canon(nm) + '\u0001' + key(clsName), { nm: nm, clsName: clsName });
+        });
+        for (const { nm, clsName } of pairs.values()) {
+          const row = subjByName.get(canon(nm));
+          if (!row) continue;
+          /* never write a row we cannot name: `eq('id', undefined)` matches every row that
+             has no id, which would re-map the whole school to fix one mark */
+          if (row.id == null || String(row.id).trim() === '') { failed.push(nm + ': the Subjects page has no id for this row, so it was not changed'); continue; }
+          const raw = row.classes;
+          const list = Array.isArray(raw) ? raw.slice()
+            : String(raw == null ? '' : raw).split(/[,;|]/).map(v => v.trim()).filter(Boolean);
+          if (list.some(v => key(v) === key(clsName))) continue;
+          list.push(clsName);
+          const payload = Array.isArray(raw) || raw == null ? list : list.join(', ');
+          const u = await db.from('subjects').update({ classes: payload }).eq('id', row.id);
+          if (!u.error) { registered++; registeredNames.push(nm + ' → ' + clsName); row.classes = payload; }
+          else failed.push(nm + ': ' + (u.error.message || u.error));
+        }
+      } catch (e) { failed.push('the subject list could not be updated: ' + String(e.message || e)); }
+    }
+    let deleted = 0; const failed2 = [];
     for (const r of doomed) {
       const d = await db.from('report_scores').delete().eq('id', r.id);
-      if (d.error) failed.push(r.subject + ': ' + (d.error.message || d.error)); else deleted++;
+      if (d.error) failed2.push(r.subject + ': ' + (d.error.message || d.error)); else deleted++;
     }
-    return { ok: !failed.length, deleted, failed, subjects: [...new Set(doomed.map(r => r.subject))], classes: [...extraByClass.keys()] };
+    failed.push.apply(failed, failed2);
+    return { ok: !failed.length, deleted, failed,
+      registered, registeredNames,
+      keptScored: scored.length,
+      subjects: [...new Set(doomed.map(r => r.subject))],
+      subjectsToAdd: [...new Set(scored.map(r => r.subject))],
+      classes: [...extraByClass.keys()] };
   }
 
   global.SCConformance = { audit, analyse, gather, html, deleteExtraneous, isMachineName };

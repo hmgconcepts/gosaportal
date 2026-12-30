@@ -245,7 +245,11 @@ const Enterprise = {
     async aggregate() {
       if (!Enterprise.sb) return { totalIncome: 0, totalExpense: 0, netMargin: 0, branches: {} };
       try {
-        const [fees, fin] = await Promise.all([Enterprise.sb.from('fee_payments').select('*'), Enterprise.sb.from('finance_entries').select('*')]);
+        /* ROUND 110 (item 16) — two WHOLE tables were read to add up four fields.
+           The branch total reads campus + amount only. */
+        const [fees, fin] = await Promise.all([
+          Enterprise.sb.from('fee_payments').select('student_id,amount_paid'),
+          Enterprise.sb.from('finance_entries').select('amount,type,category')]);
         const branches = {}; let totalIncome = 0, totalExpense = 0;
         (fees.data || []).forEach(f => {
           const b = f.campus || 'Main Campus';
@@ -324,7 +328,8 @@ const Enterprise = {
     async exportJSON(filters) {
       if (!Enterprise.sb) return;
       try {
-        let q = Enterprise.sb.from('activity_log').select('*').order('created_at', { ascending: false }).limit(5000);
+        /* ROUND 110 (item 16) — the five fields the log view prints */
+        let q = Enterprise.sb.from('activity_log').select('id,action,entity,entity_id,details,actor_email,created_at').order('created_at', { ascending: false }).limit(5000);
         if (filters && filters.actor_email) q = q.eq('actor_email', filters.actor_email);
         if (filters && filters.action) q = q.eq('action', filters.action);
         if (filters && filters.entity) q = q.eq('entity', filters.entity);

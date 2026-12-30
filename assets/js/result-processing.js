@@ -1002,14 +1002,44 @@
       if (kind === 'term') ['First Term', 'Second Term', 'Third Term'].forEach(add);
       else { const d = new Date(); const y = d.getMonth() >= 8 ? d.getFullYear() : d.getFullYear() - 1;
              [y + '/' + (y + 1), (y - 1) + '/' + y, (y + 1) + '/' + (y + 2)].forEach(add); }
+      /* ================================================================
+         ROUND 108 — THE TERM BOX IS NOT A HEADING BOX (the school's own screenshot).
+         This list added every `assessment_columns.term` verbatim, and the Assignment
+         and Attendance screens write their PURPOSE into that column — so "Assignment"
+         and "Attendance" were offered as periods. Choosing one asked for a term no
+         register has and the audit came back empty, which looks exactly like lost marks.
+         A period now has to look like one (SCTerm.isTerm / isSession, the one rule the
+         whole product shares). The headings' own words are still honoured when they are
+         real periods — "First Term 2026/2027" survives; "Assignment" never appears.
+         ================================================================ */
+      const T2 = (typeof window !== 'undefined' && window.SCTerm) || null;
+      const looksRight = (v) => {
+        const t = String(v == null ? '' : v).trim();
+        if (!t) return false;
+        if (T2 && (T2.isTerm || T2.isSession)) return kind === 'term' ? !!T2.isTerm(t) : !!T2.isSession(t);
+        return kind === 'term' ? /\bterm\b/i.test(t) : /^\d{4}\s*[/-]\s*\d{4}$/.test(t);
+      };
+      const dropped = [];
       try {
         const r = await S().from('assessment_columns').select('term,session').order('id',{ascending:true}).limit(4000);
-        ((r && r.data) || []).forEach(x => add(kind === 'term' ? x.term : x.session));
+        ((r && r.data) || []).forEach(x => {
+          const v = kind === 'term' ? x.term : x.session;
+          if (!String(v == null ? '' : v).trim()) return;
+          if (looksRight(v)) add(v); else dropped.push(String(v).trim());
+        });
       } catch (_) { }
       try {
-        const r2 = await S().from('academic_periods').select('*').limit(200);
-        ((r2 && r2.data) || []).forEach(x => add(kind === 'term' ? (x.term || x.name) : x.session));
+        /* `academic_periods` has no `name` column — asking for one is error 42703, and the
+           whole list would have fallen back to the defaults in silence. */
+        const r2 = await S().from('academic_periods').select('id,term,session').limit(200);
+        ((r2 && r2.data) || []).forEach(x => {
+          const v = kind === 'term' ? (x.term || x.name) : x.session;
+          if (looksRight(v)) add(v);
+        });
       } catch (_) { }
+      /* the school is told, once, that a heading's word was not treated as a period */
+      this._droppedPeriods = this._droppedPeriods || {};
+      this._droppedPeriods[kind] = Array.from(new Set(dropped));
       if (!list.length) add(kind === 'term' ? 'First Term' : '2026/2027');
       return list.map(v => '<option value="' + esc(v) + '"' + (v.toLowerCase() === want.toLowerCase() ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
     },
@@ -1020,7 +1050,38 @@
        on it: rows that are not this class's learners, missing learners,
        headings that are not subjects, arithmetic a parent can disprove.
        ------------------------------------------------------------------ */
+    /* ======================================================================
+       ROUND 109 (item 6) — ONE AUDIT AT A TIME, AND A PANEL THAT MOVES FROM THE FIRST
+       SECOND.
+       ----------------------------------------------------------------------
+       Two faults, both of them "endless, nothing happened":
+
+       · The first repaint waited for the two-second heartbeat, so a press showed the
+         OLD panel (or nothing) until the heartbeat fired — the school pressed again.
+       · Nothing refused a second press. Each press started its own render, so four
+         presses on a dead-looking screen rendered four broadsheets at once, which made
+         the page slower still and looked, correctly, like an endless button.
+
+       The audit is now guarded (a press while one is running is answered in words and
+       does nothing) and painted the instant it starts.
+       ====================================================================== */
     async auditSheets() {
+      if (this._auditBusy) {
+        const body = document.getElementById('rp-body');
+        const secs = Math.max(0, Math.round((Date.now() - (this._auditSince || Date.now())) / 1000));
+        if (body) body.innerHTML = '<div class="card"><div class="notice" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a8a">'
+          + '<b>An audit is already running' + (secs ? ' (' + secs + 's so far)' : '') + '.</b> '
+          + 'This press did nothing — it did not start a second one. The list below is live; it finishes on its own and offers '
+          + '“Try again” if a step runs past its ceiling.</div>'
+          + (this._auditPanel || '') + '</div>';
+        return;
+      }
+      this._auditBusy = true;
+      this._auditSince = Date.now();
+      try { return await this._auditSheetsRun(); }
+      finally { this._auditBusy = false; }
+    },
+    async _auditSheetsRun() {
       const cls = (document.getElementById('rp-class') || {}).value || '';
       const term = (document.getElementById('rp-term') || {}).value || '';
       const session = (document.getElementById('rp-session') || {}).value || '';
@@ -1057,8 +1118,12 @@
       /* the clock moves even when a single await takes a minute: the panel is repainted
          every two seconds, so "nothing happens" can never be what the school sees */
       let phase = 'Rendering the class broadsheet (the slow part)';
-      const beat = setInterval(() => { try { paintSteps(phase); } catch (_) { } }, 2000);
+      /* ROUND 109 (item 6) — the panel is painted BEFORE the first await, not two seconds
+         later: the school must see the clock start. */
+      const remember = () => { this._auditPanel = (body && body.innerHTML) || ''; };
+      const beat = setInterval(() => { try { paintSteps(phase); remember(); } catch (_) { } }, 2000);
       const stopBeat = () => { try { clearInterval(beat); } catch (_) { } };
+      try { paintSteps(phase); remember(); } catch (_) { }
       const step = async (label, fn) => {
         const t = Date.now();
         phase = label;
@@ -1248,6 +1313,46 @@
        attendance column the admin already has on every subject.
        Nothing is created; nothing is overwritten until the operator says so.
        ------------------------------------------------------------------ */
+    /* ======================================================================
+       ROUND 110 (item 16) — THE REGISTER, READ BY NAME, WITHOUT GUESSING.
+
+       The attendance push read the whole `attendance` table with `select('*')`: every
+       column of up to 30,000 rows, over a metered link, on every push. The scoring
+       engine (attendance-score-push.js) reads exactly nine of them
+       (`student_id`, `student_id_ref`, `student_name`, `status`/`present`, `date`,
+       `slot`, `term`, `session`) — but a school's register has been through several
+       schema versions, so a hard-coded list is a 42703 waiting to happen and a failed
+       read is a wrong attendance score.
+
+       So the list is attempted, in order of how much it saves, and the FIRST shape the
+       database accepts is remembered for the rest of the session:
+          1. the nine columns the engine reads
+          2. the three every version of this table has had
+          3. `*` — the old behaviour, used only when the schema refuses both
+       Nothing is guessed and nothing fails silently: `_registerShape` records which one
+       worked, and the audit screen prints it.
+       ====================================================================== */
+    _registerShapes: [
+      'student_id,student_id_ref,student_name,status,present,date,slot,term,session',
+      'student_id,student_name,status,date',
+      '*'
+    ],
+    async _readRegister(limit) {
+      const shapes = this._registerShapes;
+      let start = Number(this._registerShape) || 0;
+      let lastErr = '';
+      for (let i = start; i < shapes.length; i++) {
+        try {
+          const r = await S().from('attendance').select(shapes[i]).limit(limit || 30000);
+          if (r && !r.error) { this._registerShape = i; return (r.data || []); }
+          lastErr = (r && r.error && (r.error.message || r.error.hint)) || 'refused';
+        } catch (e) { lastErr = String((e && e.message) || e); }
+      }
+      this._registerShape = shapes.length - 1;
+      const r2 = await S().from('attendance').select('*').limit(limit || 30000);
+      if (r2 && r2.error) throw new Error('the register could not be read: ' + (r2.error.message || lastErr));
+      return (r2.data || []);
+    },
     async pushAttendanceScores() {
       const g = document.getElementById('rp-class');
       const cls = g && g.value;
@@ -1266,9 +1371,10 @@
         stu = ((await S().from('students').select('id,full_name,admission_no,class,status').limit(8000)).data || [])
           .filter(s => String(s.class || '').trim().toLowerCase() === String(cls).trim().toLowerCase() && String(s.status || 'active').toLowerCase() !== 'left');
         const ids = stu.map(s => s.id);
-        att = ((await S().from('attendance').select('*').limit(30000)).data || [])
-          .filter(r => ids.indexOf(r.student_id) >= 0);
-        cols = ((await S().from('assessment_columns').select('*').order('id',{ascending:true}).limit(3000)).data || [])
+        att = (await this._readRegister(30000)).filter(r => ids.indexOf(r.student_id) >= 0);
+        /* ROUND 109 (item 16) — the columns this plan reads, named. A heading row carries a
+           dozen columns this plan never looks at, and it is read on every attendance push. */
+        cols = ((await S().from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,source').order('id',{ascending:true}).limit(3000)).data || [])
           .filter(c => { const k = String(c.class == null ? '' : c.class).trim(); return !k || k === '*' || k.toLowerCase() === String(cls).trim().toLowerCase(); });
         sc = ((await S().from('report_scores').select('column_id,student_id,score,subject').eq('term', term).eq('session', session).limit(30000)).data || []);
       } catch (e) { return say('<b>Could not read the register:</b> ' + esc(e && e.message || e)); }
@@ -1438,6 +1544,23 @@
         + (done.length?'<ul style="font-size:.85rem;margin:8px 0 0 18px">'+done.map(d=>'<li>'+esc(d)+'</li>').join('')+'</ul>':'')
         + (problems.length?'<ul style="font-size:.85rem;margin:8px 0 0 18px;color:#7c2d12">'+problems.map(d=>'<li>'+esc(d)+'</li>').join('')+'</ul>':'')
         + '<p style="font-size:.82rem;color:#475569;margin-top:8px">The push is tried again now, so the report you read next is a fresh count — not the one you just fixed.</p>';
+      /* ==================================================================
+         ROUND 108 (item 4) — ONE PRESS MUST ALSO DO THE PRESS IT PROMISES.
+         The sentence below has said "the push is tried again now" since round 103, and it
+         did not: it offered a button and left the school to find it, so the report they
+         read next was the OLD one and the fault looked permanent. The repair now hands
+         straight back to the push — one press, repair and re-push, one fresh report.
+         ================================================================== */
+      if (!problems.length && done.length) {
+        try {
+          run.end('<div class="notice" style="background:#f0fdf4;border-color:#86efac;color:#166534;margin-bottom:8px"><b>✅ Cleared — pushing again now.</b></div>'
+            + body.replace('<button class="btn btn-primary" onclick="closeModal();ResultProcessing.pushAttendanceScores()">↻ Push again</button>', ''),
+            '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+          const self = this;
+          setTimeout(function () { try { if (typeof closeModal === 'function') closeModal(); } catch (_) { } self.pushAttendanceScores(); }, 350);
+          return;
+        } catch (_) { /* fall through to the manual buttons */ }
+      }
       run.end(body,
         '<button class="btn btn-primary" onclick="closeModal();ResultProcessing.pushAttendanceScores()">↻ Push again</button>'
         + (kind==='blank' ? '<button class="btn btn-outline" onclick="closeModal();location.href=\'students.html\'">👥 Open the roll</button>' : '')

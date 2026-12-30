@@ -81,7 +81,7 @@ const ReportEngine = {
 
      The legacy record was read with ONE unordered request:
 
-         db.from('results').select('*').order('id',{ascending:true}).limit(30000)
+         db.from('results').select('id,student_id,student_id_ref,student_name,class,subject,term,session,ca1,ca2,ca3,exam').order('id',{ascending:true}).limit(30000)
 
      PostgREST answers such a request with the first N rows it happens to return,
      in no guaranteed order. A school with more than 30,000 `results` rows — three
@@ -1090,7 +1090,7 @@ const ReportEngine = {
     let sq = (typeof window !== 'undefined' && window.SCData && SCData.read)
       ? SCData.read(db, 'students', { select: 'id,full_name,admission_no,class,arm,department,status,gender,photo_url', page: 1000, par: 4 })
           .then(function (rows) { return { data: rows }; }, function () { return { data: [] }; })
-      : db.from('students').select('*').limit(8000);
+      : db.from('students').select('id,full_name,admission_no,class,arm,department,status,gender,photo_url').limit(8000);
     /* V7.6 #1 ROOT-CAUSE FIX (history access): load the WHOLE register, not
        just the current class roster. The roster gate below exists to hide
        DELETED students — but matching against a class-filtered list also
@@ -1480,7 +1480,7 @@ const ReportEngine = {
       const r = await this.sb.from('students').select('id,full_name,admission_no,class,status,department').limit(20000);
       all = (r && r.data) || [];
     } catch (_) { }
-    if (!all.length) { try { const r2 = await this.sb.from('students').select('*').limit(20000); all = (r2 && r2.data) || []; } catch (_) { } }
+    if (!all.length) { try { const r2 = await this.sb.from('students').select('id,full_name,admission_no,class,status,department').limit(20000); all = (r2 && r2.data) || []; } catch (_) { } }
     /* ROUND 78 — "JSS 1A" AND "JSS 1" ARE THE SAME CLASS FOR A ROSTER QUESTION.
        This compared folded class names for EQUALITY, so a school whose roster says
        "JSS 1A" produced an empty roster the moment the page asked for "JSS 1" —
@@ -3837,12 +3837,35 @@ const ReportEngine = {
         : clash ? ['BLOCKED','#fef2f2','another exam in this batch owns the same cell']
         : !learners ? ['NOTHING TO PUSH','#fffbeb','no verified results']
         : ['READY','#f0fdf4',''];
+      /* ==================================================================
+         ROUND 110 (item 1) — A FIX BESIDE THE ROW THAT NEEDS IT.
+         The audit named each exam's verdict and then offered ONE button for the whole
+         batch ("create the heading", "split the clashing columns"), so a school with
+         three blocked exams and two other faults could not tell which press fixed
+         which row — and pressing the batch button for one row's fault changed the
+         other four. Each row now carries its own single press, named after its own
+         fault, and each one re-audits so the verdict can be seen changing:
+            BLOCKED, no heading  → ➕ create exactly this heading, for this purpose
+            BLOCKED, same cell   → 🔧 give exactly this exam its own column
+            NOTHING TO PUSH      → 📋 open this CBT and grade it
+            REHEARSAL            → 📄 send it to the prep report (where it belongs)
+         ================================================================== */
+      const fix = prep
+        ? '<button class="btn btn-sm btn-outline" onclick="ReportEngine.fixCBTExamRow(\''+this.esc(String(e.id))+'\',\'prep\')">📄 Send to the prep report</button>'
+        : miss
+          ? '<button class="btn btn-sm btn-primary" onclick="ReportEngine.fixCBTExamRow(\''+this.esc(String(e.id))+'\',\'heading\')">➕ Create “'+this.esc(String(target||''))+'”</button>'
+          : clash
+            ? '<button class="btn btn-sm btn-primary" onclick="ReportEngine.fixCBTExamRow(\''+this.esc(String(e.id))+'\',\'column\')">🔧 Give this exam its own column</button>'
+            : !learners
+              ? '<button class="btn btn-sm btn-outline" onclick="ReportEngine.fixCBTExamRow(\''+this.esc(String(e.id))+'\',\'results\')">📋 Open this CBT</button>'
+              : '<span style="color:#166534;font-size:.8rem">nothing to fix</span>';
       return '<tr><td><b>'+this.esc(e.code||'')+'</b><div style="font-size:.75rem;color:#64748b">'+this.esc(e.title||'')+'</div></td>'
         +'<td>'+this.esc(e.class||'—')+'<div style="font-size:.75rem;color:#64748b">'+this.esc(e.subject||'—')+'</div></td>'
         +'<td style="text-align:center">'+this.esc(learners||'—')+'</td>'
         +'<td>'+this.esc(target||'—')+'</td>'
         +'<td><span class="badge" style="background:'+verdict[1]+'">'+verdict[0]+'</span>'
-        +(verdict[2]?'<div style="font-size:.74rem;color:#64748b">'+this.esc(verdict[2])+'</div>':'')+'</td></tr>';
+        +(verdict[2]?'<div style="font-size:.74rem;color:#64748b">'+this.esc(verdict[2])+'</div>':'')+'</td>'
+        +'<td>'+fix+'</td></tr>';
     }).join('');
 
     const eligible=(e)=>this.cbtPurposeReportEligible(e.assessment_type);
@@ -3853,7 +3876,17 @@ const ReportEngine = {
 
     const fixes=[];
     if(clashes.length) fixes.push('<button class="btn btn-sm btn-primary" onclick="closeModal();ReportEngine.splitClashingColumns()">🔧 Give each exam its own column ('+clashes.length+' group(s))</button>');
-    if(blocked.some(e=>!rowOfTarget(e))) fixes.push('<button class="btn btn-sm btn-outline" onclick="closeModal();location.href=\'report-cards.html\'">🛠 Create the missing heading on the Report card page</button>');
+    /* ==================================================================
+       ROUND 108 (item 3) — THE DEAD END THAT SAID "create it yourself".
+       The school's screenshot: "192 exam(s) examined · 0 ready · 192 blocked — the heading
+       "CBT EXAM" does not exist for SSS 1 in First Term — create it on the Report card
+       page". Every one of the 192 was blocked by ONE missing heading, and the only way
+       forward was to leave the screen, find the right page and type a heading name. That
+       is not an audit, it is a treasure hunt. The button below creates exactly the
+       headings this batch needs — school-wide, one row each, no mark touched — and then
+       re-audits, so the school sees the verdict change instead of being told to go away.
+       ================================================================== */
+    if(blocked.some(e=>!rowOfTarget(e)||!existsFor(e,rowOfTarget(e)))) fixes.push('<button class="btn btn-sm btn-primary" onclick="closeModal();ReportEngine.createMissingHeadings()">➕ Create the heading(s) this batch needs, then audit again</button>');
     if(noMark.length) fixes.push('<button class="btn btn-sm btn-outline" onclick="closeModal();location.href=\'cbt.html\'">📋 '+noMark.length+' exam(s) have no verified results — open CBT</button>');
     fixes.push('<button class="btn btn-sm btn-outline" onclick="closeModal();ReportEngine.openBulkCBTExportModal()">↻ Back to the batch</button>');
 
@@ -3863,7 +3896,7 @@ const ReportEngine = {
       +'Marks that would be written: <b>'+ready.reduce((a,e)=>a+Number(counts[e.id]||0),0)+'</b><br>'
       +'Marks already in those destinations (replaced only if you confirm): <b>'+(existingKnown?existing:'could not be counted — '+this.esc(existingErr))+'</b>'
       +'</div></div>'
-      +'<div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Exam</th><th>Class · subject</th><th>Learners</th><th>Goes into</th><th>Verdict</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+      +'<div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Exam</th><th>Class · subject</th><th>Learners</th><th>Goes into</th><th>Verdict</th><th>One click</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
       +(clashes.length?'<div class="notice notice-error" style="margin-top:10px"><b>'+clashes.length+' contested cell(s):</b> '+clashes.map(g=>'<code>'+this.esc(g.join(' + '))+'</code>').join(' ')+' — the batch is refused for these rather than losing a mark.</div>':'')
       +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'+fixes.join('')+'</div>'
       +'<p style="font-size:.8rem;color:#64748b;margin-top:10px">This audit wrote nothing. Press an exam\u2019s fix above, then push — a second audit of a repaired batch must read all READY.</p>';
@@ -3879,6 +3912,127 @@ const ReportEngine = {
      get "<column> · <code>", which is unambiguous for the school and unique for
      the database. Nothing is pushed here — the bursar still reviews and presses
      Push, so this cannot commit a mark on its own. */
+  /* ROUND 108 (item 3) — one press creates every heading the batch is missing.
+     Nothing is pushed, no mark is written, no existing heading is renamed: it asks the
+     same `SCPush.columnFor(..., create:true)` the recover pass uses, which creates a
+     school-wide row (one per heading) and reads it back if a concurrent create won. */
+  async createMissingHeadings(){
+    const db=this.sb||window.sb||(typeof sb!=='undefined'?sb:null);
+    if(!db){ toast('Database not configured','warning'); return {created:0,failed:1}; }
+    if(!window.SCPush||typeof SCPush.columnFor!=='function'){ toast('The push engine did not load — reload with Ctrl+Shift+R','warning'); return {created:0,failed:1}; }
+    const state=(this._bulkCBT||{});
+    const ids=[...document.querySelectorAll('.be-exam:checked')].map(x=>x.value);
+    const picked=(state.exams||[]).filter(e=>ids.length? ids.some(id=>String(id)===String(e.id)) : (state.filtered||[]).some(f=>String(f.id)===String(e.id)));
+    const destSel=document.getElementById('be-destination');
+    const forced=destSel&&destSel.value&&destSel.value!=='__exam__'?destSel.value:null;
+    const created=[], failed=[], already=[];
+    const seen=new Set();
+    for(const e of picked){
+      let target=forced||e.report_column;
+      if(!target){ const CC=window.SCCanon; const c=CC?CC.resolve((state.columns||[]),{},CC.roleForPurpose(this.canonicalCBTPurpose(e.assessment_type)||'')):null; target=c?c.name:''; }
+      if(!String(target||'').trim()){ failed.push((e.code||e.id)+': the school has no heading for this kind of exam — set its purpose first'); continue; }
+      const key=[String(target).trim().toLowerCase(),String(e.term||'').trim().toLowerCase(),String(e.session||'').trim().toLowerCase()].join('|');
+      if(seen.has(key)) continue; seen.add(key);
+      try{
+        const res=await SCPush.columnFor({sb:db, class:e.class, term:e.term, session:e.session, name:target,
+          subject:'*', create:true, max_mark:Number(e.total_marks||e.total||0)||undefined});
+        if(res&&res.column){ (res.created?created:already).push(target+(res.created?' (created)':' (was already there)')); }
+        else failed.push(target+': '+((res&&res.reason)||'could not be created'));
+      }catch(err){ failed.push(target+': '+String(err.message||err)); }
+    }
+    const say='<div class="notice" style="background:'+(failed.length?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+      +'<b>'+(failed.length?'Partly done':'✅ Done')+'</b> — '+created.length+' heading(s) created, '+already.length+' already existed'
+      +(failed.length?', <b>'+failed.length+' could not be created</b>':'')+'.</div>'
+      +(created.length?'<ul style="font-size:.85rem;margin:8px 0 0 18px">'+created.map(x=>'<li>'+this.esc(String(x).replace(' (created)',''))+'</li>').join('')+'</ul>':'')
+      +(failed.length?'<ul style="font-size:.85rem;margin:8px 0 0 18px;color:#7c2d12">'+failed.map(x=>'<li>'+this.esc(x)+'</li>').join('')+'</ul>':'')
+      +'<p style="font-size:.82rem;color:#475569;margin-top:8px">No mark was written and no existing heading was renamed. The audit runs again now, so the verdict you read next is a fresh one.</p>';
+    openModal(failed.length?'⚠ Headings partly created':'✅ Headings created',
+      say, '<button class="btn btn-primary" onclick="closeModal();ReportEngine.auditBulkCBT()">🔎 Audit again</button><button class="btn btn-outline" onclick="closeModal()">Close</button>');
+    /* the fresh audit is what the school wants to see; the button above is the fallback */
+    setTimeout(()=>{ try{ closeModal(); ReportEngine.auditBulkCBT(); }catch(_){ } }, 1200);
+    return {created:created.length, already:already.length, failed:failed.length};
+  },
+
+  /* ======================================================================
+     ROUND 110 (item 1) — ONE EXAM, ONE PRESS, ONE REASON.
+
+     The batch audit listed every exam's verdict and then offered a handful of
+     batch-wide buttons. A school with three blocked exams could not tell which press
+     fixed which row, and a batch press for one row's fault also changed the others.
+
+     `fixCBTExamRow(id, kind)` repairs exactly the exam that was pressed, using the same
+     engine the batch button uses (so the two can never disagree), and then re-runs the
+     audit so the school watches that row's verdict change from BLOCKED to READY. It
+     writes NO mark: creating a heading, re-naming a destination and opening a CBT all
+     leave `report_scores` untouched.
+
+       kind = 'heading'  → create the school-wide heading this exam's purpose needs
+       kind = 'column'   → give this exam its own destination ("<heading> · <code>")
+       kind = 'results'  → open this CBT so its results can be graded
+       kind = 'prep'     → send a rehearsal to the prep report, where it belongs
+     ====================================================================== */
+  async fixCBTExamRow(id, kind){
+    const state=(this._bulkCBT||{});
+    const exam=(state.exams||[]).find(e=>String(e.id)===String(id));
+    if(!exam){ toast('That exam is no longer in the batch — press 🔎 Audit before pushing again.','warning',9000); return {ok:false, why:'gone'}; }
+    const db=this.sb||window.sb||(typeof sb!=='undefined'?sb:null);
+    const code=String(exam.code||exam.id);
+
+    if(kind==='results'){
+      try{ closeModal(); }catch(_){ }
+      location.href='cbt.html?exam='+encodeURIComponent(String(exam.id))+'&code='+encodeURIComponent(code);
+      return {ok:true, opened:true};
+    }
+    if(kind==='prep'){
+      try{ closeModal(); }catch(_){ }
+      location.href='prep-exam-reports.html?exam='+encodeURIComponent(String(exam.id));
+      return {ok:true, opened:true};
+    }
+
+    if(!db){ toast('Database not configured','warning'); return {ok:false, why:'no-db'}; }
+
+    /* the destination this exam wants, by the same rules the audit uses */
+    const CC=window.SCCanon||null;
+    const role=CC?CC.roleForPurpose(this.canonicalCBTPurpose(exam.assessment_type)||''):'cbt';
+    const adminCol=CC?CC.resolve((state.columns||[]),{},role):null;
+    let target=String(exam.report_column||(adminCol&&adminCol.name)||'').trim();
+
+    if(kind==='heading'){
+      if(!target){ toast('This exam has no purpose the school has a heading for — set its purpose on the CBT first.','warning',11000); return {ok:false, why:'no-target'}; }
+      if(!window.SCPush||typeof SCPush.columnFor!=='function'){ toast('The push engine did not load — reload with Ctrl+Shift+R','warning'); return {ok:false, why:'no-engine'}; }
+      let res=null;
+      try{
+        res=await SCPush.columnFor({sb:db, class:exam.class, term:exam.term, session:exam.session, name:target,
+          subject:'*', create:true, max_mark:Number(exam.total_marks||exam.total||0)||undefined});
+      }catch(e){ res={reason:String(e&&e.message||e)}; }
+      if(!res||!res.column){ toast('“'+target+'” could not be created: '+((res&&res.reason)||'unknown reason'),'danger',14000); return {ok:false, why:'create-failed'}; }
+      /* the fresh columns list matters: the audit is answered from it */
+      try{
+        const fresh=await this._readPaged('assessment_columns',{select:'id,class,subject,term,session,name,max_mark,position,source',page:1000,cap:200000,order:'id'});
+        if(Array.isArray(fresh)) state.columns=fresh;
+      }catch(_){ }
+      toast((res.created?'✅ “'+target+'” created':'✅ “'+target+'” was already there')+' — auditing this exam again…','success',7000);
+      try{ await this.auditBulkCBT(); }catch(_){ }
+      return {ok:true, created:!!res.created, heading:target};
+    }
+
+    if(kind==='column'){
+      const base=String(target||'').split(' · ')[0].trim();
+      if(!base){ toast('There is no heading to give this exam — press ➕ Create first.','warning',11000); return {ok:false, why:'no-heading'}; }
+      const own=base+' · '+code;
+      let r=null;
+      try{ r=await db.from('cbt_exams').update({report_column:own}).eq('id',exam.id).select('id'); }catch(e){ r={error:{message:String(e&&e.message||e)}}; }
+      if(r&&r.error){ toast('Could not save the destination: '+(r.error.message||r.error),'danger',14000); return {ok:false, why:'save-failed'}; }
+      exam.report_column=own;
+      toast('🔧 '+code+' now writes into “'+own+'” — nothing was pushed.','success',9000);
+      try{ await this.auditBulkCBT(); }catch(_){ }
+      return {ok:true, column:own};
+    }
+
+    toast('Unknown repair for this row: '+String(kind),'warning',9000);
+    return {ok:false, why:'unknown-kind'};
+  },
+
   async splitClashingColumns(){
     const self=this; const clashes=(this._bulkCBT&&this._bulkCBT.clashes)||[];
     if(!clashes.length){ toast('Nothing to split.','info'); return; }
@@ -4395,7 +4549,7 @@ const ReportEngine = {
     let _cols=[], _colsCapped=false;
     try{
       if(window.SCRepair && SCRepair.readAll){ _cols=await SCRepair.readAll(this.sb,'assessment_columns',{select:'*',reuse:false})||[]; }
-      else { const _r=await this.sb.from('assessment_columns').select('*').order('id',{ascending:true}).limit(4000); _cols=(_r&&_r.data)||[]; _colsCapped=_cols.length>=4000; }
+      else { const _r=await this.sb.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,source').order('id',{ascending:true}).limit(4000); _cols=(_r&&_r.data)||[]; _colsCapped=_cols.length>=4000; }
     }catch(_){ _colsCapped=true; }
     const _adminCol=_CC?_CC.resolve(_cols,{},_CC.roleForPurpose(this.canonicalCBTPurpose(exam.assessment_type)||'')):null;
     const targetName=column||exam.report_column||(_adminCol&&_adminCol.name)||'';

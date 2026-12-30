@@ -132,7 +132,7 @@
       try { var cur = d.T && d.T.resolve ? await d.T.resolve(d.sb) : {}; ctx.term = cur.term || ''; ctx.session = cur.session || ''; } catch (_) {}
       if (!ctx.term || !ctx.session) { alert('No current term/session is set (Settings → Academic periods). A push without a period could never appear on a report card.'); return { ok: false, error: 'no period' }; }
 
-      var scoresR = await d.sb.from('assignment_scores').select('*').limit(20000);
+      var scoresR = await d.sb.from('assignment_scores').select('id,student_id,student_id_ref,student_name,class,subject,score,max_score,term,session,assignment_id,cbt_exam_id').limit(20000);
       if (scoresR.error) { alert('Could not read assignment scores: ' + scoresR.error.message); return { ok: false, error: scoresR.error.message }; }
       /* ROUND 88 — the heading must exist for the WHOLE SCHOOL before the plan
          runs. A heading the admin made while looking at one class used to leave
@@ -148,7 +148,7 @@
           }
         }
       }catch(_){ }
-      var colsR = { data: ((d.sb&&window.SCCols&&SCCols.readAll)? await SCCols.readAll(d.sb,{select:'*',page:1000}) : ((await d.sb.from('assessment_columns').select('*').order('id').limit(200000)).data||[])) };
+      var colsR = { data: ((d.sb&&window.SCCols&&SCCols.readAll)? await SCCols.readAll(d.sb,{select:'id,class,subject,term,session,name,max_mark,position,source',page:1000}) : ((await d.sb.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,source').order('id').limit(200000)).data||[])) };
       var p = plan(scoresR.data || [], (colsR && colsR.data) || [], ctx, opts.columnId || null);
       if (!p.ready.length && !p.missing.length) { alert('There are no assignment scores for this term yet.'); return { ok: false, error: 'nothing to push' }; }
 
@@ -269,7 +269,7 @@
      preselected. A heading the software created is never offered. */
   API.columnChoices = async function columnChoices () {
     var d = root; if (!d.sb) return [];
-    var r = { data: ((d.sb&&window.SCCols&&SCCols.readAll)? await SCCols.readAll(d.sb,{select:'*',page:1000}) : ((await d.sb.from('assessment_columns').select('*').order('id').limit(200000)).data||[])) };
+    var r = { data: ((d.sb&&window.SCCols&&SCCols.readAll)? await SCCols.readAll(d.sb,{select:'id,class,subject,term,session,name,max_mark,position,source',page:1000}) : ((await d.sb.from('assessment_columns').select('id,class,subject,term,session,name,max_mark,position,source').order('id').limit(200000)).data||[])) };
     var all = (r && r.data) || [];
     var CC = root.SCCanon || null;
     var roleOf = function (c) { return CC ? CC.roleOf(c.name) : ''; };
