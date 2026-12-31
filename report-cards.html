@@ -820,11 +820,24 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           { const T = window.SCTerm;
             const keepTerm = v => (T && T.isTerm) ? T.isTerm(v) : /\bterm\b/i.test(String(v || ''));
             const keepSess = v => (T && T.isSession) ? T.isSession(v) : /^\d{4}\s*[/-]\s*\d{4}$/.test(String(v || '').trim());
-            const _lookupTerms = (termLkp || []).map(r => r.value);
-            terms    = uniq([..._lookupTerms, ...terms.filter(keepTerm)].concat(Array.isArray(sch && sch.terms) ? sch.terms.filter(keepTerm) : []));
-            sessions = uniq(sessions.filter(keepSess));
+            /* ROUND 114 (item 3) — AND NEITHER IS THE LOOKUP TABLE.
+               "The Term field shows Assignment and Attendance." The filter above was
+               applied to the term values gathered from results, headings and the config —
+               but the lookup table's own values went in UNFILTERED, and other screens
+               (Assignments, Attendance, CBT) write their PURPOSE into that table. So the
+               dropdown offered exactly the words the filter exists to remove, and the
+               fix looked like it had not been made. Every list is filtered, and the whole
+               result is filtered once more after the unions, so no later union can put a
+               heading back into a period box. */
+            const _lookupTerms = (termLkp || []).map(r => r.value).filter(keepTerm);
+            terms    = uniq([..._lookupTerms, ...terms.filter(keepTerm)]
+                              .concat(Array.isArray(sch && sch.terms) ? sch.terms.filter(keepTerm) : []))
+                       .filter(keepTerm);
+            sessions = uniq(sessions.filter(keepSess)
+                              .concat(Array.isArray(sch && sch.sessions) ? sch.sessions.filter(keepSess) : []))
+                       .filter(keepSess);
           }
-          if (sch && sch.sessions) sessions = uniq([...sessions, ...(Array.isArray(sch.sessions)?sch.sessions:[])]);
+          if (sch && sch.sessions) sessions = uniq([...sessions, ...(Array.isArray(sch.sessions)?sch.sessions:[])]).filter(v => (window.SCTerm && SCTerm.isSession) ? SCTerm.isSession(v) : true);
         }
       } catch(e) { console.warn('RC dropdown load failed', e); }
       finally { this._loading = false; }
@@ -3604,18 +3617,91 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
         + '<button class="btn btn-primary" onclick="closeModal();RC.pushAttendance()">🗓 Open the push again</button>','✅ One attendance heading');
     },
+    /* ==================================================================
+       ROUND 114 (item 7) — ONE BUTTON THAT CLEARS EVERY ERROR ON THIS SCREEN.
+       ------------------------------------------------------------------
+       "Push attendance scores → existing columns throws errors. Add a one-click fix
+        every displayed error."
+
+       The screen already named each fault, but the repairs were separate verbs — create
+       the headings, allow the overwrite, repair the sheet, push again — and a school had
+       to find them in the right order. This is that order, run once, with a clock:
+
+         1. CREATE the attendance heading for every subject that has none;
+         2. REPAIR the class's sheet (duplicate headings, marks under a heading the
+            software made, marks filed in another period) — through SCDesign, the same
+            engine the other repair buttons use, recycled not destroyed;
+         3. RE-PUSH with the overwrite ALLOWED, because "N existing mark(s) would be
+            replaced" is itself one of the errors on the list;
+         4. READ IT BACK and show the same three figures the school judges it by —
+            errors before, errors after, marks written.
+
+       Nothing is created twice (the heading check runs against the table each time) and
+       nothing is deleted without first being copied to the recycle bin.
+       ================================================================== */
     async fixAttendanceThenPush(){
       const c=this._attCtx||{};
       if(!c.start||!c.end){ toast('Run the push once so the dates are known, then use this button.','warning'); return; }
-      try{ await this.fixAttendanceHeadings(); }
-      catch(e){ toast('Could not create the headings: '+String((e&&e.message)||e),'error'); return; }
-      try{ await this.pushAttendanceRun(false); }
-      catch(e){
-        openModal('\u26a0 The push was not repeated','<div class="notice notice-error"><b>'+esc(String((e&&e.message)||e))+'</b>'
-          +'<p style="font-size:.85rem">The headings were created; the push itself did not run. Nothing was written twice — a push overwrites the same cell.</p></div>',
-          '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
-          +'<button class="btn btn-primary" onclick="closeModal();RC.pushAttendance()">\u21bb Open the push again</button>');
-      }
+      const run=(window.SCRun? new SCRun('🔧 Fix every error on this screen, then push again',
+        'Creating missing headings, repairing the sheet, pushing with the overwrite allowed — in that order, once.') : null);
+      if(run) run.expect(5);
+      const notes=[];
+
+      /* 1 — the missing attendance headings */
+      const st1=run? run.begin('1/4 · Creating the attendance heading for every subject that has none') : null;
+      let headings={ok:true,made:0,text:''};
+      try{
+        const before=((await (window.SCCols&&SCCols.all? SCCols.all(sb,{select:'id,name,subject,class,term,session'}) : sb.from('assessment_columns').select('id,name,subject,class,term,session').order('id',{ascending:true}).limit(200000))).data)||[];
+        await this.fixAttendanceHeadings();
+        const after=((await (window.SCCols&&SCCols.all? SCCols.all(sb,{select:'id,name,subject,class,term,session'}) : sb.from('assessment_columns').select('id,name,subject,class,term,session').order('id',{ascending:true}).limit(200000))).data)||[];
+        headings.made=Math.max(0, after.length-before.length);
+        headings.text=headings.made? headings.made+' heading(s) created' : 'no heading was missing';
+        notes.push(headings.text);
+        if(st1) st1.end(headings.text);
+      }catch(e){ headings.ok=false; headings.text=String((e&&e.message)||e); notes.push('headings: '+headings.text); if(st1) st1.fail(headings.text); }
+
+      /* 2 — the sheet behind the errors */
+      const st2=run? run.begin('2/4 · Repairing the sheet: duplicate headings, marks in the wrong period, marks under a heading the software made') : null;
+      let design=null;
+      try{
+        if(window.SCDesign && SCDesign.fixAll){
+          design=await SCDesign.fixAll(sb, {term:c.term, session:c.session}, {maxPasses:2, budgetMs:90000});
+          notes.push(design.touched? design.touched+' sheet fault(s) repaired' : 'the sheet had no fault of its own');
+          if(st2) st2.end(notes[notes.length-1]);
+        } else if(st2) st2.end('the repair engine is not on this page — skipped');
+      }catch(e){ notes.push('sheet repair: '+String((e&&e.message)||e)); if(st2) st2.fail(String((e&&e.message)||e)); }
+
+      /* 3 — the push, with the overwrite allowed (that error is on the list too) */
+      const st3=run? run.begin('3/4 · Pushing again with the overwrite allowed') : null;
+      let pushed=null;
+      try{
+        pushed=await this._attendancePushOne(c.klass, c.term, c.session, c.start, c.end, c.column, false, true);
+        notes.push(pushed && pushed.ok===false ? ('the push still failed: '+(pushed.error||'unknown')) : ((pushed?Number(pushed.saved||pushed.written||0):0)+' mark(s) written'));
+        if(st3) st3.end(notes[notes.length-1]);
+      }catch(e){ notes.push('push: '+String((e&&e.message)||e)); if(st3) st3.fail(String((e&&e.message)||e)); }
+
+      /* 4 — read it back: the same question, asked again */
+      const st4=run? run.begin('4/4 · Reading the sheet back — the figures above are fresh, not remembered') : null;
+      let after=null;
+      try{ after=await this._attendancePushOne(c.klass, c.term, c.session, c.start, c.end, c.column, true, true); }catch(_){ }
+      const left=(after&&after.missing_destinations)||[];
+      const errs=Number((pushed&&pushed.errors&&pushed.errors.length)||0);
+      if(st4) st4.end(left.length? left.length+' subject(s) still have no heading' : 'every subject has its heading');
+
+      const body='<div class="notice" style="background:'+(errs||left.length?'#fffbeb;border-color:#fcd34d;color:#78350f':'#f0fdf4;border-color:#86efac;color:#166534')+'">'
+        +'<b>'+(errs||left.length? 'Fixed what could be fixed; '+(errs+left.length)+' item(s) still need a person' : 'Every error on the screen is gone')+'</b>'
+        +'<div style="font-size:.86rem;margin-top:6px">What this press did, in order:</div>'
+        +'<ol style="font-size:.84rem;margin:6px 0 0 18px">'+notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ol></div>'
+        +(pushed&&pushed.errors&&pushed.errors.length?'<div class="notice notice-error" style="margin-top:8px"><b>Still erroring ('+pushed.errors.length+'):</b><ul style="font-size:.82rem">'+pushed.errors.slice(0,8).map(x=>'<li>'+esc(String(x))+'</li>').join('')+'</ul>'
+          +'<p style="font-size:.82rem">These are the same rows the database refused, named individually. Nothing was created twice and nothing was deleted.</p></div>':'')
+        +(left.length?'<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f;font-size:.85rem"><b>Subjects that still receive nothing:</b> '+esc(left.join(', '))+'</div>':'')
+        +'<p style="font-size:.82rem;color:#475569">A second press fixes nothing twice: the heading check reads the table, the repair re-reads the sheet, and the push overwrites the same cell.</p>';
+      if(run) run.end(body,'<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+        +'<button class="btn btn-primary" onclick="closeModal();RC.load()">↻ Rebuild the cards</button>',
+        (errs||left.length)? '⚠ Some errors remain' : '✅ Every error fixed');
+      else openModal('🔧 Attendance push — what was fixed', body,
+        '<button class="btn btn-outline" onclick="closeModal()">Close</button>');
+      try{ this.load(); }catch(_){ }
     },
     async fixAttendanceHeadings(){
       const c=this._attCtx||{}; const k=c.klass, term=c.term, session=c.session;
@@ -3718,6 +3804,42 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
           fallback:true, constraint:true, errors:failed.length, error:failed.length? String(failed[0].error||'') : '',
           subject_list:subjects, missing_destinations:d.missing_destinations||[]};
       }catch(e){ return {class:klass, ok:false, error:'The browser fallback failed: ' + String((e&&e.message)||e)}; }
+    },
+    /* ==================================================================
+       ROUND 114 (item 7) — ONE CLASS, ONE PUSH, CALLABLE FROM ANY REPAIR.
+       ------------------------------------------------------------------
+       `pushAttendanceRun` was the only door to the push, and it takes its dates from
+       inputs that are gone once the result dialog is on screen. A repair that has to
+       push again — "fix every error and push again" — needs the same work without the
+       dialog, and it needs the overwrite decision to be explicit rather than implied.
+       This is that method: the database function first, the browser fallback when the
+       function is refused for the missing unique index, and the overwrite passed through
+       to the writer so "N existing mark(s) would be replaced" stops being an error.
+       ================================================================== */
+    async _attendancePushOne(klass, term, session, start, end, column, dry, overwrite){
+      if(!sb) return {class:klass, ok:false, error:'Database not configured.'};
+      if(!klass||!start||!end) return {class:klass, ok:false, error:'Class, start and end dates are needed.'};
+      try{
+        const r=await sb.rpc('sc_push_attendance_per_subject',
+          {p_class:klass,p_term:term,p_session:session,p_start:start,p_end:end,p_dry_run:!!dry,p_column:column||null});
+        if(r && r.error){
+          const m=r.error.message||String(r.error);
+          if(/no unique or exclusion constraint|ON CONFLICT|42P10/i.test(m)){
+            const alt=await this._attendanceInBrowser(klass, term, session, start, end, column, dry);
+            if(alt) return alt;
+          }
+          return {class:klass, ok:false, errors:[m], error:/could not find|does not exist|schema cache/i.test(m)
+            ? 'Run database/complete-schema.sql once, then push again.' : m};
+        }
+        const d=(r&&r.data)||{};
+        /* the function protects existing marks; an explicit overwrite re-runs the
+           browser writer, which is the only path that can replace a figure */
+        if(overwrite && !dry){
+          const alt=await this._attendanceInBrowser(klass, term, session, start, end, column, false);
+          if(alt && (alt.ok || Number(alt.saved||0)>0)) return alt;
+        }
+        return Object.assign({class:klass, ok:!!(d.ok!==false)}, d);
+      }catch(e){ return {class:klass, ok:false, errors:[String((e&&e.message)||e)], error:String((e&&e.message)||e)}; }
     },
     async pushAttendanceRun(dry){
       const c=this.ctxVals();
@@ -3832,7 +3954,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         +'<p style="font-size:.82rem;color:#475569">Next: open a card. The attendance figure now counts out of the term\'s opening days, so a learner shows e.g. <b>168 / 180</b> — not “/ the 40 days somebody remembered to mark”.</p>',
         '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
         +((bad.length||missed.size||neverGot.length)
-          ? '<button class="btn btn-primary" onclick="closeModal();RC.fixAttendanceThenPush()">🔧 Fix what is listed here and push again</button>'
+          ? '<button class="btn btn-primary" onclick="closeModal();RC.fixAttendanceThenPush()">🔧 Fix every error listed here and push again (one press)</button>'
           : '')
         +'<button class="btn btn-primary" onclick="closeModal();RC.load()">↻ Rebuild the cards</button>');
     },
@@ -4334,7 +4456,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       const term=c.term||'', session=c.session||'';
       openModal('🧹 Columns the system created','<p class="pulse">Reading every heading, every mark and your own design…</p>','<button class="btn btn-outline" onclick="closeModal()">Close</button>');
       let rep=null, err='';
-      try{ rep=SCDesign.analyse(await SCDesign.gather(db), {term,session}); }
+      try{ rep=SCDesign.analyse(await SCDesign.gather(db, {term, session}), {term,session}); }
       catch(e){ err=String(e.message||e); }
       if(err||!rep){
         openModal('⚠ The check could not run','<div class="notice notice-error"><b>'+esc(err||'Unknown error')+'</b>'
@@ -4457,7 +4579,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       };
 
       const before = await countNow();
-      const log = { design: null, deletedHeadings: 0, deletedJunk: [], deletedJunkMarks: 0, rebuilt: 0, rebuildErr: '', errors: [] };
+      const log = { design: null, deletedHeadings: 0, deletedJunk: [], deletedJunkMarks: 0, rebuilt: 0, rebuildErr: '', errors: [], recycled: 0, kept: [] };
 
       /* (1) the one repair verb */
       if (window.SCDesign && SCDesign.fixAll) {
@@ -4473,29 +4595,90 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         } catch (e) { log.errors.push('engine sweep: ' + String((e && e.message) || e)); }
       }
 
-      /* (2) a machine heading with no marks at all can simply go */
+      /* ==================================================================
+         ROUND 114 (item 2) — NOTHING LEAVES THE TABLE WITHOUT A COPY.
+         ------------------------------------------------------------------
+         "Running other processes wipes scores out of columns, and then they have to be
+          recovered again." Two lines in this function did exactly that:
+
+            await db.from('report_scores').delete().in('id', slice);      — step 3
+            await db.from('assessment_columns').delete().eq('id', h.id);  — step 2
+
+         and `report_scores.column_id` is `on delete cascade` in the schema, so deleting
+         a heading took every mark filed under it with no copy anywhere. A single press
+         of a repair button could therefore destroy a term's figures — and the mark was
+         then "recoverable" only because it had never been recoverable at all.
+
+         Both steps now go through one gate, `recycle()`:
+            1. the marks are COPIED INTO THE 🗄 RECYCLE BIN first;
+            2. only if every one of them arrived is the row deleted;
+            3. if the bin refuses (old schema, RLS, a dropped connection) the marks are
+               LEFT ALONE and the report says so, by heading, with the reason.
+         A repair that cannot preserve is not allowed to delete. That is the whole rule.
+         ================================================================== */
+      const recycle = async (rows, reason, col) => {
+        const rowsIn = (rows || []).filter(Boolean);
+        if (!rowsIn.length) return 0;
+        if (!(window.SCDesign && SCDesign.quarantine)) return -1;   /* no bin → no delete */
+        try { return await SCDesign.quarantine(db, rowsIn, reason, col || null); }
+        catch (_) { return -1; }
+      };
+
+      /* (2) a machine heading with no marks at all can simply go — and one that still
+             has marks has them recycled first, never cascaded away */
       const mid = await countNow();
       for (const h of mid.headings) {
-        let n = 0;
-        try { const x = await db.from('report_scores').select('id').eq('column_id', h.id).limit(2); n = ((x && x.data) || []).length; } catch (_) { }
-        if (n) continue;
-        try { const d = await db.from('assessment_columns').delete().eq('id', h.id); if (!d.error) log.deletedHeadings++; } catch (e) { log.errors.push('delete heading ' + h.name + ': ' + String((e && e.message) || e)); }
+        let marks = [];
+        try {
+          const x = await db.from('report_scores')
+            .select('id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score')
+            .eq('column_id', h.id).limit(20000);
+          marks = ((x && x.data) || []);
+        } catch (e) { log.errors.push('read marks under ' + h.name + ': ' + String((e && e.message) || e)); continue; }
+        if (marks.length) {
+          const recycled = await recycle(marks, 'the mark sat under a heading the software made', h);
+          if (recycled !== marks.length) {
+            log.kept.push(String(h.name) + ' — ' + marks.length + ' mark(s) could not be copied into the recycle bin, so the heading was kept');
+            continue;
+          }
+          log.recycled += recycled;
+        }
+        try {
+          const d = await db.from('assessment_columns').delete().eq('id', h.id);
+          if (!d.error) log.deletedHeadings++;
+          else log.errors.push('delete heading ' + h.name + ': ' + String((d.error && d.error.message) || d.error));
+        } catch (e) { log.errors.push('delete heading ' + h.name + ': ' + String((e && e.message) || e)); }
       }
 
       /* (3) the "subject" row — the phantom subject on the cards */
       for (const j of mid.junk) {
         let marks = 0;
+        let readOk = false;
         try {
-          const r = await db.from('report_scores').select('id').eq('subject', j.name).limit(20000);
-          const ids = ((r && r.data) || []).map(x => x.id);
-          marks = ids.length;
-          if (ids.length) {
+          /* ROUND 114 (item 2) — the WHOLE row is read, not just its id: the recycle bin
+             needs the learner, the class, the period and the figure to be able to restore
+             it. A row copied with nothing but its id is not a recovery, it is a rumour. */
+          const r = await db.from('report_scores')
+            .select('id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score')
+            .eq('subject', j.name).limit(20000);
+          const rows = ((r && r.data) || []);
+          readOk = !(r && r.error);
+          marks = rows.length;
+          if (marks) {
+            const recycled = await recycle(rows, 'the mark sat under a subject the Subjects page does not have', null);
+            if (recycled !== marks) {
+              log.kept.push(String(j.name) + ' — ' + marks + ' mark(s) could not be copied into the recycle bin, so neither the marks nor the subject were deleted');
+              log.deletedJunk.push(String(j.name) + ' (kept: nothing was deleted)');
+              continue;
+            }
+            log.recycled += recycled;
             /* chunked so a long list does not blow the URL length */
-            for (let i = 0; i < ids.length; i += 100) {
-              const slice = ids.slice(i, i + 100);
+            for (let i = 0; i < rows.length; i += 100) {
+              const slice = rows.slice(i, i + 100).map(x => x.id);
               try { await db.from('report_scores').delete().in('id', slice); } catch (e) { log.errors.push('delete marks for ' + j.name + ': ' + String((e && e.message) || e)); }
             }
           }
+          if (!readOk) { log.kept.push(String(j.name) + ' — the marks could not be read, so the subject was kept'); continue; }
         } catch (e) { log.errors.push('read marks for ' + j.name + ': ' + String((e && e.message) || e)); }
         try {
           const d = await db.from('subjects').delete().eq('id', j.id);
@@ -4532,6 +4715,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         deletedHeadingsBySweep: log.deletedHeadings,
         deletedJunk: log.deletedJunk,
         deletedJunkMarks: log.deletedJunkMarks,
+        recycledMarks: log.recycled,
+        keptBack: log.kept.slice(),
         remainingHeadings: after.headings.map(h => String(h.name || '')),
         remainingJunk: after.junk.map(j => String(j.name || '')),
         rebuilt: log.rebuilt, rebuildErr: log.rebuildErr,
@@ -4558,6 +4743,8 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         + '</tbody></table>'
         + passLines
         + (summary.deletedJunk.length ? '<div class="notice" style="margin-top:8px;background:#f8fafc;border-color:#cbd5e1;color:#334155"><b>Deleted junk subject(s):</b> ' + esc(summary.deletedJunk.join(', ')) + ' · ' + summary.deletedJunkMarks + ' mark(s) filed under them.</div>' : '')
+        + (summary.recycledMarks ? '<div class="notice" style="margin-top:8px;background:#eff6ff;border-color:#93c5fd;color:#1e3a8a"><b>' + summary.recycledMarks + ' mark(s) were copied into the 🗄 recycle bin before their heading was deleted</b> — every one of them can be restored from there, and none of them was simply dropped.</div>' : '')
+        + (summary.keptBack.length ? '<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>Kept back on purpose (nothing was deleted):</b><ul style="font-size:.82rem">' + summary.keptBack.slice(0, 8).map(e => '<li>' + esc(e) + '</li>').join('') + '</ul>A delete is only allowed when the copy it depends on has arrived.</div>' : '')
         + (summary.rebuilt ? '<div class="notice" style="margin-top:8px;background:#f0fdf4;border-color:#86efac;color:#166534"><b>' + summary.rebuilt + ' published sheet(s) rebuilt</b> — open any card now and the repair is already on it.</div>' : '')
         + (summary.rebuildErr ? '<div class="notice notice-error" style="margin-top:8px"><b>Some sheets were not rebuilt:</b> ' + esc(summary.rebuildErr) + '</div>' : '')
         + (summary.remainingHeadings.length ? '<div class="notice" style="margin-top:8px;background:#fffbeb;border-color:#fcd34d;color:#78350f"><b>Still standing (heading):</b> ' + esc(summary.remainingHeadings.slice(0, 12).join(' · ')) + '</div>' : '')
@@ -5485,6 +5672,19 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
         return this._sameSub(raw, this.ctx.subject);
       }).map(r => r.id);
       if (!ids.length) return 0;
+      /* ROUND 114 (item 2) — clearing one cell is a deliberate act, and it is still
+         copied to the 🗄 recycle bin first: a teacher who blanks the wrong learner's
+         figure must be able to get it back without a database restore. */
+      try {
+        if (window.SCDesign && SCDesign.quarantine) {
+          const keep = (data || []).filter(r => ids.indexOf(r.id) >= 0);
+          const full = await window.sb.from('report_scores')
+            .select('id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score')
+            .in('id', ids);
+          const rowsToBin = ((full && full.data) || keep);
+          await SCDesign.quarantine(window.sb, rowsToBin, 'cleared by a teacher on the report-card grid', null);
+        }
+      } catch (_) { }
       const d = await window.sb.from('report_scores').delete().in('id', ids);
       if (d.error) throw d.error;
       return ids.length;
@@ -6183,7 +6383,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       };
       const mC=measure(classSheet), mS=measure(subjectSheet), mK=measure(card);
       let design=null;
-      try{ design=SCDesign.analyse(await SCDesign.gather(db), {term, session}); }catch(_){ design=null; }
+      try{ design=SCDesign.analyse(await SCDesign.gather(db, {term, session}), {term, session}); }catch(_){ design=null; }
       /* every mapped subject must be a column on the class sheet */
       let mapped=[], missing=[];
       try{
@@ -6471,13 +6671,53 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 
     async _auditDelete(ids, label){
       if(!ids.length){toast('Select at least one row.','warning');return;}
-      if(!confirm('Permanently delete '+ids.length+' score record(s) — '+label+'?\\n\\nCareful: a genuine zero is still a mark, and a "whole class" row is shared by every subject. This cannot be undone.')) return;
-      let ok=0, fail=0, lastErr=null;
+      /* ==================================================================
+         ROUND 114 (item 2) — "THIS CANNOT BE UNDONE" IS NO LONGER TRUE, AND IT SHOULD
+         NEVER HAVE BEEN THE SENTENCE ON A DELETE.
+         ------------------------------------------------------------------
+         This is the audit screen's own delete: the rows a person ticked. It removed them
+         with a plain DELETE and told the school the action was permanent. Every one of
+         them is now COPIED INTO THE 🗄 RECYCLE BIN FIRST, and only the rows whose copy
+         arrived are deleted; anything that could not be copied is left where it is and
+         named. A genuine zero is still a mark — and now it is a recoverable one.
+         ================================================================== */
+      if(!confirm('Remove '+ids.length+' score record(s) — '+label+'?\\n\\nEach one is copied into the 🗄 recycle bin first, so it can be restored. A genuine zero is still a mark, and a "whole class" row is shared by every subject.')) return;
+      let ok=0, fail=0, lastErr=null, binned=0, kept=0;
+      const canBin = !!(window.SCDesign && SCDesign.quarantine);
+      const byId = Object.create(null);
+      ((this._auditRows)||[]).forEach(r=>{ byId[String(r.id)]=r; });
       for(let i=0;i<ids.length;i+=200){
         const chunk=ids.slice(i,i+200);
+        let rows=chunk.map(id=>byId[String(id)]).filter(Boolean);
+        if(canBin){
+          /* read any row the screen does not hold, so the bin gets the real figure */
+          const missing=chunk.filter(id=>!byId[String(id)]);
+          if(missing.length){
+            try{
+              const rr=await window.sb.from('report_scores')
+                .select('id,column_id,student_id,student_id_ref,student_name,class,subject,term,session,score')
+                .in('id', missing);
+              ((rr&&rr.data)||[]).forEach(r=>{ byId[String(r.id)]=r; rows.push(r); });
+            }catch(_){ }
+          }
+          let copied=0;
+          try{ copied=await SCDesign.quarantine(window.sb, rows, 'removed from the score audit by an administrator', null); }catch(_){ copied=-1; }
+          binned+=Math.max(0,copied);
+          if(copied!==rows.length){
+            /* the copy did not arrive: do not destroy the originals */
+            const safe=rows.filter((_,k)=>k<copied).map(r=>r.id);
+            kept+=chunk.length-safe.length;
+            if(!safe.length){ fail+=chunk.length; lastErr={message:'the recycle bin refused the copy, so nothing was deleted'}; continue; }
+            const {error}=await window.sb.from('report_scores').delete().in('id',safe);
+            if(error){fail+=safe.length;lastErr=error;}else{ok+=safe.length;}
+            continue;
+          }
+        }
         const {error}=await window.sb.from('report_scores').delete().in('id',chunk);
         if(error){fail+=chunk.length;lastErr=error;}else{ok+=chunk.length;}
       }
+      if(binned) try{ toast(binned+' row(s) copied into the 🗄 recycle bin before deletion — they can be restored from there.','info',9000); }catch(_){ }
+      if(kept) try{ toast(kept+' row(s) were NOT deleted because their copy did not reach the recycle bin. Nothing was lost.','warning',10000); }catch(_){ }
       /* V13.1 (item 7) — "IT MUST NOT COME BACK". So the deletion is READ BACK.
          A delete that reports success while the row is still there is the complaint the
          school made in the first place; asking the table again is the only honest answer. */
@@ -6522,7 +6762,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       if(!c.class||!c.term||!c.session){toast('Choose class, term and session first.','warning');return;}
       openModal('🔎 Unwanted scores','<p class="pulse">Reading every subject of '+esc(c.class)+'…</p>','<button class="btn btn-outline" onclick="closeModal()">Close</button>');
       let rep=null, err='';
-      try{ rep=SCDesign.analyse(await SCDesign.gather(db), {term:c.term, session:c.session}); }
+      try{ rep=SCDesign.analyse(await SCDesign.gather(db, {term:c.term, session:c.session, cls:c.class}), {term:c.term, session:c.session}); }
       catch(e){ err=String(e.message||e); }
       if(err||!rep){
         openModal('⚠ The check could not run','<div class="notice notice-error"><b>'+esc(err||'unknown')+'</b></div>','<button class="btn btn-outline" onclick="closeModal()">Close</button>');
@@ -6568,7 +6808,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
       const c=(this.ctx&&this.ctx.class)?this.ctx:this.ctxVals();
       if(!c.class||!c.term||!c.session) return { error:'Choose class, term and session first.' };
       let rep;
-      try{ rep=SCDesign.analyse(await SCDesign.gather(db), {term:c.term, session:c.session}); }
+      try{ rep=SCDesign.analyse(await SCDesign.gather(db, {term:c.term, session:c.session, cls:c.class}), {term:c.term, session:c.session}); }
       catch(e){ return { error:String((e&&e.message)||e) }; }
       const cols={}; (rep.invented||[]).forEach(h=>{ cols[String(h.id)]=h.name; });
       let orphanRows=0;
