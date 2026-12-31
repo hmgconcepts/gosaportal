@@ -212,23 +212,76 @@
     if (r && r.error) throw new Error(table + ': ' + (r.error.message || String(r.error)));
     return (r && r.data) || [];
   }
+  /* ==================================================================
+     ROUND 114 (items 5 / 6 / 11 / 1 / 4) — A READ SCOPED TO THE TERM BEING REPAIRED.
+     ------------------------------------------------------------------
+     "Those two processes run for an hour." They did, and this is the last of the
+     reasons: `gather()` read EVERY mark the school had ever recorded — every term,
+     every session, every class — and then threw away everything outside the term the
+     button was pressed for. A school with three sessions of marks therefore paid three
+     times over for every press, and paid it again on the verify pass, and again on
+     each repair pass.
+
+     `opts.term`, `opts.session` and `opts.cls` now reach the SERVER as filters, so a
+     class-term repair reads a class-term's marks instead of the school's history.
+
+     WHY IT IS STILL SAFE, WHICH IS THE WHOLE ARGUMENT:
+       · the filter values are not invented here. The headings are read FIRST (a small
+         table), and the term/session strings used are the ones those headings actually
+         contain — the same strings `samePeriod()` compares. A school that spells its
+         term "first term" is filtered on "first term", not on "First Term".
+       · if ANY heading in scope has a blank term (a whole-school heading applies to
+         every term), that filter is DROPPED rather than risk hiding marks. Speed is
+         never bought with a missing row.
+       · no scope given → no filter, exactly as before. Nothing that used to be read
+         stops being read unless the caller asked for a narrower read.
+     ================================================================== */
+  function scopeFilters(columns, term, session, cls) {
+    var eq = {};
+    if (cls) eq.class = cls;
+    var wantT = period(term), wantS = norm(session);
+    var collect = function (field, want, normalise) {
+      if (!want) return;
+      var seen = {}, blank = false, n = 0;
+      for (var i = 0; i < columns.length; i++) {
+        var raw = columns[i] && columns[i][field];
+        var v = normalise(raw);
+        if (!v) { blank = true; break; }             /* applies to every period — no filter */
+        if (v === want) { if (!seen[String(raw)] && n < 24) { seen[String(raw)] = 1; n++; } }
+      }
+      if (blank || !n) return;
+      eq[field] = Object.keys(seen);
+    };
+    collect('term', wantT, period);
+    collect('session', wantS, norm);
+    return eq;
+  }
+
   async function gather(db, opts) {
     if (!db) throw new Error('Database not configured.');
-    var onProgress = (opts && opts.onProgress) || null;
+    opts = opts || {};
+    var onProgress = opts.onProgress || null;
     var peek = function (what) {
       return onProgress ? function (e) { try { onProgress(what, e); } catch (_) { } } : null;
     };
-    var out = await Promise.all([
-      get(rows('assessment_columns', db, { select: (opts && opts.columnSelect) || '*', order: 'id', reuse: false, onProgress: peek('headings') }).then(function(a){return {data:a};}), []),
-      get(rows('report_scores', db, { select: SCORE_COLS, order: 'id', reuse: false, onProgress: peek('marks') }).then(function(a){return {data:a};}), []),
+    /* the headings come first: they are small, and they are what makes the marks read
+       narrowable without guessing how this school spells its term */
+    var first = await Promise.all([
+      get(rows('assessment_columns', db, { select: opts.columnSelect || '*', order: 'id', reuse: false, onProgress: peek('headings') }).then(function (a) { return { data: a }; }), []),
       get(db.from('subjects').select('name,level,department,classes').limit(2000), []),
       get(db.from('students').select('id,full_name,admission_no,class,status,department').limit(20000), [])
     ]);
+    var columns = (first[0] && first[0].data) || [];
+    var eq = scopeFilters(columns, opts.term, opts.session, opts.cls);
+    var scores = await get(rows('report_scores', db, {
+      select: SCORE_COLS, order: 'id', reuse: false, eq: eq, onProgress: peek('marks')
+    }).then(function (a) { return { data: a }; }), []);
     return {
-      columns: (out[0] && out[0].data) || [],
-      scores: (out[1] && out[1].data) || [],
-      subjects: (out[2] && out[2].data) || [],
-      students: (out[3] && out[3].data) || []
+      columns: columns,
+      scores: (scores && scores.data) || [],
+      subjects: (first[1] && first[1].data) || [],
+      students: (first[2] && first[2].data) || [],
+      scope: eq
     };
   }
 
@@ -578,7 +631,7 @@
        the report, and the same button continues from where it stopped. */
     var stopAt = Number(opts.stopAt) || 0;
     var spent = function () { return stopAt > 0 && Date.now() > stopAt; };
-    var D = await gather(db);
+    var D = await gather(db, { term: ctx.term, session: ctx.session });
     var rep = analyse(D, ctx);
     var colById = {};
     D.columns.forEach(function (c) { colById[String(c.id)] = c; });
@@ -649,7 +702,7 @@
           if (await removeById(db, 'assessment_columns', h.id)) log.deletedColumns++;
         }
       }
-      D = await gather(db); rep = analyse(D, ctx);
+      D = await gather(db, { term: ctx.term, session: ctx.session }); rep = analyse(D, ctx);
     }
 
     if (spent()) { log.stopped = true; return log; }
@@ -665,7 +718,7 @@
     }
 
     /* 3 — the same figure stored twice: the HIGHER one is kept, the other is recycled */
-    D = await gather(db); rep = analyse(D, ctx);
+    D = await gather(db, { term: ctx.term, session: ctx.session }); rep = analyse(D, ctx);
     var handled = {};
     for (var b = 0; b < rep.doubleStored.length; b++) {
       var pair = rep.doubleStored[b];
@@ -713,7 +766,7 @@
         if (await removeById(db, 'assessment_columns', victim.id)) log.deletedColumns++;
       }
       log.merged++;
-      D = await gather(db); rep = analyse(D, ctx);
+      D = await gather(db, { term: ctx.term, session: ctx.session }); rep = analyse(D, ctx);
     }
 
     if (spent()) { log.stopped = true; return log; }
@@ -765,7 +818,7 @@
     var t0 = Date.now();
     var budget = Math.max(5000, Number(opts.budgetMs) || Number(root.SC_FIX_PASS_BUDGET_MS) || 180000);
     if (!opts.stopAt) opts.stopAt = t0 + budget;
-    var before = analyse(await gather(db), ctx);
+    var before = analyse(await gather(db, { term: ctx.term, session: ctx.session, onProgress: opts.onProgress }), ctx);
     var rounds = [], made = 0, guard = 0, stoppedEarly = false;
     while (guard++ < (opts.maxPasses || 4)) {
       if (Date.now() > opts.stopAt) { stoppedEarly = true; break; }
@@ -777,7 +830,7 @@
       made += touched;
       if (!touched || log.stopped) break;
     }
-    var after = analyse(await gather(db), ctx);
+    var after = analyse(await gather(db, { term: ctx.term, session: ctx.session }), ctx);
     var secs = Math.round((Date.now() - t0) / 100) / 10;
     var done = Math.max(0, before.repairTotal - after.repairTotal);
     var tail = stoppedEarly
@@ -839,6 +892,12 @@
   root.SCDesign = {
     isMachine: isMachine, roleOf: roleOf, adminHeadingFor: adminHeadingFor,
     gather: gather, analyse: analyse, fixAll: fixAll, pass: pass, html: html,
+    /* ROUND 114 (item 2) — THE RECYCLE BIN IS A VERB EVERY REPAIR CAN CALL.
+       The "remove the columns the software made" repair deleted marks with a plain
+       DELETE and no copy anywhere: one press and a term's figures were gone for good,
+       which is how a school ended up recovering marks it had never deleted. The one
+       writer that copies first is exported here so no repair has to re-invent it. */
+    quarantine: quarantine, removeMany: removeMany,
     /* ROUND 109 (item 7) — the one place that answers "did the software make this
        heading?" and the list of rules it answers with. Read it, do not re-implement it. */
     machineRules: MACHINE_RULES, machineRule: machineRule,

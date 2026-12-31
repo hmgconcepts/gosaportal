@@ -589,7 +589,65 @@
       + '<input id="egress-budget" class="dc-input" type="number" step="0.5" min="1" value="' + settings().budgetGb + '" style="width:80px"> GB · reserve '
       + '<input id="egress-reserve" class="dc-input" type="number" step="5" min="0" max="60" value="' + settings().reservePct + '" style="width:70px"> % · cycle starts on day '
       + '<input id="egress-day" class="dc-input" type="number" step="1" min="1" max="28" value="' + settings().cycleStartDay + '" style="width:60px"> '
-      + '<button class="dc-btn" onclick="SCBudget._saveSettingsFromUI()">Save</button></p>';
+      + '<button class="dc-btn" onclick="SCBudget._saveSettingsFromUI()">Save</button></p>'
+      + limitsHTML();
+  }
+
+  /* ==================================================================
+     ROUND 114 (items 13 / 15) — THE OTHER FREE-TIER CEILINGS, ON THE SAME SCREEN.
+     ------------------------------------------------------------------
+     `exceed_egress_quota` is the one that stops a school signing in, so it gets the
+     meter. But egress is only one of nine ceilings on the free plan, and a school that
+     fixes egress and then fills the 500 MB database has simply moved the outage. This
+     table lists every one of them with what THIS product already does about it, so the
+     answer is on the panel an administrator already opens.
+
+     Two facts are stated where they cannot be missed, because the panel used to imply
+     the opposite:
+       · NOTHING HERE IS RESET BY HAND. A cycle refills on its own date; a Fair-Use
+         restriction lifts at the next cycle start (Supabase says it can lag 24–48 h) or
+         immediately when the organization is upgraded. There is no button anywhere, on
+         our side or in Supabase's dashboard, that gives the allowance back.
+       · A GUARD IS A CLAMP, NOT A CURE. Once the bytes have left, the only thing that
+         helps is the cycle. Every row below therefore stops the spend BEFORE it happens.
+     ================================================================== */
+  var FREE_TIER = [
+    ['Egress (uncached)', '5 GB / cycle', 'Metered above, with a reserve and a hard clamp',
+     'This meter, the reserve, and net-guard: above the clamp only sign-in and core reads are served.'],
+    ['Egress (cached)', '5 GB / cycle', 'Cached separately by Supabase',
+     'No media is served from Storage, so the cached figure is not something this app can spend.'],
+    ['Database size', '500 MB / project', 'No media uploads; retention prunes old rows',
+     'Documents, ID-card photos and signatures are compressed before they are stored; bulk print is generated in the browser.'],
+    ['Storage', '1 GB / project', 'Nothing is uploaded to Storage in normal use',
+     'Files are read and written through the database and the browser; Storage stays near zero.'],
+    ['Edge function invocations', '500,000 / month', 'None are deployed',
+     'The product runs on the database and the browser — there is no function to invoke.'],
+    ['Realtime messages', '2,000,000 / month', 'Only while a page is open',
+     'Live subscriptions are opened per open page and closed when it is hidden; polling was removed in round 111.'],
+    ['Peak connections', '200', 'Bounded reads', 'The read plane keeps four windows in flight, not one per page.'],
+    ['Log ingestion', '1 GB / month', 'Nothing is shipped', 'The app logs to the browser console, not to a log drain.'],
+    ['Projects', '2 free', 'One project per deployment', 'Each school is its own project; a second is only used for a staging copy.'],
+    ['Auth monthly active users', '50,000', 'Not near the ceiling', 'A school roster is hundreds, not thousands.']
+  ];
+
+  function limitsHTML() {
+    var rows = FREE_TIER.map(function (r) {
+      return '<tr><td style="white-space:nowrap"><b>' + esc(r[0]) + '</b><br><span class="dc-muted">' + esc(r[1]) + '</span></td>'
+        + '<td>' + esc(r[2]) + '</td><td class="dc-muted" style="font-size:.82rem">' + esc(r[3]) + '</td></tr>';
+    }).join('');
+    return '<div style="margin-top:16px;padding-top:12px;border-top:1px solid #e2e8f0">'
+      + '<p class="dc-field" style="margin-bottom:4px">Every other ceiling on the free plan</p>'
+      + '<div style="background:#fffbeb;border:1px solid #fcd34d;color:#78350f;border-radius:10px;padding:10px;margin:8px 0;font-size:.85rem">'
+      + '<b>None of these is reset by hand — there is no reset button, here or in Supabase.</b> '
+      + 'A cycle refills on its own date; a Fair-Use restriction lifts at the next cycle start (Supabase says it can lag 24–48 hours) '
+      + 'or immediately if the organization is upgraded. The guard below stops spending <i>before</i> the ceiling is reached, '
+      + 'which is the only thing that can be done from inside the app.'
+      + '</div>'
+      + '<table class="dc-table"><thead><tr><th>Ceiling</th><th>What this product does about it</th><th>How</th></tr></thead>'
+      + '<tbody>' + rows + '</tbody></table>'
+      + '<p class="dc-muted" style="margin-top:6px">Source: Supabase pricing and egress documentation, read this round. '
+      + 'The figures are the free plan\'s own; an upgraded organization should raise the allowance above to match.</p>'
+      + '</div>';
   }
 
   function esc(s) {
